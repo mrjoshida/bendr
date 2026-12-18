@@ -13483,17 +13483,19 @@ function renderClock(){
   }
   return best;
 }
-async function offlineRender(){
-  const clock = renderClock();
+async function offlineRender(opts){
+  opts = opts || {};
+  let clock = renderClock();
   if(!clock){
-    toast("Offline render needs a clip with a timeline on one of the channels \u2014 use REC to capture a live or generated patch", true);
-    return;
+    const d = opts.duration > 0 ? +opts.duration : (audioMode === "file" && audioFileEl && isFinite(audioFileEl.duration) && audioFileEl.duration > 0 ? audioFileEl.duration : 0);
+    if(d > 0) clock = {ch:null, video:null, dur:d};
+    else { toast("Offline render needs a clip with a timeline on one of the channels \u2014 use REC to capture a live or generated patch", true); return; }
   }
   if(!("VideoEncoder" in window)){ toast("This browser has no WebCodecs — use Chrome", true); return; }
   if(lastRenderUrl){ try{ URL.revokeObjectURL(lastRenderUrl); }catch(e){} lastRenderUrl = null; }
   /* the render used to be hard-wired to 30, which is a poor fit for material
      that changes on every frame; the capture rate is a control now */
-  const fps = captureFps(), W = procW, H = procH;
+  const fps = opts.fps > 0 ? +opts.fps : captureFps(), W = opts.width > 0 ? +opts.width : procW, H = opts.height > 0 ? +opts.height : procH;
   const candidates = [["avc1.640028","avc"],["avc1.42003e","avc"],["vp09.00.10.08","vp9"]];
   let codec=null, mcodec=null;
   for(const [c,m] of candidates){
@@ -13515,7 +13517,7 @@ async function offlineRender(){
   const AU = await decodeRenderAudio(clock.dur, clock.ch);
   const aBuf = AU.buf;
   const video = clock.video;                 /* the clip that sets the length */
-  const wasPlaying = !video.paused;
+  const wasPlaying = video ? !video.paused : false;
   for(const ch of CHANNELS){ try{ SRC[ch].video.pause(); }catch(e){} }
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W; canvas.height = H;
@@ -13535,7 +13537,7 @@ async function offlineRender(){
      that are nobody's fault - a decoder giving up on a frame, the disk filling
      - and it has to put the machine back the way it found it when it does. */
   try{
-  if(window.showSaveFilePicker){
+  if(!opts.skipPicker && window.showSaveFilePicker){
     try{
       fileHandle = await window.showSaveFilePicker({suggestedName: suggested,
         types:[{description:"MP4 video", accept:{"video/mp4":[".mp4"]}}]});
@@ -13635,9 +13637,27 @@ async function offlineRender(){
       + " captured before the seek finished"
     : "";
   const t0 = 1000;   // virtual clock offset so time-based effects behave
+  const autoMap = opts && opts.automate;
+  const applyAuto = (t) => {
+    if(!autoMap) return;
+    for(const k in autoMap){
+      const pts = autoMap[k]; if(!pts || !pts.length) continue;
+      let v = pts[pts.length-1][1];
+      if(t <= pts[0][0]) v = pts[0][1];
+      else for(let j=1; j<pts.length; j++){
+        if(t <= pts[j][0]){
+          const a = (t - pts[j-1][0]) / Math.max(1e-6, pts[j][0] - pts[j-1][0]);
+          v = pts[j-1][1] + (pts[j][1] - pts[j-1][1]) * a; break;
+        }
+      }
+      if(k in mBase) mBase[k] = v;
+      else if(chanBase.A && k in chanBase.A) chanBase.A[k] = v;
+    }
+  };
   for(let i=0; i<total && !renderCancel; i++){
     const t = i/fps;
-    await seekTo(video, t);
+    applyAuto(t);
+    if(video) await seekTo(video, t);
     for(const ch of CHANNELS){
       const v = SRC[ch].video;
       if(v === video || SRC[ch].mode !== "file" || SRC[ch].still) continue;
@@ -13693,7 +13713,7 @@ async function offlineRender(){
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;
     /* play() rejects rather than throws when the browser is not in the mood */
-    if(wasPlaying){ try{ video.play().catch(()=>{}); }catch(e){} }
+    if(wasPlaying && video){ try{ video.play().catch(()=>{}); }catch(e){} }
     for(const ch of CHANNELS){
       const S = SRC[ch];
       if(S.video !== video && S.mode === "file" && !S.still){
@@ -13880,6 +13900,8 @@ if(OUTPUT_MODE){
       if(fb) fb.onclick = ()=>{ flushBuffers(); toast("Buffers flushed \u2014 feedback, flow, persistence and the frame ring"); }; }
     { const mb = document.getElementById("btnMidi");
       if(mb) mb.onclick = ()=>toggleMidiLearn(); }
+    { const ab = document.getElementById("btnAutoMap");
+      if(ab) ab.onclick = ()=>toggleAutoMap(); }
     { const ab = document.getElementById("selAudio");
       if(ab) ab.onchange = ()=>{
         setAudioMode(ab.value);
@@ -14050,6 +14072,34 @@ if(OUTPUT_MODE){
   histStack.length = 0;
   const resumed = restoreAutosave();
   sizeCanvas();
+  window.__bendr = {
+    presets: () => PRESETS.map((p,i)=>({i, name:p[0]})),
+    loadPreset: (q) => {
+      const i = typeof q === "number" ? q : PRESETS.findIndex(p=>p[0].toLowerCase().includes(String(q).toLowerCase()));
+      if(i >= 0) loadPreset(i);
+      return i >= 0 ? PRESETS[i][0] : null;
+    },
+    setParam: (k, v, ch) => {
+      const c = ch || activeChan;
+      if(k in mBase) mBase[k] = v;
+      else if(chanBase[c] && k in chanBase[c]) chanBase[c][k] = v;
+      refreshUI();
+    },
+    setSource: (ch, mode, o) => {
+      const c = ch || "A", S = SRC[c]; if(!S) return;
+      S.mode = mode; S.name = mode;
+      if(o && o.pattern) S.pattern = o.pattern;
+      if(o && o.genMode) Object.assign(genMode[c], o.genMode);
+      if(o && o.text) Object.assign(S.text, o.text);
+      syncChanInputUI();
+    },
+    setSize: (w, h) => { procW = w; procH = h; allocRTs(); canvas.width = w; canvas.height = h; },
+    loadPatch: (st) => restoreState(JSON.parse(JSON.stringify(st))),
+    savePatch: () => captureState(),
+    renderAt: (t, dt) => { offline = true; canvas.width = procW; canvas.height = procH; renderFrame(t, dt || 1/30); offline = false; },
+    grabPNG: () => canvas.toDataURL("image/png"),
+    offlineRender: (o) => offlineRender({skipPicker:true, ...(o||{})}),
+  };
   requestAnimationFrame(frame);
   if(!resumed) toast("BENDR ready — drop a video anywhere, press / to search the panel, H for help");
   firstRunNotice();
