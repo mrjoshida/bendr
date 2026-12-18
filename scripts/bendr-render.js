@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+/**
+ * Headless CLI renderer for browser-based BENDR via Playwright + WebCodecs.
+ * Usage:
+ *   node scripts/bendr-render.js \
+ *     --preset "CLEAN FEED" --duration 4 --fps 24 --width 1280 --height 720 \
+ *     --param bloom=0.12 --automate curves.json --png out.png --out out.mp4
+ *
+ * Set PLAYWRIGHT_PATH=/path/to/playwright if playwright is not installed locally.
+ */
+const fs = require("fs");
+const path = require("path");
+
+function usage() {
+  return [
+    "Usage: node scripts/bendr-render.js [options]",
+    "  --preset <name>       Preset name (substring match)",
+    "  --patch <file.json>   Full BENDR patch JSON",
+    "  --video <file>        Input video file (Channel A)",
+    "  --audio <file>        Input audio file",
+    "  --source <mode>       Source mode (synth, text, file, etc.)",
+    "  --text <string>       Text body for text source",
+    "  --font <name>         Font name for text source",
+    "  --text-size <num>     Normalized text size",
+    "  --ink <hex>           Text foreground color",
+    "  --bg <hex>            Text background color",
+    "  --param <key=val>     Override parameter (repeatable)",
+    "  --automate <file.json> Time-varying parameter curves {key: [[t, val], ...]}",
+    "  --width <px>          Output width (default: 1280)",
+    "  --height <px>         Output height (default: 960)",
+    "  --fps <num>           Frame rate (default: 30)",
+    "  --duration <sec>      Render duration in seconds (default: 4)",
+    "  --warmup <frames>     Warmup frames before capture (default: 24)",
+    "  --png <out.png>       Save single still frame PNG",
+    "  --out <out.mp4>       Render offline MP4",
+    "  --help                Show this message",
+  ].join("\n");
+}
+
+function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    "playwright",
+    path.resolve(__dirname, "../node_modules/playwright"),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      return require(c);
+    } catch (_) {}
+  }
+  throw new Error(
+    "Could not find playwright. Install it (`npm i -D playwright`) or set PLAYWRIGHT_PATH=/path/to/playwright."
+  );
+}
+
+function parseArgs(argv) {
+  const args = { params: [], width: 1280, height: 960, fps: 30, duration: 4, warmup: 24 };
+  const valueFlags = new Set([
+    "--preset", "--patch", "--video", "--audio", "--source", "--text", "--font",
+    "--text-size", "--ink", "--bg", "--param", "--automate", "--width", "--height",
+    "--fps", "--duration", "--warmup", "--out", "--png",
+  ]);
+  for (let i = 2; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === "--help" || k === "-h") {
+      console.log(usage());
+      process.exit(0);
+    }
+    if (!valueFlags.has(k)) {
+      throw new Error(`Unknown flag: ${k}\n\n${usage()}`);
+    }
+    if (i + 1 >= argv.length) {
+      throw new Error(`Missing value for ${k}`);
+    }
+    const v = argv[++i];
+    if (k === "--preset") args.preset = v;
+    else if (k === "--patch") args.patch = v;
+    else if (k === "--video") args.video = v;
+    else if (k === "--audio") args.audio = v;
+    else if (k === "--source") args.source = v;
+    else if (k === "--text") args.text = v;
+    else if (k === "--font") args.font = v;
+    else if (k === "--text-size") args.textSize = parseFloat(v);
+    else if (k === "--ink") args.ink = v;
+    else if (k === "--bg") args.bg = v;
+    else if (k === "--param") args.params.push(v);
+    else if (k === "--automate") args.automate = v;
+    else if (k === "--width") args.width = parseInt(v, 10);
+    else if (k === "--height") args.height = parseInt(v, 10);
+    else if (k === "--fps") args.fps = parseInt(v, 10);
+    else if (k === "--duration") args.duration = parseFloat(v);
+    else if (k === "--warmup") args.warmup = parseInt(v, 10);
+    else if (k === "--out") args.out = v;
+    else if (k === "--png") args.png = v;
+  }
+  if (!args.png && !args.out) {
+    throw new Error("Specify at least one output: --png <file> and/or --out <file>");
+  }
+  for (const numKey of ["width", "height", "fps", "duration", "warmup"]) {
+    if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && args[numKey] <= 0) || args[numKey] < 0) {
+      throw new Error(`Invalid numeric value for --${numKey}: ${args[numKey]}`);
+    }
+  }
+  for (const fileKey of ["video", "audio", "patch", "automate"]) {
+    if (args[fileKey] && !fs.existsSync(path.resolve(args[fileKey]))) {
+      throw new Error(`File not found for --${fileKey}: ${args[fileKey]}`);
+    }
+  }
+  return args;
+}
+
+(async () => {
+  const args = parseArgs(process.argv);
+  const { chromium } = loadPlaywright();
+  const indexHtml = path.resolve(__dirname, "../index.html");
+  if (!fs.existsSync(indexHtml)) {
+    throw new Error(`Built bundle not found: ${indexHtml}. Run \`python3 build.py\` first.`);
+  }
+
+  const patchObj = args.patch ? JSON.parse(fs.readFileSync(path.resolve(args.patch), "utf8")) : null;
+  const autoObj = args.automate ? JSON.parse(fs.readFileSync(path.resolve(args.automate), "utf8")) : null;
+
+  const browser = await chromium.launch({
+    headless: true,
+    args: [
+      "--autoplay-policy=no-user-gesture-required",
+      "--use-gl=angle",
+      "--use-angle=metal",
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+    ],
+  });
+
+  try {
+    const ctx = await browser.newContext({
+      viewport: { width: Math.max(1280, args.width), height: Math.max(900, args.height) },
+      acceptDownloads: true,
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+
+    await page.addInitScript(() => {
+      try { localStorage.setItem("bendr.seen", "1"); } catch (_) {}
+    });
+
+    await page.goto("file://" + indexHtml, { waitUntil: "load" });
+    await page.waitForFunction(() => Boolean(window.__bendr), { timeout: 15000 });
+
+    if (args.video) {
+      await page.setInputFiles("#fileIn", path.resolve(args.video));
+      await page.waitForFunction(() => window.__bendr.videoReady("A"), { timeout: 15000 });
+    }
+    if (args.audio) {
+      const audioInput = await page.$('input[type="file"][accept*="audio"]');
+      if (audioInput) {
+        await audioInput.setInputFiles(path.resolve(args.audio));
+        await page.waitForTimeout(600);
+      }
+    }
+
+    const info = await page.evaluate((cfg) => {
+      const B = window.__bendr;
+      if (cfg.preset) {
+        const matched = B.loadPreset(cfg.preset);
+        if (!matched) {
+          throw new Error(`Preset not found: "${cfg.preset}". Available: ${B.presets().slice(0, 12).map((p) => p.name).join(", ")}...`);
+        }
+      }
+      if (cfg.patchObj) B.loadPatch(cfg.patchObj);
+      if (cfg.source || cfg.text) {
+        const mode = cfg.source || (cfg.text ? "text" : "synth");
+        const opts = {};
+        if (cfg.text !== undefined) {
+          opts.text = {
+            body: cfg.text.replace(/\\n/g, "\n"),
+            font: cfg.font || "mono",
+            size: cfg.textSize || 0.14,
+            ink: cfg.ink || "#d8ffe8",
+            bg: cfg.bg || "#000000",
+            track: 0.06,
+          };
+        }
+        B.setSource("A", mode, opts);
+      }
+      for (const kv of cfg.params) {
+        const idx = kv.indexOf("=");
+        if (idx < 0) throw new Error(`Invalid --param (expected key=val): ${kv}`);
+        const key = kv.slice(0, idx);
+        const val = parseFloat(kv.slice(idx + 1));
+        if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${key}: ${kv.slice(idx + 1)}`);
+        if (!B.setParam(key, val, "A")) throw new Error(`Unknown BENDR parameter: ${key}`);
+      }
+      B.setSize(cfg.width, cfg.height);
+      for (let i = 0; i < cfg.warmup; i++) {
+        B.renderAt(100 + i / cfg.fps, 1 / cfg.fps);
+      }
+      return { png: cfg.wantPng ? B.grabPNG() : null };
+    }, {
+      preset: args.preset,
+      patchObj,
+      source: args.source,
+      text: args.text,
+      font: args.font,
+      textSize: args.textSize,
+      ink: args.ink,
+      bg: args.bg,
+      params: args.params,
+      width: args.width,
+      height: args.height,
+      fps: args.fps,
+      warmup: args.warmup,
+      wantPng: Boolean(args.png),
+    });
+
+    if (args.png && info.png) {
+      const outPng = path.resolve(args.png);
+      fs.mkdirSync(path.dirname(outPng), { recursive: true });
+      const b64 = info.png.replace(/^data:image\/png;base64,/, "");
+      fs.writeFileSync(outPng, Buffer.from(b64, "base64"));
+      console.log("PNG saved:", outPng);
+    }
+
+    if (args.out) {
+      const outMp4 = path.resolve(args.out);
+      fs.mkdirSync(path.dirname(outMp4), { recursive: true });
+      const dlPromise = page.waitForEvent("download", { timeout: 180000 });
+      await page.evaluate((o) => {
+        window.__bendr.offlineRender({
+          duration: o.duration,
+          fps: o.fps,
+          width: o.width,
+          height: o.height,
+          automate: o.automate,
+          skipPicker: true,
+        });
+      }, { duration: args.duration, fps: args.fps, width: args.width, height: args.height, automate: autoObj });
+      const dl = await dlPromise;
+      await dl.saveAs(outMp4);
+      console.log("MP4 saved:", outMp4);
+    }
+
+    if (errors.length) {
+      throw new Error("Uncaught page errors:\n" + errors.join("\n"));
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e && e.message ? e.message : e);
+  process.exit(1);
+});
