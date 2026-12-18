@@ -85,6 +85,7 @@ function renderClock(){
 async function offlineRender(opts){
   opts = opts || {};
   let clock = renderClock();
+  if(clock && opts.duration > 0) clock = {...clock, dur:+opts.duration};
   if(!clock){
     const d = opts.duration > 0 ? +opts.duration : (audioMode === "file" && audioFileEl && isFinite(audioFileEl.duration) && audioFileEl.duration > 0 ? audioFileEl.duration : 0);
     if(d > 0) clock = {ch:null, video:null, dur:d};
@@ -128,6 +129,7 @@ async function offlineRender(opts){
   let fileHandle = null, fileStream = null;
   let enc = null, aenc = null, muxer = null;
   const parts = [];
+  const savedAuto = [];
   const suggested = "bendr-"+stamp()+".mp4";
   /* From here to the finally, everything is inside one guard. The cleanup used
      to sit after the frame loop, so anything that threw inside the loop left
@@ -237,10 +239,18 @@ async function offlineRender(opts){
     : "";
   const t0 = 1000;   // virtual clock offset so time-based effects behave
   const autoMap = opts && opts.automate;
-  const applyAuto = (t) => {
-    if(!autoMap) return;
+  const sortedAuto = {};
+  if(autoMap){
     for(const k in autoMap){
-      const pts = autoMap[k]; if(!pts || !pts.length) continue;
+      const pts = autoMap[k]; if(!Array.isArray(pts) || !pts.length) continue;
+      sortedAuto[k] = pts.slice().sort((a,b)=>a[0]-b[0]);
+      if(k in mBase) savedAuto.push([mBase, k, mBase[k]]);
+      else if(chanBase.A && k in chanBase.A) savedAuto.push([chanBase.A, k, chanBase.A[k]]);
+    }
+  }
+  const applyAuto = (t) => {
+    for(const k in sortedAuto){
+      const pts = sortedAuto[k];
       let v = pts[pts.length-1][1];
       if(t <= pts[0][0]) v = pts[0][1];
       else for(let j=1; j<pts.length; j++){
@@ -308,6 +318,7 @@ async function offlineRender(opts){
     try{ if(enc && enc.state !== "closed") enc.close(); }catch(e){}
     try{ if(aenc && aenc.state !== "closed") aenc.close(); }catch(e){}
     parts.length = 0;
+    for(const [obj, k, v] of savedAuto) obj[k] = v;
     canvas.width = oldW; canvas.height = oldH;
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;
@@ -499,8 +510,6 @@ if(OUTPUT_MODE){
       if(fb) fb.onclick = ()=>{ flushBuffers(); toast("Buffers flushed \u2014 feedback, flow, persistence and the frame ring"); }; }
     { const mb = document.getElementById("btnMidi");
       if(mb) mb.onclick = ()=>toggleMidiLearn(); }
-    { const ab = document.getElementById("btnAutoMap");
-      if(ab) ab.onclick = ()=>toggleAutoMap(); }
     { const ab = document.getElementById("selAudio");
       if(ab) ab.onchange = ()=>{
         setAudioMode(ab.value);
@@ -680,9 +689,13 @@ if(OUTPUT_MODE){
     },
     setParam: (k, v, ch) => {
       const c = ch || activeChan;
-      if(k in mBase) mBase[k] = v;
-      else if(chanBase[c] && k in chanBase[c]) chanBase[c][k] = v;
-      refreshUI();
+      if(k in mBase){ mBase[k] = v; refreshUI(); return true; }
+      if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; refreshUI(); return true; }
+      return false;
+    },
+    videoReady: (ch) => {
+      const S = SRC[ch || "A"];
+      return !!(S && S.mode === "file" && S.video && S.video.readyState >= 2 && isFinite(S.video.duration) && S.video.duration > 0);
     },
     setSource: (ch, mode, o) => {
       const c = ch || "A", S = SRC[c]; if(!S) return;
