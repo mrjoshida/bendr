@@ -82,6 +82,7 @@ function renderClock(){
   }
   return best;
 }
+let lastOfflineStats = {frames:0, seekOverruns:0};
 async function offlineRender(opts){
   opts = opts || {};
   let clock = renderClock();
@@ -117,8 +118,12 @@ async function offlineRender(opts){
   const AU = await decodeRenderAudio(clock.dur, clock.ch);
   const aBuf = AU.buf;
   const video = clock.video;                 /* the clip that sets the length */
-  const wasPlaying = video ? !video.paused : false;
-  for(const ch of CHANNELS){ try{ SRC[ch].video.pause(); }catch(e){} }
+  const wasPlaying = {};
+  for(const ch of CHANNELS){
+    const S = SRC[ch];
+    wasPlaying[ch] = (S.mode === "file" && !S.still && S.video && !S.video.paused);
+    try{ S.video.pause(); }catch(e){}
+  }
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W; canvas.height = H;
   /* This used to hold the whole file in one growing ArrayBuffer and then copy
@@ -269,11 +274,17 @@ async function offlineRender(opts){
   for(let i=0; i<total && !renderCancel; i++){
     const t = i/fps;
     applyAuto(t);
-    if(video) await seekTo(video, t);
     for(const ch of CHANNELS){
-      const v = SRC[ch].video;
-      if(v === video || SRC[ch].mode !== "file" || SRC[ch].still) continue;
-      if(srcReady(ch) && v.duration && isFinite(v.duration)) await seekTo(v, t % v.duration);
+      const S = SRC[ch], v = S.video;
+      if(S.mode !== "file" || S.still) continue;
+      if(v !== video && !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+      const d = v.duration;
+      let target = t;
+      if(v.loop && d && isFinite(d)){
+        target = t % d;
+        if(target > d - 1e-5) target = 0;
+      }
+      await seekTo(v, target);
     }
     renderFrame(t0+t, 1/fps);
     const vf = new VideoFrame(canvas, {timestamp: Math.round(i*1e6/fps), duration: Math.round(1e6/fps)});
@@ -291,6 +302,7 @@ async function offlineRender(opts){
       await new Promise(r=>setTimeout(r,0));
     }
   }
+    lastOfflineStats = {frames: total, seekOverruns};
     if(!renderCancel){
       ovTxt.textContent = "FINALIZING…";
       pumpAudio(clock.dur + 1);       /* whatever the loop did not reach */
@@ -328,10 +340,9 @@ async function offlineRender(opts){
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;
     /* play() rejects rather than throws when the browser is not in the mood */
-    if(wasPlaying && video){ try{ video.play().catch(()=>{}); }catch(e){} }
     for(const ch of CHANNELS){
       const S = SRC[ch];
-      if(S.video !== video && S.mode === "file" && !S.still){
+      if(wasPlaying[ch] && S.mode === "file" && !S.still){
         try{ S.video.play().catch(()=>{}); }catch(e){}
       }
     }
@@ -727,6 +738,7 @@ if(OUTPUT_MODE){
     renderAt: (t, dt) => { offline = true; canvas.width = procW; canvas.height = procH; renderFrame(t, dt || 1/30); offline = false; },
     grabPNG: () => canvas.toDataURL("image/png"),
     offlineRender: (o) => offlineRender({skipPicker:true, ...(o||{})}),
+    lastRenderStats: () => ({...lastOfflineStats}),
   };
   requestAnimationFrame(frame);
   if(!resumed) toast("BENDR ready — drop a video anywhere, press / to search the panel, H for help");
