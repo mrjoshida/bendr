@@ -449,6 +449,7 @@ function parseArgs(argv) {
         renderPromise.then(() => ({ kind: "done" }), (err) => ({ kind: "err", err })),
       ]);
       if (first.kind === "err") throw first.err;
+      if (first.kind === "dl" && !first.dl) throw dlErr || new Error("Render timed out waiting for download");
       const dl = first.kind === "dl" ? first.dl : await dlPromise;
       await renderPromise;
       if (!dl) throw dlErr || new Error("Render finished without producing a download");
