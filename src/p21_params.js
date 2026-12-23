@@ -486,6 +486,7 @@ const PDEF = [
   ["grainSize","GRAIN SIZE","crt",0.25,4,1],
   ["grainChroma","GRAIN CHROMA","crt",0,1,0.26],
   ["grainModel","GRAIN MODEL","crt",0,1,0],
+  ["grainStage","GRAIN STAGE","crt",0,1,0],
   ["outGamma","GAMMA","crt",0.4,2.5,1],
   ["outBright","BRIGHTNESS","crt",-0.5,0.5,0],
   ["outContrast","CONTRAST","crt",0.3,2.5,1],

@@ -568,6 +568,7 @@ function renderChannel(ch, now, dt){
   gl.uniform1f(U(progFB,"u_hasSrc"), S.has);
   gl.uniform1f(U(progFB,"u_hasDelay"), hasDelay);
   gl.uniform1f(U(progFB,"u_time"), now);
+  gl.uniform1ui(U(progFB,"u_frameId"), frameNo >>> 0);
   gl.uniform1f(U(progFB,"u_fbMode"), fbTrailMode?1:0);
   gl.uniform1f(U(progFB,"u_keyMode"), keyChroma?1:0);
   gl.uniform1f(U(progFB,"u_edgeMode"), edgeMode);

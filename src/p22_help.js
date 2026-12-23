@@ -319,6 +319,7 @@ const PHELP = {
   grainSize:"Scale of the film grain dye clouds (0.25 to 4.0, relative to 720p picture height).",
   grainChroma:"Colour saturation of the film grain (0 = monochrome luma, 1 = full CMY dye-cloud chroma).",
   grainModel:"Grain engine: 0 = classic 1px hash noise (default), 1 = 3-layer spectral CMY Vision3 film grain.",
+  grainStage:"Where grain enters: 0 = at the screen (after CRT, default), 1 = at the source (before tape/signal/tube).",
   outGamma:"The output transfer curve. Below 1 lifts shadows, above 1 crushes them.",
   outBright:"Final brightness offset.",
   outContrast:"Final contrast.",

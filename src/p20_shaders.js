@@ -92,7 +92,7 @@ const GRAINFN =
 "  float mask = 0.14*smoothstep(0.006, 0.055, Y) + 0.86*(b0*b1*2.95);\n" +
 "  return clamp(c + gRgb*(0.25*grain)*mask, 0.0, maxClip);\n}\n";
 /* pass 1 (per channel): source framing + feedback + frame-store echo */
-const FS_FB = COMMON + KEYFN +
+const FS_FB = COMMON + KEYFN + GRAINFN +
 "uniform sampler2D u_src; uniform sampler2D u_prev; uniform sampler2D u_delayT;\n" +
 "uniform float u_srcAspect,u_hasSrc,u_hasDelay,u_time,u_keyMode;\n" +
 "uniform float u_fbAmount,u_fbZoom,u_fbRotate,u_fbHue,u_fbShiftX,u_fbShiftY,u_fbMode;\n" +
@@ -104,6 +104,8 @@ const FS_FB = COMMON + KEYFN +
 "uniform float u_fbBlur,u_fbBlur2,u_fbSharp,u_fbDrive,u_fbPivot,u_fbThresh,u_fbThreshSoft;\n" +
 "uniform float u_fbNoise,u_fbNoiseScale,u_fbRoll,u_fbJitter;\n" +
 "uniform float u_fbWrap,u_fbMirror,u_fbBlend,u_fbNL,u_fbInvert,u_autoGain,u_fbFlip;\n" +
+"uniform float u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\n" +
+"uniform uint u_frameId;\n" +
 "vec2 wrapUV(vec2 p){\n" +
 "  if(u_fbWrap>1.5){ vec2 t=fract(p*0.5)*2.0; return 1.0-abs(t-1.0); }\n" +
 "  if(u_fbWrap>0.5) return fract(p);\n" +
@@ -169,7 +171,13 @@ const FS_FB = COMMON + KEYFN +
 "  if(u_edgeMode>1.5){ vec2 t = fract(p*0.5)*2.0; p = 1.0-abs(t-1.0); }\n" +
 "  else if(u_edgeMode>0.5){ p = fract(p); }\n" +
 "  else if(p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0){ g_cover = 0.0; return vec3(0.0); }\n" +
-"  return texture(tx, p).rgb;\n}\n" +
+"  vec3 c = texture(tx, p).rgb;\n" +
+"  if(u_grainStage > 0.5 && u_grain > 0.003){\n" +
+"    float picH = (srcA > outA) ? (u_res.x / max(srcA, 1e-4)) : u_res.y;\n" +
+"    vec2 picDim = vec2(picH * max(srcA, 1e-4), picH);\n" +
+"    c = applyGrain(c, p * picDim, (picH / 720.0) * max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, 1.0);\n" +
+"  }\n" +
+"  return c;\n}\n" +
 "void main(){\n" +
 "  vec2 uv = gl_FragCoord.xy/u_res;\n" +
 "  float outA = u_res.x/u_res.y;\n" +
@@ -1417,7 +1425,7 @@ const FS_CRT = COMMON + GRAINFN +
 "uniform vec2 u_procRes;\n" +
 "uniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\n" +
 "uniform float u_vignette,u_time,u_outModel,u_hasPersist;\n" +
-"uniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel;\n" +
+"uniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\n" +
 "uniform uint u_frameId;\n" +
 "uniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\n" +
 "uniform float u_phosphor,u_hvSag;\n" +
@@ -1602,7 +1610,7 @@ const FS_CRT = COMMON + GRAINFN +
 "    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n" +
 "    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n" +
 "  }\n" +
-"  c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n" +
+"  if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n" +
 "  /* ---- the lens and the room in front of the screen ---- */\n" +
 "  if(u_lensStreak>0.003){\n" +
 "    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n" +
