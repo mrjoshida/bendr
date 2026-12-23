@@ -13717,7 +13717,7 @@ async function offlineRender(opts){
     const poll = setInterval(() => { if(renderCancel) h(false); }, 50);
     try{ v.currentTime = to; }catch(e){ h(false); }
   });
-  const startPts = {}, effDur = {}, lastMt = {}, lockStats = {};
+  const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
   for(const ch of CHANNELS){
     const S = SRC[ch], v = S.video;
     if(S.mode !== "file" || S.still || !(v === video || (srcReady(ch) && v.duration && isFinite(v.duration)))) continue;
@@ -13725,7 +13725,14 @@ async function offlineRender(opts){
     const mt0 = (r0.mediaTime !== null) ? r0.mediaTime : v.currentTime;
     const sp = (isFinite(mt0) && mt0 > 0.005) ? mt0 : 0;
     startPts[ch] = sp;
-    effDur[ch] = (sp > 0 && v.duration > sp + 0.01) ? (v.duration - sp) : v.duration;
+    let dur = (sp > 0 && v.duration > sp + 0.01) ? (v.duration - sp) : v.duration;
+    const ms = Math.max(0, v.duration - sp);
+    if(sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01){
+      const rEnd = await seekRaw(v, v.duration, true);
+      if(rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 0.002) dur += 1 / fps;
+    }
+    effDur[ch] = dur;
+    maxSeek[ch] = ms;
     lastMt[ch] = mt0;
     lockStats[ch] = {frames:0, mismatches:0, firstBadFrame:-1, firstExpected:0, firstGot:0, startPts:+sp.toFixed(6), seekOverruns:0};
   }
@@ -13910,7 +13917,8 @@ async function offlineRender(opts){
       } else if(d && isFinite(d) && t >= d - 1e-5){
         clampedHold = true;
       }
-      const maxLocal = (d && isFinite(d)) ? Math.max(0, d - 0.001) : (target + nudge);
+      const ms = maxSeek[ch];
+      const maxLocal = (ms && isFinite(ms)) ? ms : ((d && isFinite(d)) ? Math.max(0, d - 0.001) : (target + nudge));
       const localTo = Math.min(target + nudge, maxLocal);
       const r = await seekRaw(v, sp + localTo, true);
       if(r.late) seekOverruns++;
