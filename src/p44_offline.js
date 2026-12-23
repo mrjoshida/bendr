@@ -130,6 +130,7 @@ async function offlineRender(opts){
   let enc = null, aenc = null, muxer = null;
   const parts = [];
   const savedAuto = [];
+  const savedFrameNo = frameNo;
   const suggested = "bendr-"+stamp()+".mp4";
   /* From here to the finally, everything is inside one guard. The cleanup used
      to sit after the frame loop, so anything that threw inside the loop left
@@ -264,6 +265,7 @@ async function offlineRender(opts){
     }
     bumpParams();
   };
+  frameNo = 0;
   for(let i=0; i<total && !renderCancel; i++){
     const t = i/fps;
     applyAuto(t);
@@ -321,6 +323,7 @@ async function offlineRender(opts){
     parts.length = 0;
     for(const [obj, k, v] of savedAuto) obj[k] = v;
     if(savedAuto.length) bumpParams();
+    frameNo = savedFrameNo;
     canvas.width = oldW; canvas.height = oldH;
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;

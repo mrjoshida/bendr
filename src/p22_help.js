@@ -315,7 +315,7 @@ const PHELP = {
   bloomRad:"How far that spill reaches.",
   halation:"The warm red-orange ring film gets around highlights, from light scattering back off the film base. This is what makes a rephotographed screen look photographed rather than rendered.",
   defocus:"Softens the whole picture as if the lens (or the tube's focus) were slightly off.",
-  grain:"Film grain over the top, the last thing in the chain.",
+  grain:"Film grain amount. Placed at the screen (after CRT) by default, or at the source (before signal/tape/tube) when grainStage is 1.",
   grainSize:"Scale of the film grain dye clouds (0.25 to 4.0, relative to 720p picture height).",
   grainChroma:"Colour saturation of the film grain (0 = monochrome luma, 1 = full CMY dye-cloud chroma).",
   grainModel:"Grain engine: 0 = classic 1px hash noise (default), 1 = 3-layer spectral CMY Vision3 film grain.",
