@@ -38,6 +38,9 @@ function usage() {
     "  --png <out.png>       Save single still frame PNG",
     "  --out <out.mp4>       Render offline MP4",
     "  --help                Show this message",
+    "",
+    "Note: Every channel starts at t=0 (per-channel time offsets are not supported;",
+    "export multi-track edits as full-length synchronized files from 00:00:00:00).",
   ].join("\n");
 }
 
