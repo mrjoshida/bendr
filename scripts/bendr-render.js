@@ -21,7 +21,8 @@ function usage() {
     "  --video <file>        Input video file (alias for --channel A=<file>)",
     "  --channel <CH>=<file> Input video file for channel A, B, C, or D (repeatable; loop OFF by default)",
     "  --loop <CH>           Loop channel CH video when shorter than duration (repeatable)",
-    "  --audio <file>        Input audio file",
+    "  --audio <file>        Input audio file (overrides video channel audio)",
+    "  --audio-channel <CH>  Use audio from channel A, B, C, or D (default: A if it has audio)",
     "  --source <mode>       Source mode (synth, text, file, etc.)",
     "  --text <string>       Text body for text source",
     "  --font <name>         Font name for text source",
@@ -35,12 +36,15 @@ function usage() {
     "  --fps <num>           Frame rate (default: 30)",
     "  --duration <sec>      Render duration in seconds (default: 4)",
     "  --warmup <frames>     Warmup frames before capture (default: 24)",
+    "  --strict              Fail with non-zero exit if any frame seek misses its frame",
+    "  --timeout <sec>       Render timeout in seconds (default: scaled from frame count, min 240s)",
     "  --png <out.png>       Save single still frame PNG",
     "  --out <out.mp4>       Render offline MP4",
     "  --help                Show this message",
     "",
     "Note: Every channel starts at t=0 (per-channel time offsets are not supported;",
     "export multi-track edits as full-length synchronized files from 00:00:00:00).",
+    "Frame-exact multi-channel work requires all-intra (-g 1) H.264 sources.",
     "Discrete mixer keys (step hold at t):",
     "  mixTopo (0..1), mixMode/2/M (0..20), wipeInv/2/M (0|1), mixBlend/2/M (0..23),",
     "  mixKey/2/M (0..4), meltMode/2/M (0..5), busSrc1A/1B/2A/2B (A..D),",
@@ -186,21 +190,25 @@ function parseParamSpec(kv) {
   }
   const val = parseFloat(rawVal);
   if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);
-  return { ch, key, val, raw: lhs };
+  return { ch, key, val, hasPrefix, raw: lhs };
 }
 
 function parseArgs(argv) {
-  const args = { channels: {}, loops: new Set(), params: [], width: 1280, height: 960, fps: 30, duration: 4, warmup: 24 };
+  const args = { channels: {}, loops: new Set(), params: [], width: 1280, height: 960, fps: 30, duration: 4, warmup: 24, strict: false, timeout: 0 };
   const valueFlags = new Set([
-    "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--source", "--text", "--font",
+    "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--audio-channel", "--source", "--text", "--font",
     "--text-size", "--ink", "--bg", "--param", "--automate", "--width", "--height",
-    "--fps", "--duration", "--warmup", "--out", "--png",
+    "--fps", "--duration", "--warmup", "--timeout", "--out", "--png",
   ]);
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--help" || k === "-h") {
       console.log(usage());
       process.exit(0);
+    }
+    if (k === "--strict") {
+      args.strict = true;
+      continue;
     }
     if (!valueFlags.has(k)) {
       throw new Error(`Unknown flag: ${k}\n\n${usage()}`);
@@ -230,6 +238,13 @@ function parseArgs(argv) {
       }
       args.loops.add(ch);
     } else if (k === "--audio") args.audio = v;
+    else if (k === "--audio-channel") {
+      const ch = v.toUpperCase();
+      if (!VALID_CHANNELS.has(ch)) {
+        throw new Error(`Unknown channel "${v}" in --audio-channel (expected A, B, C, or D)`);
+      }
+      args.audioChannel = ch;
+    }
     else if (k === "--source") args.source = v;
     else if (k === "--text") args.text = v;
     else if (k === "--font") args.font = v;
@@ -243,16 +258,20 @@ function parseArgs(argv) {
     else if (k === "--fps") args.fps = parseInt(v, 10);
     else if (k === "--duration") args.duration = parseFloat(v);
     else if (k === "--warmup") args.warmup = parseInt(v, 10);
+    else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
   }
   if (!args.png && !args.out) {
     throw new Error("Specify at least one output: --png <file> and/or --out <file>");
   }
-  for (const numKey of ["width", "height", "fps", "duration", "warmup"]) {
-    if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && args[numKey] <= 0) || args[numKey] < 0) {
+  for (const numKey of ["width", "height", "fps", "duration", "warmup", "timeout"]) {
+    if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && numKey !== "timeout" && args[numKey] <= 0) || args[numKey] < 0) {
       throw new Error(`Invalid numeric value for --${numKey}: ${args[numKey]}`);
     }
+  }
+  if (args.audioChannel && !args.channels[args.audioChannel]) {
+    throw new Error(`--audio-channel ${args.audioChannel} has no video file loaded`);
   }
   for (const [ch, file] of Object.entries(args.channels)) {
     if (!fs.existsSync(path.resolve(file))) {
@@ -326,7 +345,15 @@ function parseArgs(argv) {
         window.__bendr.setChannel(c);
       }, ch);
       await page.setInputFiles("#fileIn", path.resolve(vidPath));
-      await page.waitForFunction((c) => window.__bendr.videoReady(c), ch, { timeout: 30000 });
+      try {
+        await page.waitForFunction((c) => window.__bendr.videoReady(c) || Boolean(window.__bendr.videoError(c)), ch, { timeout: 30000 });
+      } catch (_) {
+        throw new Error(`Timed out loading video on channel ${ch} (${vidPath})`);
+      }
+      const vErr = await page.evaluate((c) => window.__bendr.videoError(c), ch);
+      if (vErr) {
+        throw new Error(`Failed to decode video on channel ${ch} (${vidPath}): ${vErr}`);
+      }
       await page.evaluate(({ c, lp }) => {
         window.__bendr.setLoop(c, lp);
       }, { c: ch, lp: args.loops.has(ch) });
@@ -340,8 +367,10 @@ function parseArgs(argv) {
     }
 
     await page.evaluate(() => window.__bendr.pauseAtZero());
+    const estFrames = Math.ceil(args.duration * args.fps);
+    const timeoutMs = (args.timeout > 0 ? args.timeout : Math.max(240, estFrames * 0.5 + 60)) * 1000;
     let dlErr = null;
-    const dlPromise = args.out ? page.waitForEvent("download", { timeout: 240000 }).catch((e) => { dlErr = e; return null; }) : null;
+    const dlPromise = args.out ? page.waitForEvent("download", { timeout: timeoutMs }).catch((e) => { dlErr = e; return null; }) : null;
     const info = await page.evaluate((cfg) => {
       const B = window.__bendr;
       if (cfg.source || cfg.text) {
@@ -360,7 +389,7 @@ function parseArgs(argv) {
         B.setSource("A", mode, opts);
       }
       for (const p of cfg.params) {
-        if (!B.setParam(p.key, p.val, p.ch)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
+        if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
       }
       if (cfg.automate) B.validateAutomate(cfg.automate);
       B.setSize(cfg.width, cfg.height);
@@ -370,12 +399,15 @@ function parseArgs(argv) {
       }
       const png = cfg.wantPng ? B.grabPNG() : null;
       if (cfg.wantOut) {
-        B.offlineRender({
+        window.__offlineRenderDone = B.offlineRender({
           duration: cfg.duration,
           fps: cfg.fps,
           width: cfg.width,
           height: cfg.height,
           automate: cfg.automate,
+          audioChannel: cfg.audioChannel || null,
+          strict: cfg.strict,
+          throwErrors: true,
           skipPicker: true,
         });
       }
@@ -393,6 +425,8 @@ function parseArgs(argv) {
       fps: args.fps,
       duration: args.duration,
       automate: autoObj,
+      audioChannel: args.audioChannel || null,
+      strict: args.strict,
       warmup: args.warmup,
       wantPng: Boolean(args.png),
       wantOut: Boolean(args.out),
@@ -409,10 +443,28 @@ function parseArgs(argv) {
     if (args.out && dlPromise) {
       const outMp4 = path.resolve(args.out);
       fs.mkdirSync(path.dirname(outMp4), { recursive: true });
-      const dl = await dlPromise;
-      if (!dl) throw dlErr || new Error("Download aborted");
+      const renderPromise = page.evaluate(() => window.__offlineRenderDone);
+      const first = await Promise.race([
+        dlPromise.then((dl) => ({ kind: "dl", dl })),
+        renderPromise.then(() => ({ kind: "done" }), (err) => ({ kind: "err", err })),
+      ]);
+      if (first.kind === "err") throw first.err;
+      const dl = first.kind === "dl" ? first.dl : await dlPromise;
+      await renderPromise;
+      if (!dl) throw dlErr || new Error("Render finished without producing a download");
       await dl.saveAs(outMp4);
       console.log("MP4 saved:", outMp4);
+
+      const stats = await page.evaluate(() => window.__bendr.lastRenderStats());
+      const chans = Object.entries(stats.channels || {});
+      if (chans.length) {
+        console.log("Frame lock: " + chans.map(([c, s]) => `${c}=${s.mismatches}/${s.frames} mismatches (start=${s.startPts.toFixed(3)}s)`).join(", "));
+        for (const [c, s] of chans) {
+          if (s.mismatches > 0) {
+            console.warn(`WARNING: frame lock mismatch on channel ${c} (${s.mismatches}/${s.frames}, first bad frame ${s.firstBadFrame}: expected ${s.firstExpected}s, got ${s.firstGot}s)`);
+          }
+        }
+      }
     }
 
     if (errors.length) {
