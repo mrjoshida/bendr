@@ -862,6 +862,7 @@ function renderFrame(now, dt){
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, outTex);
   gl.uniform1i(U(progCRT,"u_tex"), 0);
   gl.uniform1f(U(progCRT,"u_time"), now);
+  gl.uniform1ui(U(progCRT,"u_frameId"), frameNo >>> 0);
   gl.uniform1f(U(progCRT,"u_outModel"), outModel);
   gl.uniform1f(U(progCRT,"u_probe"), probeMode);
   gl.uniform1f(U(progCRT,"u_rows"), SROWS);

@@ -1698,7 +1698,7 @@ const VS = "#version 300 es\n" +
 "void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));" +
 " gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }";
 
-const COMMON = "#version 300 es\nprecision highp float;\nout vec4 O;\nuniform vec2 u_res;\n" +
+const COMMON = "#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 O;\nuniform vec2 u_res;\n" +
 "float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }\n" +
 "vec3 rgb2yiq(vec3 c){ return vec3(dot(c,vec3(0.299,0.587,0.114)), dot(c,vec3(0.596,-0.274,-0.322)), dot(c,vec3(0.211,-0.523,0.312))); }\n" +
 "vec3 yiq2rgb(vec3 y){ return vec3(y.x+0.956*y.y+0.621*y.z, y.x-0.272*y.y-0.647*y.z, y.x-1.106*y.y+1.703*y.z); }\n";
@@ -1724,6 +1724,68 @@ const KEYFN =
 "  float k = clamp((v - th)*gain + 0.5, 0.0, 1.0);\n" +
 "  return mix(k, 1.0-k, clamp(inv,0.0,1.0));\n}\n";
 
+const GRAINFN =
+"uint g_pcg(uint v){\n" +
+"  uint s = v*747796405u + 2891336453u;\n" +
+"  uint w = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u;\n" +
+"  return (w >> 22u) ^ w;\n}\n" +
+"float g_u01(uint h){ return (float(h & 0x00FFFFFFu) + 0.5)/16777216.0; }\n" +
+"float g_layer(vec2 px, float sig, uint fseed, uint ctag){\n" +
+"  float sp = (sig <= 1.25) ? 1.0 : sig*1.10;\n" +
+"  float sk = (sp <= 1.0) ? sig : sig*1.20;\n" +
+"  vec2 cell = floor(px/sp);\n" +
+"  float inv2s2 = -0.5/(sk*sk);\n" +
+"  float acc = 0.0, w2 = 0.0;\n" +
+"  uint fs = fseed*26699u + ctag;\n" +
+"  for(int j=-2;j<=2;j++){\n" +
+"    uint iy = uint(int(cell.y) + j + 16384);\n" +
+"    float cyb = (cell.y + float(j) + 0.5)*sp;\n" +
+"    float cxb0 = cell.x*sp;\n" +
+"    for(int i=-2;i<=2;i++){\n" +
+"      uint ix = uint(int(cell.x) + i + 16384);\n" +
+"      float cxj = cxb0 + (float(i) + 0.5)*sp;\n" +
+"      float cyj = cyb;\n" +
+"      uint b = (ix*1973u + iy*9277u) ^ fs;\n" +
+"      if(sp > 1.0){\n" +
+"        cxj += (g_u01(g_pcg(b ^ 0x68E31DA4u)) - 0.5)*sp;\n" +
+"        cyj += (g_u01(g_pcg(b ^ 0xB5297A4Du)) - 0.5)*sp;\n" +
+"      }\n" +
+"      float dx = px.x - cxj, dy = px.y - cyj;\n" +
+"      float r2 = dx*dx + dy*dy;\n" +
+"      float w = exp(r2*inv2s2);\n" +
+"      if(sp > 1.0){\n" +
+"        float r = sqrt(r2)/sp;\n" +
+"        float tp = clamp((2.0 - r)*2.0, 0.0, 1.0);\n" +
+"        w *= tp*tp*(3.0 - 2.0*tp);\n" +
+"      }\n" +
+"      float a = max(g_u01(g_pcg(b ^ 0x9E3779B9u)), 1e-6);\n" +
+"      float u = g_u01(g_pcg(b ^ 0x85EBCA6Bu));\n" +
+"      acc += w*sqrt(-2.0*log(a))*cos(6.2831853*u);\n" +
+"      w2 += w*w;\n" +
+"    }\n" +
+"  }\n" +
+"  return acc/max(sqrt(w2), 1e-6);\n}\n" +
+"vec3 applyGrain(vec3 c, vec2 px, float gs, float t, uint frameId, float grain, float chroma, float model, float maxClip){\n" +
+"  if(grain <= 0.003) return c;\n" +
+"  if(model <= 0.5){\n" +
+"    float gn = h21(px + fract(t)*vec2(37.7,71.3));\n" +
+"    return c + (gn-0.5)*grain*0.16*(0.35+0.65*(1.0-dot(c,vec3(0.299,0.587,0.114))));\n" +
+"  }\n" +
+"  float mx = max(c.r, max(c.g, c.b));\n" +
+"  if(mx <= 1e-5) return c;\n" +
+"  uint fs = g_pcg(frameId);\n" +
+"  vec3 gRaw = vec3(\n" +
+"    g_layer(px, max(0.25, 0.72*gs), fs, 0xA5A5A5A5u),\n" +
+"    g_layer(px, max(0.20, 0.42*gs), fs, 0x3C6EF372u),\n" +
+"    g_layer(px, max(0.35, 1.15*gs), fs, 0x517CC1B7u)\n" +
+"  );\n" +
+"  float gLum = (0.25*gRaw.r + 0.55*gRaw.g + 0.20*gRaw.b)*1.57135;\n" +
+"  vec3 gRgb = ((1.0-chroma)*vec3(gLum) + chroma*gRaw)*1.10;\n" +
+"  float Y = dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));\n" +
+"  float b0 = Y > 0.0 ? pow(Y, 0.55) : 0.0;\n" +
+"  float b1 = Y < 1.0 ? pow(1.0 - Y, 1.35) : 0.0;\n" +
+"  float mask = 0.14*smoothstep(0.006, 0.055, Y) + 0.86*(b0*b1*2.95);\n" +
+"  return clamp(c + gRgb*(0.25*grain)*mask, 0.0, maxClip);\n}\n";
 /* pass 1 (per channel): source framing + feedback + frame-store echo */
 const FS_FB = COMMON + KEYFN +
 "uniform sampler2D u_src; uniform sampler2D u_prev; uniform sampler2D u_delayT;\n" +
@@ -3045,12 +3107,13 @@ const FS_COL = COMMON + KEYFN +
 "  O = vec4(clamp(c,0.0,1.4), texture(u_tex, uv).a);\n}\n";
 
 /* MASTER OUTPUT — display model, phosphor, overlays, output transform */
-const FS_CRT = COMMON +
+const FS_CRT = COMMON + GRAINFN +
 "uniform sampler2D u_tex; uniform sampler2D u_persist;\n" +
 "uniform vec2 u_procRes;\n" +
 "uniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\n" +
 "uniform float u_vignette,u_time,u_outModel,u_hasPersist;\n" +
-"uniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain;\n" +
+"uniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel;\n" +
+"uniform uint u_frameId;\n" +
 "uniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\n" +
 "uniform float u_phosphor,u_hvSag;\n" +
 "uniform float u_letterbox,u_pillarbox,u_bezel,u_glassRefl,u_dust,u_scratches,u_ovMoire,u_rollShutter,u_safeArea;\n" +
@@ -3234,10 +3297,7 @@ const FS_CRT = COMMON +
 "    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n" +
 "    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n" +
 "  }\n" +
-"  if(u_grain>0.003){\n" +
-"    float gn = h21(gl_FragCoord.xy + fract(u_time)*vec2(37.7,71.3));\n" +
-"    c += (gn-0.5)*u_grain*0.16*(0.35+0.65*(1.0-lum3(c)));\n" +
-"  }\n" +
+"  c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n" +
 "  /* ---- the lens and the room in front of the screen ---- */\n" +
 "  if(u_lensStreak>0.003){\n" +
 "    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n" +
@@ -4348,6 +4408,9 @@ const PDEF = [
   ["halation","HALATION","crt",0,1,0],
   ["defocus","DEFOCUS","crt",0,1,0],
   ["grain","FILM GRAIN","crt",0,1,0],
+  ["grainSize","GRAIN SIZE","crt",0.25,4,1],
+  ["grainChroma","GRAIN CHROMA","crt",0,1,0.26],
+  ["grainModel","GRAIN MODEL","crt",0,1,0],
   ["outGamma","GAMMA","crt",0.4,2.5,1],
   ["outBright","BRIGHTNESS","crt",-0.5,0.5,0],
   ["outContrast","CONTRAST","crt",0.3,2.5,1],
@@ -4704,6 +4767,9 @@ const PHELP = {
   halation:"The warm red-orange ring film gets around highlights, from light scattering back off the film base. This is what makes a rephotographed screen look photographed rather than rendered.",
   defocus:"Softens the whole picture as if the lens (or the tube's focus) were slightly off.",
   grain:"Film grain over the top, the last thing in the chain.",
+  grainSize:"Scale of the film grain dye clouds (0.25 to 4.0, relative to 720p picture height).",
+  grainChroma:"Colour saturation of the film grain (0 = monochrome luma, 1 = full CMY dye-cloud chroma).",
+  grainModel:"Grain engine: 0 = classic 1px hash noise (default), 1 = 3-layer spectral CMY Vision3 film grain.",
   outGamma:"The output transfer curve. Below 1 lifts shadows, above 1 crushes them.",
   outBright:"Final brightness offset.",
   outContrast:"Final contrast.",
@@ -12989,6 +13055,7 @@ function renderFrame(now, dt){
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, outTex);
   gl.uniform1i(U(progCRT,"u_tex"), 0);
   gl.uniform1f(U(progCRT,"u_time"), now);
+  gl.uniform1ui(U(progCRT,"u_frameId"), frameNo >>> 0);
   gl.uniform1f(U(progCRT,"u_outModel"), outModel);
   gl.uniform1f(U(progCRT,"u_probe"), probeMode);
   gl.uniform1f(U(progCRT,"u_rows"), SROWS);
