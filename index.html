@@ -13579,6 +13579,7 @@ async function offlineRender(opts){
   /* the render used to be hard-wired to 30, which is a poor fit for material
      that changes on every frame; the capture rate is a control now */
   const fps = opts.fps > 0 ? +opts.fps : captureFps(), W = opts.width > 0 ? +opts.width : procW, H = opts.height > 0 ? +opts.height : procH;
+  offline = true; renderCancel = false;
   const candidates = [["avc1.640028","avc"],["avc1.42003e","avc"],["vp09.00.10.08","vp9"]];
   let codec=null, mcodec=null;
   for(const [c,m] of candidates){
@@ -13587,8 +13588,7 @@ async function offlineRender(opts){
       if(s.supported){ codec=c; mcodec=m; break; }
     }catch(e){}
   }
-  if(!codec){ toast("No supported video encoder found", true); return; }
-  offline = true; renderCancel = false;
+  if(!codec){ offline = false; toast("No supported video encoder found", true); return; }
   const ov = document.getElementById("renderOv");
   const ovTxt = document.getElementById("renderTxt");
   const ovBar = document.getElementById("renderBar");
@@ -14231,6 +14231,22 @@ if(OUTPUT_MODE){
     setSize: (w, h) => { procW = w; procH = h; allocRTs(); canvas.width = w; canvas.height = h; },
     loadPatch: (st) => restoreState(JSON.parse(JSON.stringify(st))),
     savePatch: () => captureState(),
+    pauseAtZero: async () => {
+      for(const ch of CHANNELS){
+        const S = SRC[ch], v = S.video;
+        if(S.mode !== "file" || S.still || !v) continue;
+        try{ v.pause(); }catch(e){}
+        if(Math.abs(v.currentTime) > 1e-4){
+          await new Promise(res=>{ let d=false; const h=()=>{ if(!d){ d=true; v.removeEventListener("seeked",h); res(); } }; v.addEventListener("seeked",h); setTimeout(h, 2000); try{ v.currentTime = 0; }catch(e){ h(); } });
+        }
+      }
+    },
+    flush: () => {
+      flushBuffers();
+      if(typeof fieldPrev !== "undefined" && fieldPrev) clearRT(fieldPrev);
+      if(typeof fieldOut !== "undefined" && fieldOut) clearRT(fieldOut);
+      frameNo = 0;
+    },
     renderAt: (t, dt) => { offline = true; canvas.width = procW; canvas.height = procH; renderFrame(t, dt || 1/30); offline = false; },
     grabPNG: () => canvas.toDataURL("image/png"),
     offlineRender: (o) => offlineRender({skipPicker:true, ...(o||{})}),

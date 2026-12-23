@@ -227,6 +227,8 @@ function parseArgs(argv) {
       }
     }
 
+    await page.evaluate(() => window.__bendr.pauseAtZero());
+    const dlPromise = args.out ? page.waitForEvent("download", { timeout: 240000 }) : null;
     const info = await page.evaluate((cfg) => {
       const B = window.__bendr;
       if (cfg.source || cfg.text) {
@@ -248,10 +250,22 @@ function parseArgs(argv) {
         if (!B.setParam(p.key, p.val, p.ch)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
       }
       B.setSize(cfg.width, cfg.height);
+      B.flush();
       for (let i = 0; i < cfg.warmup; i++) {
         B.renderAt(100 + i / cfg.fps, 1 / cfg.fps);
       }
-      return { png: cfg.wantPng ? B.grabPNG() : null };
+      const png = cfg.wantPng ? B.grabPNG() : null;
+      if (cfg.wantOut) {
+        B.offlineRender({
+          duration: cfg.duration,
+          fps: cfg.fps,
+          width: cfg.width,
+          height: cfg.height,
+          automate: cfg.automate,
+          skipPicker: true,
+        });
+      }
+      return { png };
     }, {
       source: args.source,
       text: args.text,
@@ -263,8 +277,11 @@ function parseArgs(argv) {
       width: args.width,
       height: args.height,
       fps: args.fps,
+      duration: args.duration,
+      automate: autoObj,
       warmup: args.warmup,
       wantPng: Boolean(args.png),
+      wantOut: Boolean(args.out),
     });
 
     if (args.png && info.png) {
@@ -275,20 +292,9 @@ function parseArgs(argv) {
       console.log("PNG saved:", outPng);
     }
 
-    if (args.out) {
+    if (args.out && dlPromise) {
       const outMp4 = path.resolve(args.out);
       fs.mkdirSync(path.dirname(outMp4), { recursive: true });
-      const dlPromise = page.waitForEvent("download", { timeout: 180000 });
-      await page.evaluate((o) => {
-        window.__bendr.offlineRender({
-          duration: o.duration,
-          fps: o.fps,
-          width: o.width,
-          height: o.height,
-          automate: o.automate,
-          skipPicker: true,
-        });
-      }, { duration: args.duration, fps: args.fps, width: args.width, height: args.height, automate: autoObj });
       const dl = await dlPromise;
       await dl.saveAs(outMp4);
       console.log("MP4 saved:", outMp4);
