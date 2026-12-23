@@ -698,6 +698,17 @@ if(OUTPUT_MODE){
       if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; refreshUI(); return true; }
       return false;
     },
+    setChannel: (ch) => {
+      if(CHANNELS.indexOf(ch) < 0) return false;
+      setActiveChan(ch);
+      return true;
+    },
+    setLoop: (ch, on) => {
+      const S = SRC[ch]; if(!S || !S.video) return false;
+      S.video.loop = !!on;
+      if(ch === activeChan && window.__syncChanInputUI) window.__syncChanInputUI();
+      return true;
+    },
     videoReady: (ch) => {
       const S = SRC[ch || "A"];
       return !!(S && S.mode === "file" && S.video && S.video.readyState >= 2 && isFinite(S.video.duration) && S.video.duration > 0);
