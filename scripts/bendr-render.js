@@ -361,6 +361,7 @@ function parseArgs(argv) {
       for (const p of cfg.params) {
         if (!B.setParam(p.key, p.val, p.ch)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
       }
+      if (cfg.automate) B.validateAutomate(cfg.automate);
       B.setSize(cfg.width, cfg.height);
       B.flush();
       for (let i = 0; i < cfg.warmup; i++) {

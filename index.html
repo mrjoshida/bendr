@@ -13621,30 +13621,31 @@ function normDiscreteVal(k, v){
   }
   return v;
 }
-async function offlineRender(opts){
-  opts = opts || {};
-  const autoMapIn = opts.automate;
-  if(autoMapIn){
-    if(typeof autoMapIn !== "object" || Array.isArray(autoMapIn)) throw new Error("automate must be an object {key: [[t, val], ...]}");
-    for(const k in autoMapIn){
-      const pts = autoMapIn[k];
-      if(!Array.isArray(pts) || !pts.length) throw new Error("Automation key \""+k+"\" must be a non-empty array of [t, val] pairs");
-      const isDisc = Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k);
-      if(!isDisc){
-        const ci = k.indexOf(":");
-        const okCont = (ci >= 0) ? (CHANNELS.indexOf(k.slice(0,ci).toUpperCase())>=0 && chanBase[k.slice(0,ci).toUpperCase()] && (k.slice(ci+1) in chanBase[k.slice(0,ci).toUpperCase()])) : ((k in mBase) || (chanBase.A && k in chanBase.A));
-        if(!okCont) throw new Error("Unknown automation key: "+k);
+function validateAutomateMap(autoMapIn){
+  if(!autoMapIn) return;
+  if(typeof autoMapIn !== "object" || Array.isArray(autoMapIn)) throw new Error("automate must be an object {key: [[t, val], ...]}");
+  for(const k in autoMapIn){
+    const pts = autoMapIn[k];
+    if(!Array.isArray(pts) || !pts.length) throw new Error("Automation key \""+k+"\" must be a non-empty array of [t, val] pairs");
+    const isDisc = Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k);
+    if(!isDisc){
+      const ci = k.indexOf(":");
+      const okCont = (ci >= 0) ? (CHANNELS.indexOf(k.slice(0,ci).toUpperCase())>=0 && chanBase[k.slice(0,ci).toUpperCase()] && (k.slice(ci+1) in chanBase[k.slice(0,ci).toUpperCase()])) : ((k in mBase) || (chanBase.A && k in chanBase.A));
+      if(!okCont) throw new Error("Unknown automation key: "+k);
+    }
+    for(let p=0; p<pts.length; p++){
+      const pt = pts[p];
+      if(!Array.isArray(pt) || pt.length !== 2 || typeof pt[0] !== "number" || !Number.isFinite(pt[0])){
+        throw new Error((isDisc?"Discrete key \""+k+"\" only accepts [t, value] step pairs; ":"Invalid automation point for \""+k+"\": ")+"got "+JSON.stringify(pt));
       }
-      for(let p=0; p<pts.length; p++){
-        const pt = pts[p];
-        if(!Array.isArray(pt) || pt.length !== 2 || typeof pt[0] !== "number" || !Number.isFinite(pt[0])){
-          throw new Error((isDisc?"Discrete key \""+k+"\" only accepts [t, value] step pairs; ":"Invalid automation point for \""+k+"\": ")+"got "+JSON.stringify(pt));
-        }
-        if(isDisc) normDiscreteVal(k, pt[1]);
-        else if(typeof pt[1] !== "number" || !Number.isFinite(pt[1])) throw new Error("Non-numeric value in automation for \""+k+"\": "+JSON.stringify(pt[1]));
-      }
+      if(isDisc) normDiscreteVal(k, pt[1]);
+      else if(typeof pt[1] !== "number" || !Number.isFinite(pt[1])) throw new Error("Non-numeric value in automation for \""+k+"\": "+JSON.stringify(pt[1]));
     }
   }
+}
+async function offlineRender(opts){
+  opts = opts || {};
+  validateAutomateMap(opts.automate);
   let clock = renderClock();
   if(clock && opts.duration > 0) clock = {...clock, dur:+opts.duration};
   if(!clock){
@@ -14354,6 +14355,7 @@ if(OUTPUT_MODE){
     },
     renderAt: (t, dt) => { offline = true; canvas.width = procW; canvas.height = procH; renderFrame(t, dt || 1/30); offline = false; },
     grabPNG: () => canvas.toDataURL("image/png"),
+    validateAutomate: (a) => validateAutomateMap(a),
     offlineRender: (o) => offlineRender({skipPicker:true, ...(o||{})}),
     lastRenderStats: () => ({...lastOfflineStats}),
   };
