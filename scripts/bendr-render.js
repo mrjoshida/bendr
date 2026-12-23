@@ -28,8 +28,8 @@ function usage() {
     "  --text-size <num>     Normalized text size",
     "  --ink <hex>           Text foreground color",
     "  --bg <hex>            Text background color",
-    "  --param <[CH:]k=val>  Override parameter; prefix CH: for channel A/B/C/D (repeatable)",
-    "  --automate <file.json> Time-varying parameter curves {key: [[t, val], ...]}",
+    "  --param <[CH:]k=val>  Override parameter or discrete mixer key (repeatable)",
+    "  --automate <file.json> Time-varying curves {key: [[t, val], ...]} (step hold for discrete keys)",
     "  --width <px>          Output width (default: 1280)",
     "  --height <px>         Output height (default: 960)",
     "  --fps <num>           Frame rate (default: 30)",
@@ -41,6 +41,10 @@ function usage() {
     "",
     "Note: Every channel starts at t=0 (per-channel time offsets are not supported;",
     "export multi-track edits as full-length synchronized files from 00:00:00:00).",
+    "Discrete mixer keys (step hold at t):",
+    "  mixTopo (0..1), mixMode/2/M (0..20), wipeInv/2/M (0|1), mixBlend/2/M (0..23),",
+    "  mixKey/2/M (0..4), meltMode/2/M (0..5), busSrc1A/1B/2A/2B (A..D),",
+    "  laySrc1..4 (A..D), layBlend1..4 (0..23), layKeyMode1..4 (0..3).",
   ].join("\n");
 }
 
@@ -60,16 +64,112 @@ function loadPlaywright() {
   );
 }
 
+const DISCRETE_SPECS = {
+  mixTopo: { kind: "int", min: 0, max: 1 },
+  mixMode: { kind: "int", min: 0, max: 20 },
+  mixMode2: { kind: "int", min: 0, max: 20 },
+  mixModeM: { kind: "int", min: 0, max: 20 },
+  wipeInv: { kind: "bool" },
+  wipeInv2: { kind: "bool" },
+  wipeInvM: { kind: "bool" },
+  mixBlend: { kind: "int", min: 0, max: 23 },
+  mixBlend2: { kind: "int", min: 0, max: 23 },
+  mixBlendM: { kind: "int", min: 0, max: 23 },
+  mixKey: { kind: "int", min: 0, max: 4 },
+  mixKey2: { kind: "int", min: 0, max: 4 },
+  mixKeyM: { kind: "int", min: 0, max: 4 },
+  meltMode: { kind: "int", min: 0, max: 5 },
+  meltMode2: { kind: "int", min: 0, max: 5 },
+  meltModeM: { kind: "int", min: 0, max: 5 },
+  busSrc1A: { kind: "chan" },
+  busSrc1B: { kind: "chan" },
+  busSrc2A: { kind: "chan" },
+  busSrc2B: { kind: "chan" },
+  laySrc1: { kind: "chan" },
+  laySrc2: { kind: "chan" },
+  laySrc3: { kind: "chan" },
+  laySrc4: { kind: "chan" },
+  layBlend1: { kind: "int", min: 0, max: 23 },
+  layBlend2: { kind: "int", min: 0, max: 23 },
+  layBlend3: { kind: "int", min: 0, max: 23 },
+  layBlend4: { kind: "int", min: 0, max: 23 },
+  layKeyMode1: { kind: "int", min: 0, max: 3 },
+  layKeyMode2: { kind: "int", min: 0, max: 3 },
+  layKeyMode3: { kind: "int", min: 0, max: 3 },
+  layKeyMode4: { kind: "int", min: 0, max: 3 },
+};
+
+function parseDiscreteValue(key, rawVal, fromCliString) {
+  const sp = DISCRETE_SPECS[key];
+  if (sp.kind === "chan") {
+    if (typeof rawVal !== "string") {
+      throw new Error(`Discrete key "${key}" requires channel A, B, C, or D (got ${JSON.stringify(rawVal)})`);
+    }
+    const u = rawVal.toUpperCase();
+    if (!VALID_CHANNELS.has(u)) {
+      throw new Error(`Illegal channel "${rawVal}" for "${key}" (expected A, B, C, or D)`);
+    }
+    return u;
+  }
+  if (sp.kind === "bool") {
+    if (fromCliString) {
+      if (rawVal === "0" || rawVal === "false") return 0;
+      if (rawVal === "1" || rawVal === "true") return 1;
+      throw new Error(`Illegal value "${rawVal}" for boolean key "${key}" (expected 0, 1, false, or true)`);
+    }
+    if (typeof rawVal === "boolean") return rawVal ? 1 : 0;
+    if (typeof rawVal === "number" && (rawVal === 0 || rawVal === 1)) return rawVal;
+    throw new Error(`Illegal value ${JSON.stringify(rawVal)} for boolean key "${key}" (expected 0, 1, false, or true)`);
+  }
+  let n = rawVal;
+  if (fromCliString) {
+    if (!/^-?\d+$/.test(rawVal)) {
+      throw new Error(`Discrete key "${key}" requires integer in [${sp.min}..${sp.max}] (got "${rawVal}")`);
+    }
+    n = parseInt(rawVal, 10);
+  } else if (typeof n !== "number" || !Number.isFinite(n) || !Number.isInteger(n)) {
+    throw new Error(`Discrete key "${key}" requires integer step values in [${sp.min}..${sp.max}] (got non-step value ${JSON.stringify(rawVal)})`);
+  }
+  if (n < sp.min || n > sp.max) {
+    throw new Error(`Illegal value ${n} for discrete key "${key}" (allowed: ${sp.min}..${sp.max})`);
+  }
+  return n;
+}
+
+function validateAutomate(autoObj) {
+  if (!autoObj || typeof autoObj !== "object" || Array.isArray(autoObj)) {
+    throw new Error("Automation file must be a JSON object {key: [[t, val], ...]}");
+  }
+  for (const [k, pts] of Object.entries(autoObj)) {
+    if (!Array.isArray(pts) || pts.length === 0) {
+      throw new Error(`Automation key "${k}" must be a non-empty array of [t, val] pairs`);
+    }
+    const isDisc = Object.prototype.hasOwnProperty.call(DISCRETE_SPECS, k);
+    for (const pt of pts) {
+      if (!Array.isArray(pt) || pt.length !== 2 || typeof pt[0] !== "number" || !Number.isFinite(pt[0])) {
+        throw new Error(
+          isDisc
+            ? `Discrete key "${k}" requires [t, value] step pairs (no interpolation); got ${JSON.stringify(pt)}`
+            : `Invalid automation point for "${k}": ${JSON.stringify(pt)}`
+        );
+      }
+      if (isDisc) parseDiscreteValue(k, pt[1], false);
+      else if (typeof pt[1] !== "number" || !Number.isFinite(pt[1])) {
+        throw new Error(`Non-numeric value in automation for "${k}": ${JSON.stringify(pt[1])}`);
+      }
+    }
+  }
+}
+
 function parseParamSpec(kv) {
   const eq = kv.indexOf("=");
   if (eq < 0) throw new Error(`Invalid --param (expected [CH:]key=val): ${kv}`);
   const lhs = kv.slice(0, eq);
   const rawVal = kv.slice(eq + 1);
-  const val = parseFloat(rawVal);
-  if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);
-  let ch = "A", key = lhs;
+  let ch = "A", key = lhs, hasPrefix = false;
   const colon = lhs.indexOf(":");
   if (colon >= 0) {
+    hasPrefix = true;
     const rawCh = lhs.slice(0, colon);
     ch = rawCh.toUpperCase();
     if (!VALID_CHANNELS.has(ch)) {
@@ -78,6 +178,14 @@ function parseParamSpec(kv) {
     key = lhs.slice(colon + 1);
   }
   if (!key) throw new Error(`Missing parameter name in --param: ${kv}`);
+  if (Object.prototype.hasOwnProperty.call(DISCRETE_SPECS, key)) {
+    if (hasPrefix) {
+      throw new Error(`Discrete mixer key "${key}" is global and cannot take channel prefix "${ch}:"`);
+    }
+    return { ch: "A", key, val: parseDiscreteValue(key, rawVal, true), raw: lhs };
+  }
+  const val = parseFloat(rawVal);
+  if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);
   return { ch, key, val, raw: lhs };
 }
 
@@ -169,6 +277,7 @@ function parseArgs(argv) {
 
   const patchObj = args.patch ? JSON.parse(fs.readFileSync(path.resolve(args.patch), "utf8")) : null;
   const autoObj = args.automate ? JSON.parse(fs.readFileSync(path.resolve(args.automate), "utf8")) : null;
+  if (autoObj) validateAutomate(autoObj);
 
   const browser = await chromium.launch({
     headless: true,
