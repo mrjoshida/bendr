@@ -340,7 +340,8 @@ function parseArgs(argv) {
     }
 
     await page.evaluate(() => window.__bendr.pauseAtZero());
-    const dlPromise = args.out ? page.waitForEvent("download", { timeout: 240000 }) : null;
+    let dlErr = null;
+    const dlPromise = args.out ? page.waitForEvent("download", { timeout: 240000 }).catch((e) => { dlErr = e; return null; }) : null;
     const info = await page.evaluate((cfg) => {
       const B = window.__bendr;
       if (cfg.source || cfg.text) {
@@ -409,6 +410,7 @@ function parseArgs(argv) {
       const outMp4 = path.resolve(args.out);
       fs.mkdirSync(path.dirname(outMp4), { recursive: true });
       const dl = await dlPromise;
+      if (!dl) throw dlErr || new Error("Download aborted");
       await dl.saveAs(outMp4);
       console.log("MP4 saved:", outMp4);
     }
