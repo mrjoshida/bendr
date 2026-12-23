@@ -13725,12 +13725,26 @@ async function offlineRender(opts){
   const t0 = 1000;   // virtual clock offset so time-based effects behave
   const autoMap = opts && opts.automate;
   const sortedAuto = {};
+  const autoTargets = {};
+  const resolveAutoTarget = (k) => {
+    const ci = k.indexOf(":");
+    if(ci >= 0){
+      const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
+      if(CHANNELS.indexOf(ch) >= 0 && chanBase[ch] && id in chanBase[ch]) return [chanBase[ch], id];
+      return null;
+    }
+    if(k in mBase) return [mBase, k];
+    if(chanBase.A && k in chanBase.A) return [chanBase.A, k];
+    return null;
+  };
   if(autoMap){
     for(const k in autoMap){
       const pts = autoMap[k]; if(!Array.isArray(pts) || !pts.length) continue;
+      const tgt = resolveAutoTarget(k);
+      if(!tgt) continue;
       sortedAuto[k] = pts.slice().sort((a,b)=>a[0]-b[0]);
-      if(k in mBase) savedAuto.push([mBase, k, mBase[k]]);
-      else if(chanBase.A && k in chanBase.A) savedAuto.push([chanBase.A, k, chanBase.A[k]]);
+      autoTargets[k] = tgt;
+      savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
     }
   }
   const applyAuto = (t) => {
@@ -13744,8 +13758,8 @@ async function offlineRender(opts){
           v = pts[j-1][1] + (pts[j][1] - pts[j-1][1]) * a; break;
         }
       }
-      if(k in mBase) mBase[k] = v;
-      else if(chanBase.A && k in chanBase.A) chanBase.A[k] = v;
+      const tgt = autoTargets[k];
+      tgt[0][tgt[1]] = v;
     }
     bumpParams();
   };
