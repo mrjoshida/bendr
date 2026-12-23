@@ -262,6 +262,7 @@ async function offlineRender(opts){
       if(k in mBase) mBase[k] = v;
       else if(chanBase.A && k in chanBase.A) chanBase.A[k] = v;
     }
+    bumpParams();
   };
   for(let i=0; i<total && !renderCancel; i++){
     const t = i/fps;
@@ -319,6 +320,7 @@ async function offlineRender(opts){
     try{ if(aenc && aenc.state !== "closed") aenc.close(); }catch(e){}
     parts.length = 0;
     for(const [obj, k, v] of savedAuto) obj[k] = v;
+    if(savedAuto.length) bumpParams();
     canvas.width = oldW; canvas.height = oldH;
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;
