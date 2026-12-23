@@ -741,6 +741,7 @@ function renderFrame(now, dt){
     gl.uniform1f(U(progMIX,"u_hasPrev"), prevTex?1:0);
     gl.uniform1f(U(progMIX,"u_time"), now);
     gl.uniform1f(U(progMIX,"u_meltMode"), melt||0);
+    gl.uniform1f(U(progMIX,"u_mixAlphaLaw"), mCur.mixAlphaLaw);
     const locs = mixLocs();
     for(let i=0;i<locs.length;i++) gl.uniform1f(locs[i], mCur[ids[i]]);
     draw();

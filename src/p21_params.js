@@ -103,6 +103,7 @@ const PDEF = [
   ["mixDirtCut","DIRT CUT","mixer",0,1,0.4],
   ["mixDirtKnock","DIRT KNOCK","mixer",0,1,0.5],
   ["mixDirtNoise","DIRT NOISE","mixer",0,1,0.35],
+  ["mixAlphaLaw","MIX ALPHA","mixer",0,1,0],
 
   ["cdMix","BUS 2 FADER","mixer2",0,1,0],
   ["wipeSoft2","WIPE SOFT","mixer2",0,1,0.03],

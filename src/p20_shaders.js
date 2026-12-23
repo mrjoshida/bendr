@@ -341,7 +341,7 @@ const BLENDFN =
 
 const FS_MIX = COMMON + KEYFN + BLENDFN +
 "uniform sampler2D u_texA; uniform sampler2D u_texB;\n" +
-"uniform float u_mixMode,u_mixBlend,u_mixKey,u_hasB,u_abMix,u_time;\n" +
+"uniform float u_mixMode,u_mixBlend,u_mixKey,u_hasB,u_abMix,u_mixAlphaLaw,u_time;\n" +
 "uniform float u_wipeSoft,u_wipeDetail,u_wipeX,u_wipeY,u_wipeInv;\n" +
 "uniform float u_wipeBord,u_wipeBordCol,u_wipeRep;\n" +
 "uniform float u_mixKeyThresh,u_mixKeySoft,u_mixKeyInv,u_mixKeyHue;\n" +
@@ -747,7 +747,7 @@ const FS_MIX = COMMON + KEYFN + BLENDFN +
 "     mixer has none either, and the display leaves it black */\n" +
 "  float ca = texture(u_texA, clamp(duv,0.0,1.0)).a;\n" +
 "  float cb = texture(u_texB, clamp(buv + bd, 0.0, 1.0)).a;\n" +
-"  O = vec4(clamp(src,0.0,1.6), max(ca*(1.0-clamp(m,0.0,1.0)), cb*clamp(m,0.0,1.0)));\n}\n";
+"  float mc = clamp(m, 0.0, 1.0);\n  float alpha = (u_mixAlphaLaw > 0.5) ? mix(ca, cb, mc) : max(ca*(1.0-mc), cb*mc);\n  O = vec4(clamp(src,0.0,1.6), alpha);\n}\n";
 
 /* ---------------- the scan processor ----------------
    Every other stage here is a fragment shader: a full-screen triangle, one

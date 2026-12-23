@@ -4,6 +4,7 @@
 const PHELP = {
   /* ---- mixers (bus 1, bus 2, master) ---- */
   abMix:"Crossfades bus 1's second input over its first (A over B by default, but the two selectors above set which channels the bus is actually mixing). At 0 you see only A, at 1 only B; in between the MODE dropdown decides how they meet — a plain dissolve, one of twelve wipe shapes, a key, or a blend. Run it like a T-bar.",
+  mixAlphaLaw:"Coverage alpha law during crossfades: 0 = classic max(ca*(1-m), cb*m) (default, dips 50% at midpoint), 1 = linear mix(ca, cb, m) (keeps full level across dissolves).",
   cdMix:"The same fader for bus 2, crossfading its second input over its first. Bus 2 only renders at all while the MASTER fader is above zero.",
   busMix:"The master crossfade between the two buses. At 0 you see bus 1 (A/B) and channels C and D cost nothing; push it up and the second bus comes alive and fades in.",
   wipeSoft:"How feathered the wipe edge is. At zero it is a hard cut line; wound up it becomes a soft gradient, which reads as a dissolve that travels.",

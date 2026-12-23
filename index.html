@@ -2036,7 +2036,7 @@ const BLENDFN =
 
 const FS_MIX = COMMON + KEYFN + BLENDFN +
 "uniform sampler2D u_texA; uniform sampler2D u_texB;\n" +
-"uniform float u_mixMode,u_mixBlend,u_mixKey,u_hasB,u_abMix,u_time;\n" +
+"uniform float u_mixMode,u_mixBlend,u_mixKey,u_hasB,u_abMix,u_mixAlphaLaw,u_time;\n" +
 "uniform float u_wipeSoft,u_wipeDetail,u_wipeX,u_wipeY,u_wipeInv;\n" +
 "uniform float u_wipeBord,u_wipeBordCol,u_wipeRep;\n" +
 "uniform float u_mixKeyThresh,u_mixKeySoft,u_mixKeyInv,u_mixKeyHue;\n" +
@@ -2442,7 +2442,7 @@ const FS_MIX = COMMON + KEYFN + BLENDFN +
 "     mixer has none either, and the display leaves it black */\n" +
 "  float ca = texture(u_texA, clamp(duv,0.0,1.0)).a;\n" +
 "  float cb = texture(u_texB, clamp(buv + bd, 0.0, 1.0)).a;\n" +
-"  O = vec4(clamp(src,0.0,1.6), max(ca*(1.0-clamp(m,0.0,1.0)), cb*clamp(m,0.0,1.0)));\n}\n";
+"  float mc = clamp(m, 0.0, 1.0);\n  float alpha = (u_mixAlphaLaw > 0.5) ? mix(ca, cb, mc) : max(ca*(1.0-mc), cb*mc);\n  O = vec4(clamp(src,0.0,1.6), alpha);\n}\n";
 
 /* ---------------- the scan processor ----------------
    Every other stage here is a fragment shader: a full-screen triangle, one
@@ -4036,6 +4036,7 @@ const PDEF = [
   ["mixDirtCut","DIRT CUT","mixer",0,1,0.4],
   ["mixDirtKnock","DIRT KNOCK","mixer",0,1,0.5],
   ["mixDirtNoise","DIRT NOISE","mixer",0,1,0.35],
+  ["mixAlphaLaw","MIX ALPHA","mixer",0,1,0],
 
   ["cdMix","BUS 2 FADER","mixer2",0,1,0],
   ["wipeSoft2","WIPE SOFT","mixer2",0,1,0.03],
@@ -4464,6 +4465,7 @@ const PDEF = [
 const PHELP = {
   /* ---- mixers (bus 1, bus 2, master) ---- */
   abMix:"Crossfades bus 1's second input over its first (A over B by default, but the two selectors above set which channels the bus is actually mixing). At 0 you see only A, at 1 only B; in between the MODE dropdown decides how they meet — a plain dissolve, one of twelve wipe shapes, a key, or a blend. Run it like a T-bar.",
+  mixAlphaLaw:"Coverage alpha law during crossfades: 0 = classic max(ca*(1-m), cb*m) (default, dips 50% at midpoint), 1 = linear mix(ca, cb, m) (keeps full level across dissolves).",
   cdMix:"The same fader for bus 2, crossfading its second input over its first. Bus 2 only renders at all while the MASTER fader is above zero.",
   busMix:"The master crossfade between the two buses. At 0 you see bus 1 (A/B) and channels C and D cost nothing; push it up and the second bus comes alive and fades in.",
   wipeSoft:"How feathered the wipe edge is. At zero it is a hard cut line; wound up it becomes a soft gradient, which reads as a dissolve that travels.",
@@ -12944,6 +12946,7 @@ function renderFrame(now, dt){
     gl.uniform1f(U(progMIX,"u_hasPrev"), prevTex?1:0);
     gl.uniform1f(U(progMIX,"u_time"), now);
     gl.uniform1f(U(progMIX,"u_meltMode"), melt||0);
+    gl.uniform1f(U(progMIX,"u_mixAlphaLaw"), mCur.mixAlphaLaw);
     const locs = mixLocs();
     for(let i=0;i<locs.length;i++) gl.uniform1f(locs[i], mCur[ids[i]]);
     draw();
