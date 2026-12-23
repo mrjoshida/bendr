@@ -13503,50 +13503,55 @@ document.getElementById("btnRender").onclick = ()=>{ offlineRender().catch(e=>{
    if one is loaded and AUDIO REACT is listening to it, because that is then the
    piece's soundtrack rather than the clip's. A live input cannot be rendered
    offline at all, and says so instead of quietly producing silence. */
-async function decodeRenderAudio(seconds, clockCh){
+async function decodeRenderAudio(seconds, clockCh, audioChOpt){
   if(!("AudioEncoder" in window)) return {buf:null, why:"this browser has no audio encoder"};
-  let url = "", label = "";
-  if(audioMode === "file" && audioFileEl && audioFileEl.src){
-    url = audioFileEl.src; label = audioFileName || "audio file";
-  } else if(audioMode === "mic"){
-    return {buf:null, why:"a live input cannot be rendered offline \u2014 use REC"};
-  } else if(clockCh && (SRC[clockCh].objUrl || SRC[clockCh].video.src)){
-    url = SRC[clockCh].objUrl || SRC[clockCh].video.src;
-    label = "the soundtrack of the clip on " + clockCh;
-  }
-  if(!url) return {buf:null, why:"nothing to take audio from"};
-  try{
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    const src = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
-    const sr = src.sampleRate, ch = Math.min(2, src.numberOfChannels);
-    const n = Math.max(1, Math.round(seconds * sr));
-    const out = ac.createBuffer(ch, n, sr);
-    for(let c=0; c<ch; c++){
-      const from = src.getChannelData(Math.min(c, src.numberOfChannels-1));
-      const to = out.getChannelData(c);
-      if(!from.length) continue;
-      /* a loaded track shorter than the render loops, the way it loops while
-         you are working against it; a clip's own soundtrack is exactly as long
-         as the render and simply runs out */
-      const loop = (audioMode === "file");
-      for(let i=0;i<n;i++) to[i] = loop ? from[i % from.length] : (i < from.length ? from[i] : 0);
-    }
-    ac.close();
-    /* Ask before promising. The muxer is built with an audio track declared up
-       front and cannot be told later that none is coming, so a browser that
-       decodes AAC happily but cannot encode it would leave an empty track in
-       the file. Probe with the real rate and channel count, and if the answer
-       is no, say so here and let the render carry on as it always did. */
+  const tryDecode = async (url, label, loopAudio) => {
     try{
-      const ok = await AudioEncoder.isConfigSupported({
-        codec:"mp4a.40.2", sampleRate:out.sampleRate,
-        numberOfChannels:out.numberOfChannels, bitrate:192000});
-      if(!ok || !ok.supported) return {buf:null, why:"this browser cannot encode AAC"};
-    }catch(e){ return {buf:null, why:"this browser cannot encode AAC"}; }
-    return {buf:out, label};
-  }catch(e){
-    return {buf:null, why:"could not decode the audio (" + String(e.message||e).slice(0,50) + ")"};
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const src = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      const sr = src.sampleRate, ch = Math.min(2, src.numberOfChannels);
+      const n = Math.max(1, Math.round(seconds * sr));
+      const out = ac.createBuffer(ch, n, sr);
+      for(let c=0; c<ch; c++){
+        const from = src.getChannelData(Math.min(c, src.numberOfChannels-1));
+        const to = out.getChannelData(c);
+        if(!from.length) continue;
+        for(let i=0;i<n;i++) to[i] = loopAudio ? from[i % from.length] : (i < from.length ? from[i] : 0);
+      }
+      ac.close();
+      try{
+        const ok = await AudioEncoder.isConfigSupported({
+          codec:"mp4a.40.2", sampleRate:out.sampleRate,
+          numberOfChannels:out.numberOfChannels, bitrate:192000});
+        if(!ok || !ok.supported) return {buf:null, why:"this browser cannot encode AAC"};
+      }catch(e){ return {buf:null, why:"this browser cannot encode AAC"}; }
+      return {buf:out, label};
+    }catch(e){
+      return {buf:null, why:"could not decode the audio (" + String(e.message||e).slice(0,50) + ")"};
+    }
+  };
+  if(audioMode === "file" && audioFileEl && audioFileEl.src){
+    return tryDecode(audioFileEl.src, audioFileName || "audio file", true);
   }
+  if(audioMode === "mic" && !audioChOpt){
+    return {buf:null, why:"a live input cannot be rendered offline \u2014 use REC"};
+  }
+  const hasVid = (c) => c && SRC[c] && SRC[c].mode === "file" && !SRC[c].still && (SRC[c].objUrl || SRC[c].video.src);
+  if(audioChOpt){
+    if(!hasVid(audioChOpt)) return {buf:null, why:"audio channel "+audioChOpt+" has no video file"};
+    const S = SRC[audioChOpt];
+    return tryDecode(S.objUrl || S.video.src, "channel "+audioChOpt, !!(S.video && S.video.loop));
+  }
+  if(hasVid("A")){
+    const S = SRC.A;
+    const res = await tryDecode(S.objUrl || S.video.src, "the soundtrack of the clip on A", !!(S.video && S.video.loop));
+    if(res.buf || !clockCh || clockCh === "A") return res;
+  }
+  if(hasVid(clockCh)){
+    const S = SRC[clockCh];
+    return tryDecode(S.objUrl || S.video.src, "the soundtrack of the clip on "+clockCh, !!(S.video && S.video.loop));
+  }
+  return {buf:null, why:"nothing to take audio from"};
 }
 /* Which clip the render steps through. It was channel A or nothing, which is a
    strange rule once you can put a clip on any of four channels and mix them:
@@ -13564,7 +13569,7 @@ function renderClock(){
   }
   return best;
 }
-let lastOfflineStats = {frames:0, seekOverruns:0};
+let lastOfflineStats = {frames:0, seekOverruns:0, channels:{}};
 const DISCRETE_MIX = {
   mixTopo:    {kind:"int",  min:0, max:1,  get:()=>mixTopo,       set:v=>{mixTopo=v;}},
   mixMode:    {kind:"int",  min:0, max:20, get:()=>mixMode,       set:v=>{mixMode=v;}},
@@ -13645,18 +13650,26 @@ function validateAutomateMap(autoMapIn){
 }
 async function offlineRender(opts){
   opts = opts || {};
+  const fail = (msg) => {
+    toast(msg, true);
+    if(opts.throwErrors) throw new Error(msg);
+  };
   validateAutomateMap(opts.automate);
+  if(opts.audioChannel){
+    const ac = String(opts.audioChannel).toUpperCase();
+    if(CHANNELS.indexOf(ac) < 0) return fail("Unknown audio channel: "+opts.audioChannel);
+    const AS = SRC[ac];
+    if(!AS || AS.mode !== "file" || AS.still) return fail("Audio channel "+ac+" has no loaded video file");
+  }
   let clock = renderClock();
   if(clock && opts.duration > 0) clock = {...clock, dur:+opts.duration};
   if(!clock){
     const d = opts.duration > 0 ? +opts.duration : (audioMode === "file" && audioFileEl && isFinite(audioFileEl.duration) && audioFileEl.duration > 0 ? audioFileEl.duration : 0);
     if(d > 0) clock = {ch:null, video:null, dur:d};
-    else { toast("Offline render needs a clip with a timeline on one of the channels \u2014 use REC to capture a live or generated patch", true); return; }
+    else return fail("Offline render needs a clip with a timeline on one of the channels \u2014 use REC to capture a live or generated patch");
   }
-  if(!("VideoEncoder" in window)){ toast("This browser has no WebCodecs — use Chrome", true); return; }
+  if(!("VideoEncoder" in window)) return fail("This browser has no WebCodecs \u2014 use Chrome");
   if(lastRenderUrl){ try{ URL.revokeObjectURL(lastRenderUrl); }catch(e){} lastRenderUrl = null; }
-  /* the render used to be hard-wired to 30, which is a poor fit for material
-     that changes on every frame; the capture rate is a control now */
   const fps = opts.fps > 0 ? +opts.fps : captureFps(), W = opts.width > 0 ? +opts.width : procW, H = opts.height > 0 ? +opts.height : procH;
   offline = true; renderCancel = false;
   const candidates = [["avc1.640028","avc"],["avc1.42003e","avc"],["vp09.00.10.08","vp9"]];
@@ -13667,24 +13680,60 @@ async function offlineRender(opts){
       if(s.supported){ codec=c; mcodec=m; break; }
     }catch(e){}
   }
-  if(!codec){ offline = false; toast("No supported video encoder found", true); return; }
+  if(!codec){ offline = false; return fail("No supported video encoder found"); }
   const ov = document.getElementById("renderOv");
   const ovTxt = document.getElementById("renderTxt");
   const ovBar = document.getElementById("renderBar");
   ov.style.display = "flex";
-  /* the muxer wants its audio track declared at construction, so the sound is
-     decoded before anything else is built */
-  ovTxt.textContent = "PREPARING AUDIO\u2026";
-  await new Promise(r=>setTimeout(r,0));
-  const AU = await decodeRenderAudio(clock.dur, clock.ch);
-  const aBuf = AU.buf;
-  const video = clock.video;                 /* the clip that sets the length */
+  const video = clock.video;
   const wasPlaying = {};
   for(const ch of CHANNELS){
     const S = SRC[ch];
     wasPlaying[ch] = (S.mode === "file" && !S.still && S.video && !S.video.paused);
     try{ S.video.pause(); }catch(e){}
   }
+  const SEEK_LIMIT_MS = 8000;
+  const seekRaw = (v, to, wantMt) => new Promise(res => {
+    let mt = null, rDone = !wantMt || typeof v.requestVideoFrameCallback !== "function";
+    let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
+    const fin = () => { if(rDone && sDone) res({late, mediaTime: mt}); };
+    if(!rDone){
+      vid = v.requestVideoFrameCallback((_, md) => {
+        if(!rDone){ rDone = true; clearTimeout(rTimer); mt = (md && isFinite(md.mediaTime)) ? md.mediaTime : null; fin(); }
+      });
+      rTimer = setTimeout(() => { if(!rDone){ rDone = true; try{ v.cancelVideoFrameCallback(vid); }catch(e){} fin(); } }, 200);
+    }
+    if(renderCancel || Math.abs(v.currentTime - to) < 1e-4){ sDone = true; rDone = true; clearTimeout(rTimer); if(vid) try{ v.cancelVideoFrameCallback(vid); }catch(e){} fin(); return; }
+    const h = (isLate) => {
+      if(sDone) return;
+      sDone = true; late = !!isLate;
+      clearTimeout(sTimer); clearInterval(poll);
+      v.removeEventListener("seeked", onSeek);
+      fin();
+    };
+    const onSeek = () => h(false);
+    v.addEventListener("seeked", onSeek);
+    sTimer = setTimeout(() => h(true), SEEK_LIMIT_MS);
+    const poll = setInterval(() => { if(renderCancel) h(false); }, 50);
+    try{ v.currentTime = to; }catch(e){ h(false); }
+  });
+  const startPts = {}, effDur = {}, lastMt = {}, lockStats = {};
+  for(const ch of CHANNELS){
+    const S = SRC[ch], v = S.video;
+    if(S.mode !== "file" || S.still || !(v === video || (srcReady(ch) && v.duration && isFinite(v.duration)))) continue;
+    const r0 = await seekRaw(v, 0.0001, true);
+    const mt0 = (r0.mediaTime !== null) ? r0.mediaTime : v.currentTime;
+    const sp = (isFinite(mt0) && mt0 > 0.005) ? mt0 : 0;
+    startPts[ch] = sp;
+    effDur[ch] = (sp > 0 && v.duration > sp + 0.01) ? (v.duration - sp) : v.duration;
+    lastMt[ch] = mt0;
+    lockStats[ch] = {frames:0, mismatches:0, firstBadFrame:-1, firstExpected:0, firstGot:0, startPts:+sp.toFixed(6), seekOverruns:0};
+  }
+  if(!(opts.duration > 0) && clock.ch && effDur[clock.ch]) clock = {...clock, dur: effDur[clock.ch]};
+  ovTxt.textContent = "PREPARING AUDIO\u2026";
+  await new Promise(r=>setTimeout(r,0));
+  const AU = await decodeRenderAudio(clock.dur, clock.ch, opts.audioChannel ? String(opts.audioChannel).toUpperCase() : null);
+  const aBuf = AU.buf;
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W; canvas.height = H;
   /* This used to hold the whole file in one growing ArrayBuffer and then copy
@@ -13779,27 +13828,7 @@ async function offlineRender(opts){
      short costs a frame. When it is hit the picture captured is whatever the
      decoder happened to be showing, so those frames are counted and said out
      loud at the end rather than passed off as a clean render. */
-  const SEEK_LIMIT_MS = 8000;
   let seekOverruns = 0;
-  const seekTo = (v,t)=>new Promise(res=>{
-    const dur = v.duration;
-    const to = (dur && isFinite(dur)) ? Math.min(t, dur-0.001) : t;
-    if(renderCancel || Math.abs(v.currentTime - to) < 1e-4) return res();
-    let done = false, timer = 0, poll = 0;
-    const fin = late=>{
-      if(done) return;
-      done = true;
-      if(late) seekOverruns++;
-      clearTimeout(timer); clearInterval(poll);
-      v.removeEventListener("seeked", h);
-      res();
-    };
-    const h = ()=>fin(false);
-    v.addEventListener("seeked", h);
-    timer = setTimeout(()=>fin(true), SEEK_LIMIT_MS);
-    poll = setInterval(()=>{ if(renderCancel) fin(false); }, 50);
-    try{ v.currentTime = to; }catch(e){ fin(false); }
-  });
   /* a render that limped is still a render, but you should be told it limped */
   const seekNote = ()=> seekOverruns
     ? "  \u00b7  " + seekOverruns + " frame" + (seekOverruns===1?"":"s")
@@ -13865,6 +13894,7 @@ async function offlineRender(opts){
     bumpParams();
   };
   frameNo = 0;
+  const nudge = 0.25 / fps, tol = 0.65 / fps;
   for(let i=0; i<total && !renderCancel; i++){
     const t = i/fps;
     applyAuto(t);
@@ -13872,13 +13902,36 @@ async function offlineRender(opts){
       const S = SRC[ch], v = S.video;
       if(S.mode !== "file" || S.still) continue;
       if(v !== video && !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
-      const d = v.duration;
-      let target = t;
+      const d = effDur[ch] || v.duration, sp = startPts[ch] || 0;
+      let target = t, clampedHold = false;
       if(v.loop && d && isFinite(d)){
         target = t % d;
         if(target > d - 1e-5) target = 0;
+      } else if(d && isFinite(d) && t >= d - 1e-5){
+        clampedHold = true;
       }
-      await seekTo(v, target);
+      const maxLocal = (d && isFinite(d)) ? Math.max(0, d - 0.001) : (target + nudge);
+      const localTo = Math.min(target + nudge, maxLocal);
+      const r = await seekRaw(v, sp + localTo, true);
+      if(r.late) seekOverruns++;
+      if(r.mediaTime !== null) lastMt[ch] = r.mediaTime;
+      const st = lockStats[ch];
+      if(st){
+        st.frames++;
+        if(r.late) st.seekOverruns++;
+        const rawMt = (lastMt[ch] !== null) ? lastMt[ch] : v.currentTime;
+        const presented = rawMt - sp;
+        const expected = clampedHold ? Math.max(0, d - 1/fps) : target;
+        const bad = r.late || (clampedHold ? (presented < expected - tol) : (Math.abs(presented - expected) > tol));
+        if(bad){
+          st.mismatches++;
+          if(st.firstBadFrame < 0){
+            st.firstBadFrame = i;
+            st.firstExpected = +expected.toFixed(4);
+            st.firstGot = +presented.toFixed(4);
+          }
+        }
+      }
     }
     renderFrame(t0+t, 1/fps);
     const vf = new VideoFrame(canvas, {timestamp: Math.round(i*1e6/fps), duration: Math.round(1e6/fps)});
@@ -13896,7 +13949,15 @@ async function offlineRender(opts){
       await new Promise(r=>setTimeout(r,0));
     }
   }
-    lastOfflineStats = {frames: total, seekOverruns};
+    lastOfflineStats = {frames: total, seekOverruns, channels: lockStats};
+    if(opts.strict && !renderCancel){
+      for(const ch of CHANNELS){
+        const st = lockStats[ch];
+        if(st && st.mismatches > 0){
+          throw new Error("Strict frame lock failed on channel "+ch+" at frame "+st.firstBadFrame+" (expected "+st.firstExpected+"s, got "+st.firstGot+"s, mismatches="+st.mismatches+"/"+st.frames+")");
+        }
+      }
+    }
     if(!renderCancel){
       ovTxt.textContent = "FINALIZING…";
       pumpAudio(clock.dur + 1);       /* whatever the loop did not reach */
@@ -13921,6 +13982,7 @@ async function offlineRender(opts){
     console.error(e);
     if(fileStream){ try{ await fileStream.abort(); }catch(_){} }
     toast("Render failed: "+String((e && e.message) || e), true);
+    if(opts.throwErrors) throw e;
   }finally{
     /* the encoder used to be closed only on the cancel path, so every
        completed render left one behind */
@@ -14299,15 +14361,19 @@ if(OUTPUT_MODE){
       if(i >= 0) loadPreset(i);
       return i >= 0 ? PRESETS[i][0] : null;
     },
-    setParam: (k, v, ch) => {
+    setParam: (k, v, ch, strictPrefix) => {
       if(Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k)){
+        if(strictPrefix) throw new Error("Discrete mixer key \""+k+"\" is global and cannot take channel prefix \""+ch+":\"");
         const nv = normDiscreteVal(k, v);
         DISCRETE_MIX[k].set(nv);
         refreshToggles(); refreshBusUI(); if(typeof refreshLayerUI==="function") refreshLayerUI();
         return true;
       }
       const c = ch || activeChan;
-      if(k in mBase){ mBase[k] = v; refreshUI(); return true; }
+      if(k in mBase){
+        if(strictPrefix) throw new Error("Master parameter \""+k+"\" is global and cannot take channel prefix \""+ch+":\"");
+        mBase[k] = v; refreshUI(); return true;
+      }
       if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; refreshUI(); return true; }
       return false;
     },
@@ -14319,12 +14385,17 @@ if(OUTPUT_MODE){
     setLoop: (ch, on) => {
       const S = SRC[ch]; if(!S || !S.video) return false;
       S.video.loop = !!on;
-      if(ch === activeChan && window.__syncChanInputUI) window.__syncChanInputUI();
+      if(ch === activeChan && typeof syncChanInputUI === "function") syncChanInputUI();
       return true;
     },
     videoReady: (ch) => {
       const S = SRC[ch || "A"];
       return !!(S && S.mode === "file" && S.video && S.video.readyState >= 2 && isFinite(S.video.duration) && S.video.duration > 0);
+    },
+    videoError: (ch) => {
+      const S = SRC[ch || "A"], v = S && S.video;
+      if(!v || !v.error) return null;
+      return v.error.message || ("MediaError code " + v.error.code);
     },
     setSource: (ch, mode, o) => {
       const c = ch || "A", S = SRC[c]; if(!S) return;
