@@ -83,8 +83,86 @@ function renderClock(){
   return best;
 }
 let lastOfflineStats = {frames:0, seekOverruns:0};
+const DISCRETE_MIX = {
+  mixTopo:    {kind:"int",  min:0, max:1,  get:()=>mixTopo,       set:v=>{mixTopo=v;}},
+  mixMode:    {kind:"int",  min:0, max:20, get:()=>mixMode,       set:v=>{mixMode=v;}},
+  mixMode2:   {kind:"int",  min:0, max:20, get:()=>mixMode2,      set:v=>{mixMode2=v;}},
+  mixModeM:   {kind:"int",  min:0, max:20, get:()=>mixModeM,      set:v=>{mixModeM=v;}},
+  wipeInv:    {kind:"bool", min:0, max:1,  get:()=>wipeInv?1:0,   set:v=>{wipeInv=!!v;}},
+  wipeInv2:   {kind:"bool", min:0, max:1,  get:()=>wipeInv2?1:0,  set:v=>{wipeInv2=!!v;}},
+  wipeInvM:   {kind:"bool", min:0, max:1,  get:()=>wipeInvM?1:0,  set:v=>{wipeInvM=!!v;}},
+  mixBlend:   {kind:"int",  min:0, max:23, get:()=>mixBlend,      set:v=>{mixBlend=v;}},
+  mixBlend2:  {kind:"int",  min:0, max:23, get:()=>mixBlend2,     set:v=>{mixBlend2=v;}},
+  mixBlendM:  {kind:"int",  min:0, max:23, get:()=>mixBlendM,     set:v=>{mixBlendM=v;}},
+  mixKey:     {kind:"int",  min:0, max:4,  get:()=>mixKey,        set:v=>{mixKey=v;}},
+  mixKey2:    {kind:"int",  min:0, max:4,  get:()=>mixKey2,       set:v=>{mixKey2=v;}},
+  mixKeyM:    {kind:"int",  min:0, max:4,  get:()=>mixKeyM,       set:v=>{mixKeyM=v;}},
+  meltMode:   {kind:"int",  min:0, max:5,  get:()=>meltMode,      set:v=>{meltMode=v;}},
+  meltMode2:  {kind:"int",  min:0, max:5,  get:()=>meltMode2,     set:v=>{meltMode2=v;}},
+  meltModeM:  {kind:"int",  min:0, max:5,  get:()=>meltModeM,     set:v=>{meltModeM=v;}},
+  busSrc1A:   {kind:"chan",                get:()=>busSrc.b1[0],  set:v=>{busSrc.b1[0]=v;}},
+  busSrc1B:   {kind:"chan",                get:()=>busSrc.b1[1],  set:v=>{busSrc.b1[1]=v;}},
+  busSrc2A:   {kind:"chan",                get:()=>busSrc.b2[0],  set:v=>{busSrc.b2[0]=v;}},
+  busSrc2B:   {kind:"chan",                get:()=>busSrc.b2[1],  set:v=>{busSrc.b2[1]=v;}},
+  laySrc1:    {kind:"chan",                get:()=>laySrc[0],     set:v=>{laySrc[0]=v;}},
+  laySrc2:    {kind:"chan",                get:()=>laySrc[1],     set:v=>{laySrc[1]=v;}},
+  laySrc3:    {kind:"chan",                get:()=>laySrc[2],     set:v=>{laySrc[2]=v;}},
+  laySrc4:    {kind:"chan",                get:()=>laySrc[3],     set:v=>{laySrc[3]=v;}},
+  layBlend1:  {kind:"int",  min:0, max:23, get:()=>layBlend[0],   set:v=>{layBlend[0]=v;}},
+  layBlend2:  {kind:"int",  min:0, max:23, get:()=>layBlend[1],   set:v=>{layBlend[1]=v;}},
+  layBlend3:  {kind:"int",  min:0, max:23, get:()=>layBlend[2],   set:v=>{layBlend[2]=v;}},
+  layBlend4:  {kind:"int",  min:0, max:23, get:()=>layBlend[3],   set:v=>{layBlend[3]=v;}},
+  layKeyMode1:{kind:"int",  min:0, max:3,  get:()=>layKeyMode[0], set:v=>{layKeyMode[0]=v;}},
+  layKeyMode2:{kind:"int",  min:0, max:3,  get:()=>layKeyMode[1], set:v=>{layKeyMode[1]=v;}},
+  layKeyMode3:{kind:"int",  min:0, max:3,  get:()=>layKeyMode[2], set:v=>{layKeyMode[2]=v;}},
+  layKeyMode4:{kind:"int",  min:0, max:3,  get:()=>layKeyMode[3], set:v=>{layKeyMode[3]=v;}},
+};
+function normDiscreteVal(k, v){
+  const sp = DISCRETE_MIX[k];
+  if(!sp) throw new Error("Unknown discrete key: "+k);
+  if(sp.kind === "chan"){
+    if(typeof v !== "string") throw new Error("Discrete key \""+k+"\" requires channel string A/B/C/D (got "+JSON.stringify(v)+")");
+    const u = v.toUpperCase();
+    if(CHANNELS.indexOf(u) < 0) throw new Error("Illegal channel \""+v+"\" for discrete key \""+k+"\" (expected A, B, C, or D)");
+    return u;
+  }
+  if(sp.kind === "bool"){
+    if(typeof v === "boolean") return v ? 1 : 0;
+    if(typeof v === "number" && (v === 0 || v === 1)) return v;
+    throw new Error("Illegal value "+JSON.stringify(v)+" for boolean discrete key \""+k+"\" (expected 0, 1, false, or true)");
+  }
+  if(typeof v !== "number" || !Number.isFinite(v) || !Number.isInteger(v)){
+    throw new Error("Discrete key \""+k+"\" requires integer step values in ["+sp.min+".."+sp.max+"] (got non-step value "+JSON.stringify(v)+")");
+  }
+  if(v < sp.min || v > sp.max){
+    throw new Error("Illegal value "+v+" for discrete key \""+k+"\" (allowed: "+sp.min+".."+sp.max+")");
+  }
+  return v;
+}
 async function offlineRender(opts){
   opts = opts || {};
+  const autoMapIn = opts.automate;
+  if(autoMapIn){
+    if(typeof autoMapIn !== "object" || Array.isArray(autoMapIn)) throw new Error("automate must be an object {key: [[t, val], ...]}");
+    for(const k in autoMapIn){
+      const pts = autoMapIn[k];
+      if(!Array.isArray(pts) || !pts.length) throw new Error("Automation key \""+k+"\" must be a non-empty array of [t, val] pairs");
+      const isDisc = Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k);
+      if(!isDisc){
+        const ci = k.indexOf(":");
+        const okCont = (ci >= 0) ? (CHANNELS.indexOf(k.slice(0,ci).toUpperCase())>=0 && chanBase[k.slice(0,ci).toUpperCase()] && (k.slice(ci+1) in chanBase[k.slice(0,ci).toUpperCase()])) : ((k in mBase) || (chanBase.A && k in chanBase.A));
+        if(!okCont) throw new Error("Unknown automation key: "+k);
+      }
+      for(let p=0; p<pts.length; p++){
+        const pt = pts[p];
+        if(!Array.isArray(pt) || pt.length !== 2 || typeof pt[0] !== "number" || !Number.isFinite(pt[0])){
+          throw new Error((isDisc?"Discrete key \""+k+"\" only accepts [t, value] step pairs; ":"Invalid automation point for \""+k+"\": ")+"got "+JSON.stringify(pt));
+        }
+        if(isDisc) normDiscreteVal(k, pt[1]);
+        else if(typeof pt[1] !== "number" || !Number.isFinite(pt[1])) throw new Error("Non-numeric value in automation for \""+k+"\": "+JSON.stringify(pt[1]));
+      }
+    }
+  }
   let clock = renderClock();
   if(clock && opts.duration > 0) clock = {...clock, dur:+opts.duration};
   if(!clock){
@@ -135,6 +213,7 @@ async function offlineRender(opts){
   let enc = null, aenc = null, muxer = null;
   const parts = [];
   const savedAuto = [];
+  const savedDiscrete = [];
   const savedFrameNo = frameNo;
   const suggested = "bendr-"+stamp()+".mp4";
   /* From here to the finally, everything is inside one guard. The cleanup used
@@ -247,6 +326,8 @@ async function offlineRender(opts){
   const autoMap = opts && opts.automate;
   const sortedAuto = {};
   const autoTargets = {};
+  const sortedDiscrete = {};
+  const discreteInit = {};
   const resolveAutoTarget = (k) => {
     const ci = k.indexOf(":");
     if(ci >= 0){
@@ -261,6 +342,13 @@ async function offlineRender(opts){
   if(autoMap){
     for(const k in autoMap){
       const pts = autoMap[k]; if(!Array.isArray(pts) || !pts.length) continue;
+      if(Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k)){
+        const sp = DISCRETE_MIX[k];
+        sortedDiscrete[k] = pts.slice().sort((a,b)=>a[0]-b[0]).map(pt=>[pt[0], normDiscreteVal(k, pt[1])]);
+        discreteInit[k] = sp.get();
+        savedDiscrete.push({sp, val: discreteInit[k]});
+        continue;
+      }
       const tgt = resolveAutoTarget(k);
       if(!tgt) continue;
       sortedAuto[k] = pts.slice().sort((a,b)=>a[0]-b[0]);
@@ -281,6 +369,15 @@ async function offlineRender(opts){
       }
       const tgt = autoTargets[k];
       tgt[0][tgt[1]] = v;
+    }
+    for(const k in sortedDiscrete){
+      const pts = sortedDiscrete[k];
+      let v = discreteInit[k];
+      for(let j=0; j<pts.length; j++){
+        if(t + 1e-9 >= pts[j][0]) v = pts[j][1];
+        else break;
+      }
+      DISCRETE_MIX[k].set(v);
     }
     bumpParams();
   };
@@ -348,6 +445,8 @@ async function offlineRender(opts){
     try{ if(aenc && aenc.state !== "closed") aenc.close(); }catch(e){}
     parts.length = 0;
     for(const [obj, k, v] of savedAuto) obj[k] = v;
+    for(const d of savedDiscrete) d.sp.set(d.val);
+    if(savedDiscrete.length){ refreshToggles(); refreshBusUI(); if(typeof refreshLayerUI==="function") refreshLayerUI(); }
     if(savedAuto.length) bumpParams();
     frameNo = savedFrameNo;
     canvas.width = oldW; canvas.height = oldH;
@@ -718,6 +817,12 @@ if(OUTPUT_MODE){
       return i >= 0 ? PRESETS[i][0] : null;
     },
     setParam: (k, v, ch) => {
+      if(Object.prototype.hasOwnProperty.call(DISCRETE_MIX, k)){
+        const nv = normDiscreteVal(k, v);
+        DISCRETE_MIX[k].set(nv);
+        refreshToggles(); refreshBusUI(); if(typeof refreshLayerUI==="function") refreshLayerUI();
+        return true;
+      }
       const c = ch || activeChan;
       if(k in mBase){ mBase[k] = v; refreshUI(); return true; }
       if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; refreshUI(); return true; }
