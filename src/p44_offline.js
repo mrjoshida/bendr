@@ -710,6 +710,8 @@ if(OUTPUT_MODE){
       if(fb) fb.onclick = ()=>{ flushBuffers(); toast("Buffers flushed \u2014 feedback, flow, persistence and the frame ring"); }; }
     { const mb = document.getElementById("btnMidi");
       if(mb) mb.onclick = ()=>toggleMidiLearn(); }
+    { const ab = document.getElementById("btnAutoMap");
+      if(ab) ab.onclick = ()=>toggleAutoMap(); }
     { const ab = document.getElementById("selAudio");
       if(ab) ab.onchange = ()=>{
         setAudioMode(ab.value);

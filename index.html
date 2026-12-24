@@ -181,6 +181,11 @@ button:focus-visible, select:focus-visible, input:focus-visible{outline:2px soli
 /* while learn is armed, every parameter name is a target and should look it */
 body.midilearn .prow label{cursor:crosshair; text-decoration:underline dotted var(--mag);}
 #btnMidi.on{background:var(--mag); border-color:var(--mag); color:#0b0b0e;}
+#btnAutoMap.on{background:var(--cyn); border-color:var(--cyn); color:#0b0b0e;}
+.mmaprow.auto .mmapcc::before{content:"⚡"; margin-right:4px;}
+.mmaprow.auto.locked .mmapcc::after{content:" 🔒";}
+.automap-flash{animation:automapPulse .6s ease-out;}
+@keyframes automapPulse{0%{background:var(--cyn)}100%{background:transparent}}
 .prow label.mapped::after{content:"·"; color:var(--mag); font-weight:700;}
 .prow .val{width:38px; flex:0 0 38px; text-align:right; color:var(--txt); font-size:9.5px;}
 /* the readouts are fields. They look like text until you go near them, then
@@ -1249,6 +1254,7 @@ audio,video{display:none;}
       </select>
       <button id="btnFlush" data-tip="Empties every buffer that feeds itself - the feedback store, the flow stage's frame store, the phosphor persistence and the frame ring - without touching a single parameter. If a bad frame gets caught circulating in one of those it will sit there until you reload; this is the way out.">FLUSH BUFFERS</button>
       <button id="btnMidi" data-tip="MIDI learn. Turn it on, click a parameter name, then move a hardware knob to map it. MIDI clock overrides tap tempo; notes C1-F1 fire the bend pads.">MIDI LEARN</button>
+      <button id="btnAutoMap" data-tip="Auto-map mode. Incoming MIDI CC from any device is automatically mapped to visual parameters. New controls are discovered and bound on-the-fly. Mutually exclusive with MIDI Learn.">AUTO MAP</button>
     </div>
   </div>
 
@@ -6505,6 +6511,37 @@ const panel = document.getElementById("panel");
 const uiRefs = {};   // id -> {slider, val, tick, row, label}
 let midiLearnMode = false, midiLearnTarget = null;
 const midiMap = {};  // "ch:cc" -> paramId
+
+/* ── Auto-Map state ──────────────────────────────────────────────── */
+let autoMapMode = false;
+let autoMapPool = [];           // shuffled param IDs to assign
+let autoMapPoolIdx = 0;         // next slot in pool
+let autoMapCandidates = {};     // "ch:cc" → {count, firstSeen, lastVal}
+let autoMapActivity = {};       // "ch:cc" → lastActiveTimestamp
+let autoMapLocked = new Set();  // keys pinned against eviction
+const AUTO_CONFIRM   = 3;       // CC msgs before confirming a control
+
+const AUTO_GROUPS = [
+  /* feedback */ ["fbAmount","fbZoom","fbRotate","fbHue"],
+  /* color    */ ["hue","saturation","contrast","negative"],
+  /* glitch   */ ["pixelSort","blockShift","bitCrush","slitscan"],
+  /* flow     */ ["mosh","melt","swirl","moshAmt"],
+  /* scan     */ ["scanAmt","scanLines","scanHue","colorize"],
+  /* sync/vhs */ ["hWobble","tear","vRoll","tracking","dropout"],
+  /* mix/enh  */ ["abMix","edgeAmt","rgbSep","fbDrive"]
+];
+
+function buildAutoPool(){
+  // Flatten and filter to params that actually exist in P and aren't already bound
+  const bound = new Set(Object.values(midiMap));
+  const flat = AUTO_GROUPS.flat().filter(id => P[id] && !bound.has(id));
+  // Fisher-Yates shuffle
+  for(let i = flat.length - 1; i > 0; i--){
+    const j = Math.random() * (i + 1) | 0;
+    [flat[i], flat[j]] = [flat[j], flat[i]];
+  }
+  return flat;
+}
 /* Mapping worked; knowing what you had mapped did not. The only trace was a
    dot appended to a label somewhere in a seven-screen column. */
 function renderMidiMap(){
@@ -6539,11 +6576,23 @@ function renderMidiMap(){
     attachTip(rm, "UNMAP", "Forgets this mapping. The control itself is untouched.");
     rm.onclick = ()=>{
       delete midiMap[k];
+      delete autoMapActivity[k];
+      autoMapLocked.delete(k);
       const r = uiRefs[pid];
       if(r && !Object.values(midiMap).includes(pid)) r.label.classList.remove("mapped");
       renderMidiMap();
     };
     row.appendChild(src); row.appendChild(arrow); row.appendChild(dst); row.appendChild(go); row.appendChild(rm);
+    if(autoMapActivity[k] !== undefined){
+      row.classList.add("auto");
+      if(autoMapLocked.has(k)) row.classList.add("locked");
+      const lb = document.createElement("button");
+      lb.className = "rgo";
+      lb.textContent = autoMapLocked.has(k) ? "🔓" : "🔒";
+      lb.title = autoMapLocked.has(k) ? "Unlock (allow eviction)" : "Lock (prevent eviction)";
+      lb.onclick = () => toggleAutoMapLock(k);
+      row.appendChild(lb);
+    }
     host.appendChild(row);
   }
 }
@@ -9420,21 +9469,118 @@ function setLearnTarget(pid){
    — while the manual and the readme both described all three. This is the
    button that turns it on, and it is also the arm/disarm for learn. */
 let midiReady = false;
-async function toggleMidiLearn(){
+function setMidiLearnUI(on){
+  midiLearnMode = on;
+  if(!on){
+    midiLearnTarget = null;
+    for(const id in uiRefs) uiRefs[id].label.classList.remove("learn");
+  }
   const b = document.getElementById("btnMidi");
+  if(b) b.classList.toggle("on", on);
+  document.body.classList.toggle("midilearn", on);
+}
+function setAutoMapUI(on){
+  autoMapMode = on;
+  const b = document.getElementById("btnAutoMap");
+  if(b) b.classList.toggle("on", on);
+  document.body.classList.toggle("automap", on);
+}
+async function toggleMidiLearn(){
   if(!midiReady){
     await initMidi();
     if(!midiReady) return;              /* unavailable or refused; initMidi said so */
   }
-  midiLearnMode = !midiLearnMode;
-  if(!midiLearnMode){
-    midiLearnTarget = null;
-    for(const id in uiRefs) uiRefs[id].label.classList.remove("learn");
-  }
-  if(b) b.classList.toggle("on", midiLearnMode);
-  document.body.classList.toggle("midilearn", midiLearnMode);
+  const next = !midiLearnMode;
+  if(next && autoMapMode) setAutoMapUI(false);
+  setMidiLearnUI(next);
   toast(midiLearnMode ? "MIDI learn on \u2014 click a parameter name, then move a control"
                       : "MIDI learn off");
+}
+
+/* ── Auto-Map engine ─────────────────────────────────────────────── */
+async function toggleAutoMap(){
+  if(!midiReady){ await initMidi(); if(!midiReady) return; }
+  const next = !autoMapMode;
+  if(next){
+    if(midiLearnMode) setMidiLearnUI(false);
+    autoMapPool = buildAutoPool();
+    autoMapPoolIdx = 0;
+    autoMapCandidates = {};
+    // Don't reset activity — preserve staleness tracking from prior session
+  }
+  setAutoMapUI(next);
+  toast(autoMapMode ? "Auto-map on \u2014 new MIDI controls will map automatically"
+                    : "Auto-map off");
+}
+
+function autoMapDiscover(ch, cc, val){
+  const key = ch + ":" + cc;
+  if(key in midiMap) return;  // already mapped
+  if(!autoMapCandidates[key]){
+    autoMapCandidates[key] = { count: 1, firstSeen: Date.now(), lastVal: val };
+    return;
+  }
+  const c = autoMapCandidates[key];
+  c.count++;
+  // Need enough messages AND actual knob movement (not just repeated value)
+  if(c.count >= AUTO_CONFIRM && val !== c.lastVal){
+    autoMapAssign(key);
+    delete autoMapCandidates[key];
+  }
+  c.lastVal = val;
+}
+
+function autoMapAssign(key){
+  // If pool is exhausted, try to evict
+  if(autoMapPoolIdx >= autoMapPool.length){
+    if(!autoMapEvict()){
+      toast("Auto-map: all slots locked — unlock or unmap to free space", true);
+      return;
+    }
+  }
+  const pid = autoMapPool[autoMapPoolIdx++];
+  midiMap[key] = pid;
+  autoMapActivity[key] = Date.now();
+  const p = P[pid];
+  toast("⚡ Auto-mapped CC" + key.split(":")[1] + " → " + (p ? p.name : pid));
+  // Flash the parameter label
+  const r = uiRefs[pid];
+  if(r && r.label){
+    r.label.classList.add("automap-flash","mapped");
+    setTimeout(() => r.label.classList.remove("automap-flash"), 600);
+  }
+  renderMidiMap();
+}
+
+function autoMapEvict(){
+  let oldestKey = null, oldestTime = Infinity;
+  for(const k in autoMapActivity){
+    if(autoMapLocked.has(k)) continue;
+    if(!(k in midiMap)) continue;  // stale entry
+    if(autoMapActivity[k] < oldestTime){
+      oldestTime = autoMapActivity[k];
+      oldestKey = k;
+    }
+  }
+  if(!oldestKey) return false;  // nothing evictable
+  const evictedPid = midiMap[oldestKey];
+  delete midiMap[oldestKey];
+  delete autoMapActivity[oldestKey];
+  // Reclaim: put evicted param back at current index so it's next to be assigned
+  if(autoMapPoolIdx > 0) autoMapPool[--autoMapPoolIdx] = evictedPid;
+  else autoMapPool.unshift(evictedPid);
+  const ep = P[evictedPid];
+  toast("♻ Recycled: " + (ep ? ep.name : evictedPid) + " is now available");
+  const r = uiRefs[evictedPid];
+  if(r && !Object.values(midiMap).includes(evictedPid)) r.label.classList.remove("mapped");
+  renderMidiMap();
+  return true;
+}
+
+function toggleAutoMapLock(key){
+  if(autoMapLocked.has(key)) autoMapLocked.delete(key);
+  else autoMapLocked.add(key);
+  renderMidiMap();
 }
 async function initMidi(){
   if(!navigator.requestMIDIAccess){ toast("WebMIDI not available (use Chrome)", true); return; }
@@ -9484,6 +9630,8 @@ function onMidi(e){
   const key = (st&0x0f)+":"+d1;
   if(midiLearnMode && midiLearnTarget){
     midiMap[key] = midiLearnTarget;
+    delete autoMapActivity[key];
+    autoMapLocked.delete(key);
     renderMidiMap();
     uiRefs[midiLearnTarget].label.classList.remove("learn");
     uiRefs[midiLearnTarget].label.classList.add("mapped");
@@ -9498,6 +9646,9 @@ function onMidi(e){
     setBase(pid, v);
     const r = uiRefs[pid];
     if(r){ r.slider.value = v; setReadout(r.val, fmt(p,v)); }
+    if(autoMapActivity[key] !== undefined) autoMapActivity[key] = Date.now();
+  } else if(autoMapMode){
+    autoMapDiscover(st & 0x0f, d1, d2);
   }
 }
 /* ---------------- presets ---------------- */
@@ -14192,6 +14343,8 @@ if(OUTPUT_MODE){
       if(fb) fb.onclick = ()=>{ flushBuffers(); toast("Buffers flushed \u2014 feedback, flow, persistence and the frame ring"); }; }
     { const mb = document.getElementById("btnMidi");
       if(mb) mb.onclick = ()=>toggleMidiLearn(); }
+    { const ab = document.getElementById("btnAutoMap");
+      if(ab) ab.onclick = ()=>toggleAutoMap(); }
     { const ab = document.getElementById("selAudio");
       if(ab) ab.onchange = ()=>{
         setAudioMode(ab.value);
