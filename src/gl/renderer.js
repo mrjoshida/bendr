@@ -1244,6 +1244,18 @@ export function doTick() {
   }
 }
 
+export function resetAnalysisState() {
+  anaPrev.fill(0);
+  anaWasOn = false;
+  mdAvg = 0.02;
+  motionPeak = 0.05;
+  cutV = 0;
+}
+
+export function resetFrameClock() {
+  lastT = performance.now() / 1000;
+}
+
 export function startRenderLoop() {
   lastT = performance.now() / 1000;
   function frame() {

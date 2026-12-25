@@ -85,7 +85,7 @@ export function createInitialState() {
     audioMode: "off",
     midiMap: {},
     snapSlots: Array(8).fill(null),
-    snapGlide: 0,
+    snapGlide: 0.6,
     outTrack: null,
     recorder: null,
   };

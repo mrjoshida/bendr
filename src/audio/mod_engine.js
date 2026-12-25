@@ -475,6 +475,20 @@ export function applyParams(dt) {
   if (!state.secBypass.guard) guardApplyParams(curTouched);
 }
 
+export function resetModEngine() {
+  beatPhase = 0;
+  beatCount = 0;
+  chaosState.cur = 0;
+  chaosState.target = 0;
+  chaosState.timer = 0;
+  spikeV = 0;
+  for (const m of modState.mods) {
+    if (m.type === "lfo") { m.phase = 0; m.snh = 0; m.lastPh = 0; m.d = 0; }
+    else if (m.type === "env") { m.level = 0; m.stage = "d"; m.prevGate = false; m.gate = false; m.avg = 0; m.beat = 0; }
+  }
+  for (const k in modState.modVal) modState.modVal[k] = 0;
+}
+
 export function initModEngine() {
   modState.mods = defaultMods();
   rebuildMODSRC();

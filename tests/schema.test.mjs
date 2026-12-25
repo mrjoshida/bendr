@@ -234,3 +234,60 @@ test("src/presets/serializer.js has zero eval(), restores switches, migrates leg
   assert.equal(state.mBase.gradeExposure, 0.42);
   assert.equal(state.mBase.gradeMix, 0.88);
 });
+
+test("src/capture/ modules have zero eval(), validate automate maps via shared discrete schema, and handle snapshots/perf switches", async () => {
+  for (const f of ["src/capture/snapshots.js", "src/capture/perf_take.js", "src/capture/offline_render.js"]) {
+    const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+    assert.equal(/\beval\s*\(/.test(src), false, `${f} must never call eval()`);
+  }
+
+  const { state } = await import("../src/core/state.js");
+  const { validateAutomateMap } = await import("../src/capture/offline_render.js");
+  const { snapStore, snapRecall } = await import("../src/capture/snapshots.js");
+  const { swGet, swSet, perfApply } = await import("../src/capture/perf_take.js");
+
+  // validateAutomateMap accepts valid continuous + discrete keys
+  assert.doesNotThrow(() => validateAutomateMap({
+    abMix: [[0, 0], [1, 1]],
+    "A:saturation": [[0, 1], [1, 1.5]],
+    "b:hue": [[0, 0], [0.5, 0.25]],
+    mixMode: [[0, 0], [0.5, 5]],
+    busSrc1A: [[0, "A"], [0.5, "c"]],
+    wipeInv: [[0, false], [0.5, 1]],
+    layBlend2: [[0, 0], [1, 23]],
+  }));
+
+  // Rejects bad maps / values
+  assert.throws(() => validateAutomateMap([]));
+  assert.throws(() => validateAutomateMap({ bogusParamXYZ: [[0, 1]] }));
+  assert.throws(() => validateAutomateMap({ abMix: [] }));
+  assert.throws(() => validateAutomateMap({ abMix: [[0, "bad"]] }));
+  assert.throws(() => validateAutomateMap({ mixMode: [[0, 1.5]] }));
+  assert.throws(() => validateAutomateMap({ mixMode: [[0, 99]] }));
+  assert.throws(() => validateAutomateMap({ busSrc1A: [[0, "Z"]] }));
+  assert.throws(() => validateAutomateMap({ wipeInv: [[0, 2]] }));
+
+  // Snapshots capture and recall switches cleanly without eval
+  state.snapGlide = 0;
+  state.switches.mixMode = 7;
+  state.switches.fbInvert = true;
+  state.chanBase.A.hue = 0.33;
+  snapStore(0);
+  state.switches.mixMode = 0;
+  state.switches.fbInvert = false;
+  state.chanBase.A.hue = 0;
+  snapRecall(0);
+  assert.equal(state.switches.mixMode, 7);
+  assert.equal(state.switches.fbInvert, true);
+  assert.equal(state.chanBase.A.hue, 0.33);
+
+  // perf_take swGet / swSet / perfApply work cleanly without eval
+  swSet("wrap", 2);
+  assert.equal(swGet("wrap"), 2);
+  assert.equal(state.switches.fbWrap, 2);
+  swSet("b1b", "D");
+  assert.equal(swGet("b1b"), "D");
+  assert.equal(state.switches.busSrc.b1[1], "D");
+  perfApply("#mix", 4);
+  assert.equal(state.switches.mixMode, 4);
+});
