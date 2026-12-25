@@ -300,7 +300,8 @@ function runStage(id, inTex, dstRT, now, ch) {
   const C = targets.chanRT[ch];
   if (id === "scan") return runScan(inTex, dstRT, now, ch);
   if (id === "tdisp") {
-    if (!C.hist || C.hist.w !== state.procW || C.hist.h !== state.procH) {
+    const wantF16 = Boolean(state.floatRT && hasFloatRT());
+    if (!C.hist || C.hist.w !== state.procW || C.hist.h !== state.procH || C.hist.float16 !== wantF16) {
       if (C.hist) { gl.deleteTexture(C.hist.tex); gl.deleteFramebuffer(C.hist.fbo); }
       C.hist = makeHistArray(state.procW, state.procH, TD_LAYERS);
       if (!C.hist) { degradeRes("time displace"); return inTex; }
@@ -755,6 +756,7 @@ export function renderFrame(now, dt) {
   }
 
   if (state.multiView) {
+    targets.finalOut16 = null;
     for (const ch of CHANNELS) ensureChanRT(ch);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -781,8 +783,9 @@ export function renderFrame(now, dt) {
 
   let outTex = targets.mixOut.tex;
   if (mCur.ilAmt > 0.003) {
-    if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH)) { freeRT(targets.fieldPrev); targets.fieldPrev = null; }
-    if (targets.fieldOut && (targets.fieldOut.w !== state.procW || targets.fieldOut.h !== state.procH)) { freeRT(targets.fieldOut); targets.fieldOut = null; }
+    const wantF16 = Boolean(state.floatRT && hasFloatRT());
+    if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH || targets.fieldPrev.float16 !== wantF16)) { freeRT(targets.fieldPrev); targets.fieldPrev = null; }
+    if (targets.fieldOut && (targets.fieldOut.w !== state.procW || targets.fieldOut.h !== state.procH || targets.fieldOut.float16 !== wantF16)) { freeRT(targets.fieldOut); targets.fieldOut = null; }
     if (!targets.fieldPrev) targets.fieldPrev = makeRT(state.procW, state.procH);
     if (!targets.fieldOut) targets.fieldOut = makeRT(state.procW, state.procH);
     if (targets.fieldPrev && targets.fieldOut) {
@@ -846,9 +849,16 @@ export function renderFrame(now, dt) {
   setParamUniforms(progs.CRT, "A");
   drawQuad();
 
-  if (!sw.moshRecycle) hooks.moshPush();
-  hooks.moshDraw();
-  if (sw.moshRecycle) hooks.moshPush();
+  const moshActive = mCur.moshAmt >= 0.003;
+  if (!sw.moshRecycle) {
+    if (activeOut16 && moshActive) runPass(progs.COPY, activeOut16.tex, null, canvas.width, canvas.height, null, "A");
+    hooks.moshPush();
+  }
+  hooks.moshDraw(activeOut16);
+  if (sw.moshRecycle) {
+    if (activeOut16 && moshActive) runPass(progs.COPY, activeOut16.tex, null, canvas.width, canvas.height, null, "A");
+    hooks.moshPush();
+  }
 
   if (wantPersist) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
@@ -967,7 +977,7 @@ function updateScopes(now) {
   scopeAt = now;
   const wc = document.getElementById("scopeWave"), vc = document.getElementById("scopeVec");
   if (!wc || !vc) return;
-  if (!scopeRT) scopeRT = makeRT(SCOPE_W, SCOPE_H);
+  if (!scopeRT) scopeRT = makeRT(SCOPE_W, SCOPE_H, false);
   if (!scopeRT) return;
   const gl = getGL();
   runPass(getPrograms().COPY, targets.mixOut.tex, scopeRT.fbo, SCOPE_W, SCOPE_H, null, "A");
@@ -1133,7 +1143,7 @@ function updateThumbs(now) {
   thumbAt = now;
   const chanThumbs = hooks.getChanThumbs();
   if (!chanThumbs) return;
-  if (!thumbRT) thumbRT = makeRT(ATLAS_W, ATLAS_H);
+  if (!thumbRT) thumbRT = makeRT(ATLAS_W, ATLAS_H, false);
   if (!thumbRT) return;
   const SRC = hooks.getSources();
   const idleTex = {};
@@ -1179,9 +1189,9 @@ function updateThumbs(now) {
 
 function frameEnd(now, dt) {
   hooks.serviceGrabs();
+  if (state.offline) return;
   updateThumbs(now);
   updateScopes(now);
-  if (state.offline) return;
   const S = hooks.getCurSource();
   const { seek, tcode, seeking, fmtT } = hooks.getSeekUi();
   if (S && seek && tcode) {

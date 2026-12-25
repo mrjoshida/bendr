@@ -247,19 +247,21 @@ export function moshPush() {
   try { vf.close(); } catch (_) {}
 }
 
-export function moshDraw() {
+export function moshDraw(dstRT = null) {
   if (!moshHasFrame || !moshTex || state.mCur.moshAmt < 0.003) return;
   const gl = getGL();
   const canvas = getCanvas();
   const progCOPY = getPrograms().COPY;
   const a = Math.min(1, state.mCur.moshAmt);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, canvas.width, canvas.height);
+  const w = dstRT ? dstRT.w : canvas.width;
+  const h = dstRT ? dstRT.h : canvas.height;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT ? dstRT.fbo : null);
+  gl.viewport(0, 0, w, h);
   gl.enable(gl.BLEND);
   gl.blendColor(0, 0, 0, a);
   gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
   gl.useProgram(progCOPY.prog);
-  gl.uniform2f(U(progCOPY, "u_res"), canvas.width, canvas.height);
+  gl.uniform2f(U(progCOPY, "u_res"), w, h);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, moshTex);
   gl.uniform1i(U(progCOPY, "u_tex"), 0);

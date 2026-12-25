@@ -101,6 +101,7 @@ export function makeRT(w, h, float16 = state.floatRT) {
 export function makeHistArray(w, h, n) {
   const gl = getGL();
   const useFloat = Boolean(state.floatRT && hasFloatRT());
+  while (gl.getError() !== gl.NO_ERROR) {}
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   if (useFloat) gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA16F, w, h, n, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -115,7 +116,16 @@ export function makeHistArray(w, h, n) {
     hooks.toast("Out of graphics memory for TIME DISPLACE at " + w + "\u00d7" + h, true);
     return null;
   }
-  return { tex, fbo: gl.createFramebuffer(), w, h, n, head: 0 };
+  return { tex, fbo: gl.createFramebuffer(), w, h, n, head: 0, float16: useFloat };
+}
+
+export function freeHist(c) {
+  const gl = getGL();
+  if (c && c.hist && gl) {
+    gl.deleteTexture(c.hist.tex);
+    gl.deleteFramebuffer(c.hist.fbo);
+  }
+  if (c) c.hist = null;
 }
 
 export function freeRT(rt) {
@@ -179,6 +189,7 @@ export function allocChan(ch) {
   const c = targets.chanRT[ch];
   for (const k of CH_RTS) freeRT(c[k]);
   clearRing(c);
+  freeHist(c);
   freeRT(c.glslPrev);
   c.glslPrev = null;
   rtFailed = false;
@@ -207,6 +218,7 @@ export function flushBuffers() {
   const gl = getGL();
   for (const ch of CHANNELS) {
     const c = targets.chanRT[ch];
+    freeHist(c);
     if (!c.allocated) continue;
     for (const k of CH_RTS) clearRT(c[k]);
     if (c.glslPrev) clearRT(c.glslPrev);
@@ -227,6 +239,8 @@ export function flushBuffers() {
   if (targets.busHist1) clearRT(targets.busHist1);
   if (targets.busHist2) clearRT(targets.busHist2);
   if (targets.mixHist) clearRT(targets.mixHist);
+  if (targets.fieldPrev) clearRT(targets.fieldPrev);
+  if (targets.fieldOut) clearRT(targets.fieldOut);
   if (targets.out16) clearRT(targets.out16);
   if (targets.gradeOut16) clearRT(targets.gradeOut16);
   if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -241,6 +255,7 @@ export function allocRTs() {
       freeRT(c.glslPrev);
       c.glslPrev = null;
       clearRing(c);
+      freeHist(c);
     }
   }
   freeRT(targets.scratch1);
@@ -253,8 +268,12 @@ export function allocRTs() {
   freeRT(targets.busHist1);
   freeRT(targets.busHist2);
   freeRT(targets.mixHist);
+  freeRT(targets.scanRT);
+  freeRT(targets.fieldPrev);
+  freeRT(targets.fieldOut);
   freeRT(targets.out16);
   freeRT(targets.gradeOut16);
+  targets.scanRT = targets.fieldPrev = targets.fieldOut = null;
   targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
   rtFailed = false;
   targets.scratch1 = makeRT(state.procW, state.procH);

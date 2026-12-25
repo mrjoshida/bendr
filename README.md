@@ -14,6 +14,18 @@ Works on phones and tablets too: the picture stays pinned at the top, controls /
 
 ![BENDR interface](docs/doc_ui.png)
 
+## What's new in this fork
+
+Built on top of upstream BENDR `v39.0` (including GRADE, FRAME GUARD, take v2, media bin, `BENDR_API`, and modulatable TEXT/SHAPES numeric controls from `f9def68`), this fork adds studio finishing, headless automation, and a modernized codebase:
+
+- **Modular ESM architecture & esbuild pipeline:** Replaces `build.py` and the legacy `src/p1..p45` concatenated scripts with domain-oriented ES modules (`src/core/`, `src/gl/`, `src/audio/`, `src/sources/`, `src/presets/`, `src/capture/`, `src/io/`, `src/ui/`), 25 standalone `.glsl` shader files, zero `eval()` calls, and a generated machine-readable `dist/params_schema.json` registry while still outputting the self-contained single-file `index.html`.
+- **Headless multi-track CLI (`cli/bendr-render.js`):** Playwright-driven frame-locked rendering with 4 synchronized channels (`--channel A..D`, `--loop`, `--audio`, `--audio-channel`, `--strict`), time-varying continuous automation curves plus 32 step-hold discrete mixer/routing keys (`--automate`), and declarative `"__flush"` cut timestamps that clear feedback, flow, time-displace, and phosphor buffers cleanly on hard edits.
+- **`RGBA16F` half-float precision & 16-bit / ProRes export:** Opt-in `--float16` upgrades internal FBOs, time-displace history, CRT, and GRADE passes to `RGBA16F`, paired with `--out-frames <dir>` (16-bit RGBA PNG sequences) and `--out-prores <file.mov>` (10-bit BT.709 Apple ProRes 422 HQ or 4444 with audio muxing via `ffmpeg`).
+- **Deterministic seeded rendering (`--seed`):** Mulberry32 PRNG (`src/core/prng.js`) seeds the per-scanline PLL sync model (`sig`), LFOs, `shake`, `stutter`, and pattern clocks for bit-reproducible offline and CLI renders.
+- **Photochemical film grain & alpha compositing:** Opt-in film grain model (`grainModel`, `grainSize`, `grainChroma`, `grainStage`) with deterministic offline seeding and per-channel support, plus `mixAlphaLaw` for clean alpha-aware mixing.
+- **MIDI Auto-Map:** Automatically assigns incoming MIDI CCs to free controls on the fly without manual MIDI-learn clicks.
+- **Bug fixes & schema hygiene:** Deduplicated upstream's colliding `moshRate` parameter into per-channel `moshRate` (flow) and master `codecRate` (codec mosh) with automatic migration for legacy patches, snapshots, and takes; fixed `swapSources()` still/media-bin/GLSL handling and automatic TEXT section visibility; and added a 49-test suite covering unit schemas, browser integration, `bendr-desktop` injection, and 0-pixel-diff golden parity.
+
 ## Four channels, three buses
 
 BENDR is a four-channel mixer. **A**, **B**, **C** and **D** each have their own input *and* their own complete set of effects — four sources, four glitch chains, four decks, running at once. The big A / B / C / D buttons at the top of the panel choose which channel you're editing; LINK edits all four; the selector beside it picks a target channel, and COPY writes this channel's effects onto it while SWAP exchanges the two outright, sources included. Any channel reaches any other, and shift-clicking COPY sends it to all three at once.
@@ -250,7 +262,7 @@ The tempo can be typed as well as tapped. Click the number beside TAP and type i
 - **Capture rate** for REC and for the offline render, from 24 to 60
 - **FLUSH BUFFERS** empties every self-feeding buffer (feedback, flow, persistence, frame ring) without disturbing the patch
 - Live **recording** with source audio, MP4 where the browser supports it and WebM otherwise
-- Frame-accurate **offline MP4 render** via WebCodecs — every frame processed at full quality regardless of realtime performance (video only)
+- Frame-accurate **offline MP4 render** via WebCodecs — every frame processed at full quality regardless of realtime performance (with source or loaded AAC audio)
 - PNG stills, fullscreen, and a clean **pop-out output window** for OBS capture or a second display
 
 ## Keys
@@ -295,7 +307,7 @@ Render deterministic stills, MP4s, 16-bit PNG sequences, or 10-bit Apple ProRes 
 ```bash
 node cli/bendr-render.js \
   --channel A=input.mp4 \
-  --param A:tear=0.35 --param grainModel=2 \
+  --param A:tear=0.35 --param grainModel=1 \
   --automate curves.json --seed 42 \
   --width 1920 --height 1080 --fps 24 --duration 4 \
   --float16 --out-prores out.mov
@@ -316,7 +328,7 @@ npm run build
 npm test
 ```
 
-`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes the unit, integration, and `bendr-desktop` injection contract suites.
+`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes `interchange.test.mjs`, `schema.test.mjs`, and `app.test.mjs` (including the `bendr-desktop` injection contract); `npm test` runs all four suites locally including macOS ANGLE/Metal golden parity.
 
 Other apps talk to BENDR through `BENDR_API`, the live link, `dist/params_schema.json`, or a patch file: `docs/API.md` is the reference.
 

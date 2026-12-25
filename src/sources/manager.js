@@ -5,7 +5,7 @@ import { GEN_SHAPES } from "../core/discrete.js";
 import { state } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getGL } from "../gl/context.js";
-import { targets, FEED_SRCS, clearRT } from "../gl/targets.js";
+import { targets, FEED_SRCS, clearRT, freeHist } from "../gl/targets.js";
 import { resetRendererChannel, stillOf } from "../gl/renderer.js";
 import { hookVideoAudio, loadAudioFile } from "../audio/engine.js";
 import { addStemFiles } from "../audio/stems.js";
@@ -374,6 +374,7 @@ export function applySourceSpec(ch, spec, opts = {}) {
 export function flushChannelState(ch) {
   const c = targets.chanRT[ch];
   const gl = getGL();
+  freeHist(c);
   if (c && c.allocated) {
     for (const k in c) {
       const rt = c[k];
