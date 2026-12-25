@@ -50,9 +50,6 @@ export const audioState = {
   audioFileNode: null,
   audioFileGain: null,
   audioFileName: "",
-  refreshAudioFileUI: () => {},
-  refreshAudioDeviceUI: () => {},
-  buildAudTapList: () => {},
   getStemBus: () => null,
   wireStems: () => {},
   getStems: () => [],
@@ -60,7 +57,6 @@ export const audioState = {
   stemsPlay: () => {},
   stemsStop: () => {},
   updateStems: () => {},
-  refreshStemUI: () => {},
 };
 
 const fftBuf = new Uint8Array(1024);
@@ -131,7 +127,7 @@ export function wireTaps() {
   }
 }
 
-export function hookVideoAudio(applyMuteFn) {
+export function hookVideoAudio(applyMuteFn = hooks.applyMute) {
   ensureAudioCtx();
   const SRC = hooks.getSources();
   const video = SRC && SRC.A && SRC.A.video;
@@ -197,8 +193,8 @@ export async function openMic() {
   audioState.audInChannels = Math.max(1, n || audioState.micNode.channelCount || 2);
   audioState.micNode.channelCountMode = "max";
   wireMic();
-  audioState.refreshAudioDeviceUI();
-  audioState.buildAudTapList();
+  hooks.refreshAudioDeviceUI();
+  hooks.buildAudTapList();
 }
 
 export function ensureAudioFileEl() {
@@ -207,7 +203,7 @@ export function ensureAudioFileEl() {
     audioState.audioFileEl.loop = true;
     audioState.audioFileEl.preload = "auto";
     for (const ev of ["ended", "play", "pause", "timeupdate"]) {
-      audioState.audioFileEl.addEventListener(ev, () => audioState.refreshAudioFileUI());
+      audioState.audioFileEl.addEventListener(ev, () => hooks.refreshAudioFileUI());
     }
   }
   return audioState.audioFileEl;
@@ -243,11 +239,11 @@ export async function loadAudioFile(f) {
   const sel = document.getElementById("selAudio");
   if (sel) sel.value = "file";
   try { await el.play(); } catch (_) {}
-  audioState.refreshAudioFileUI();
+  hooks.refreshAudioFileUI();
   hooks.toast("Audio-reactive: " + f.name);
 }
 
-export async function setAudioMode(m, applyMuteFn) {
+export async function setAudioMode(m, applyMuteFn = hooks.applyMute) {
   state.audioMode = m;
   const mod = hooks.getMod();
   if (m === "off") {
@@ -276,7 +272,7 @@ export async function setAudioMode(m, applyMuteFn) {
     } else {
       try { await audioState.audioFileEl.play(); } catch (_) {}
     }
-    audioState.refreshAudioFileUI();
+    hooks.refreshAudioFileUI();
   }
   if (m === "stems") {
     audioState.wireStems();
@@ -286,7 +282,7 @@ export async function setAudioMode(m, applyMuteFn) {
     } else if (!audioState.isStemPlaying()) {
       audioState.stemsPlay();
     }
-    audioState.refreshStemUI();
+    hooks.refreshStemUI();
   }
   if (m === "mic") {
     try {
@@ -345,5 +341,6 @@ export function updateAudio(dt) {
 
 export function initAudio() {
   hooks.updateAudio = updateAudio;
+  hooks.wireTaps = wireTaps;
   hooks.getAudio = () => ({ audioState, audioCfg, audioBands });
 }

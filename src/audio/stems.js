@@ -15,10 +15,6 @@ export const stemsState = {
   stemStartOff: 0,
   stemDur: 0,
   stemResp: 0.5,
-  refreshStemUI: () => {},
-  buildStemList: () => {},
-  paintStemMeters: () => {},
-  buildModPage: () => {},
 };
 
 export function stemById(id) {
@@ -97,7 +93,7 @@ export function stemsPlay(from) {
   stemsState.stemStartAt = when;
   stemsState.stemStartOff = off;
   stemsState.stemPlaying = true;
-  stemsState.refreshStemUI();
+  hooks.refreshStemUI();
 }
 
 export function stemsStop() {
@@ -110,13 +106,13 @@ export function stemsStop() {
     s.val = 0;
     if (mod) mod.modVal[s.id] = 0;
   }
-  stemsState.refreshStemUI();
+  hooks.refreshStemUI();
 }
 
 export function stemsRewind() {
   stemsState.stemStartOff = 0;
   if (stemsState.stemPlaying) stemsPlay(0);
-  else stemsState.refreshStemUI();
+  else hooks.refreshStemUI();
 }
 
 export function stemDrop(id) {
@@ -136,8 +132,8 @@ export function stemDrop(id) {
   stemsState.stemDur = stemsState.stems.reduce((a, x) => Math.max(a, x.buf ? x.buf.duration : 0), 0);
   hooks.rebuildMODSRC();
   hooks.renderRoutes();
-  stemsState.buildStemList();
-  stemsState.refreshStemUI();
+  hooks.buildStemList();
+  hooks.refreshStemUI();
 }
 
 export function stemsClear() {
@@ -182,9 +178,9 @@ export async function addStemFiles(list) {
   const lens = stemsState.stems.filter((x) => x.buf).map((x) => x.buf.duration);
   const spread = Math.max(...lens) - Math.min(...lens);
   hooks.rebuildMODSRC();
-  stemsState.buildStemList();
-  stemsState.refreshStemUI();
-  stemsState.buildModPage();
+  hooks.buildStemList();
+  hooks.refreshStemUI();
+  hooks.buildModPage();
   hooks.renderRoutes();
   state.audioMode = "stems";
   const a = document.getElementById("selAudio");
@@ -223,7 +219,7 @@ export function updateStems(dt) {
     s.avg = s.avg * 0.92 + raw * 0.08;
     if (mod) mod.modVal[s.id] = s.val;
   }
-  if (stemsState.stems.length) stemsState.paintStemMeters();
+  if (stemsState.stems.length) hooks.paintStemMeters();
 }
 
 export function initStems() {
@@ -234,5 +230,5 @@ export function initStems() {
   audioState.stemsPlay = stemsPlay;
   audioState.stemsStop = stemsStop;
   audioState.updateStems = updateStems;
-  audioState.refreshStemUI = () => stemsState.refreshStemUI();
+  hooks.stemsClear = stemsClear;
 }

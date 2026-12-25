@@ -188,6 +188,7 @@ export function initTransport() {
 
   hooks.driveTransport = driveTransport;
   hooks.setTransport = setTransport;
+  hooks.applyMute = applyMute;
   hooks.getTransport = () => transport;
   hooks.getSeekUi = () => ({ seek, tcode, seeking: transportState.seeking, fmtT });
 }

@@ -126,7 +126,7 @@ export const CLI_DISCRETE_SPECS = {
 
 /* Keys restored from patch JSON onto state.switches (exact replacement for legacy eval() list). */
 export const RESTORE_SWITCH_KEYS = [
-  "fbWrap", "fbMirror", "fbBlend", "fbNL", "fbFlip", "fbTap", "outModel", "osdMode", "osdDate",
+  "fbTrailMode", "fbWrap", "fbMirror", "fbBlend", "fbNL", "fbFlip", "fbTap", "outModel", "osdMode", "osdDate",
   "fieldSrc", "flowField", "flowEdge",
   "mixMode2", "mixModeM", "mixBlend", "mixBlend2", "mixBlendM",
   "mixKey", "mixKey2", "mixKeyM", "meltMode", "meltMode2", "meltModeM",

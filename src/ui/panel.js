@@ -1052,6 +1052,7 @@ export function buildPanel() {
   hooks.refreshGradeUI = refreshGradeUI;
   hooks.refreshGuardUI = refreshGuardUI;
   hooks.refreshSourceSections = refreshSourceSections;
+  hooks.revealSection = revealSection;
   hooks.resetSection = resetSection;
 }
 

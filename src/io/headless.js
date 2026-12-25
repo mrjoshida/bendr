@@ -3,7 +3,7 @@ import BI from "../interchange/index.js";
 import { CHANNELS, P } from "../core/params.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
-import { hooks } from "../core/hooks.js";
+import { hooks, NOOP } from "../core/hooks.js";
 import { getCanvas, getGL } from "../gl/context.js";
 import { targets, allocRTs, clearRT, flushBuffers, setProcRes } from "../gl/targets.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
@@ -11,6 +11,7 @@ import { renderFrame } from "../gl/renderer.js";
 import { stemsState } from "../audio/stems.js";
 import { modState, mkLfo, mkMacro, modById, rebuildMODSRC } from "../audio/mod_engine.js";
 import { mediaBin, mediaSettle } from "../sources/media_bin.js";
+import { applyTextObject } from "../sources/text.js";
 import { SRC, handleFile, applySourceSpec, syncChanInputUI } from "../sources/manager.js";
 import { PRESETS } from "../presets/builtins.js";
 import { captureState, serializePatch, restoreState, applyExtras, loadPreset } from "../presets/serializer.js";
@@ -92,7 +93,7 @@ export function createHeadlessBridge() {
       S.name = mode;
       if (o && o.pattern) S.pattern = o.pattern;
       if (o && o.genMode) Object.assign(state.genMode[c], o.genMode);
-      if (o && o.text) Object.assign(S.text, o.text);
+      if (o && o.text) applyTextObject(c, o.text, S.text);
       syncChanInputUI();
     },
     setSize: (w, h) => {
@@ -144,6 +145,8 @@ export function createHeadlessBridge() {
     /* Clean internal test inspection API for browser integration tests (tests/app.test.mjs). */
     _test: {
       state,
+      hooks,
+      NOOP,
       modState,
       stemsState,
       BI,

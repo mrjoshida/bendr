@@ -328,15 +328,19 @@ export function applyExtras(extra) {
     }
     if (extra.audioCfg.response !== undefined) audioCfg.response = extra.audioCfg.response;
   }
-  if (extra.procAR && (extra.procAR !== state.procAR || (extra.procRes || state.procRes) !== state.procRes)) {
-    if (hooks.setProcRes(extra.procRes || state.procRes, extra.procAR)) {
-      if (typeof document !== "undefined") {
-        const rs = document.getElementById("selRes");
-        if (rs) rs.value = String(state.procRes);
-        const asp = document.getElementById("selAspect");
-        if (asp) asp.value = String(state.procAR);
+  if (extra.procAR !== undefined || extra.procRes !== undefined) {
+    const wantRes = extra.procRes !== undefined ? extra.procRes : state.procRes;
+    const wantAR = extra.procAR !== undefined ? extra.procAR : state.procAR;
+    if (wantAR !== state.procAR || wantRes !== state.procRes) {
+      if (hooks.setProcRes(wantRes, wantAR)) {
+        if (typeof document !== "undefined") {
+          const rs = document.getElementById("selRes");
+          if (rs) rs.value = String(state.procRes);
+          const asp = document.getElementById("selAspect");
+          if (asp) asp.value = String(state.procAR);
+        }
+        hooks.sizeCanvas();
       }
-      hooks.sizeCanvas();
     }
   }
   if (extra.audioTaps) {
@@ -454,7 +458,7 @@ export function restoreState(st) {
       }
     }
     modState.routes = (st.routes || []).map((r) => ({ ch: "A", ...r }));
-    if (st.mods || st.lfo1 || st.audioCfg || st.audioTaps || st.stems || st.midiMap || st.procAR) applyExtras(st);
+    if (st.mods || st.lfo1 || st.audioCfg || st.audioTaps || st.stems || st.midiMap || st.procAR !== undefined || st.procRes !== undefined) applyExtras(st);
     hooks.refreshUI();
     hooks.renderRoutes();
     hooks.refreshLfoUI();

@@ -16,6 +16,11 @@ test("src/core/params.js & dist/params_schema.json expose valid schema", async (
   assert.ok(SECTIONS.length >= 25);
   assert.equal(PLIST.length, PDEF.length);
   assert.equal(CLIST.length + MLIST.length, PLIST.length);
+  // Enforce zero unexpected duplicate parameter IDs (only legacy upstream "moshRate" is allowlisted)
+  const seenIds = new Map();
+  for (const p of PLIST) seenIds.set(p.id, (seenIds.get(p.id) || 0) + 1);
+  const dupIds = [...seenIds.entries()].filter(([, n]) => n > 1).map(([id]) => id);
+  assert.deepEqual(dupIds, ["moshRate"], `unexpected duplicate parameter IDs: ${dupIds.join(", ")}`);
   for (const p of PLIST) {
     assert.ok(P[p.id], `missing P[${p.id}]`);
     assert.equal(P[p.id].id, p.id);
@@ -138,20 +143,51 @@ test("src/shell/template.html and modular CSS bundle cleanly with required deskt
   }
 });
 
-test("src/gl/context.js compileShader reports the .glsl filename on failure", async () => {
-  const { compileShader } = await import("../src/gl/context.js");
+test("src/gl/context.js initGLContext catches shader failure, reports .glsl filename, and returns null gracefully", async () => {
+  const { initGLContext } = await import("../src/gl/context.js");
+  const { hooks } = await import("../src/core/hooks.js");
+  const toasted = [];
+  const prevToast = hooks.toast;
+  hooks.toast = (msg, err) => toasted.push({ msg, err });
   const fakeGl = {
+    VERTEX_SHADER: 0x8B31,
+    FRAGMENT_SHADER: 0x8B30,
     COMPILE_STATUS: 0x8B81,
-    createShader: () => ({ id: 1 }),
+    LINK_STATUS: 0x8B82,
+    MAX_TEXTURE_SIZE: 0x0D33,
+    getExtension: () => null,
+    getParameter: () => 4096,
+    createShader: (type) => ({ type }),
     shaderSource: () => {},
     compileShader: () => {},
-    getShaderParameter: () => false,
+    createProgram: () => ({}),
+    attachShader: () => {},
+    linkProgram: () => {},
+    getShaderParameter: (s) => s.type === 0x8B31, // fail fragment shader
     getShaderInfoLog: () => "ERROR: 0:12: syntax error",
+    getProgramParameter: () => true,
+    getProgramInfoLog: () => "",
   };
-  assert.throws(
-    () => compileShader(fakeGl, 0x8B30, "bad glsl", "crt.frag.glsl"),
-    (err) => err.message.includes("crt.frag.glsl") && err.message.includes("syntax error")
-  );
+  const fakeCanvas = {
+    getContext: () => fakeGl,
+    addEventListener: () => {},
+  };
+  const origErr = console.error;
+  const logged = [];
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    const res = initGLContext(fakeCanvas, {
+      VS: "#version 300 es\nvoid main(){}",
+      FS_FB: "bad glsl",
+      SHADER_FILES: { VS: "quad.vert.glsl", FS_FB: "feedback.frag.glsl" },
+    });
+    assert.equal(res, null, "initGLContext must return null instead of throwing uncaught on shader compile failure");
+    assert.ok(logged.some((m) => m.includes("feedback.frag.glsl") && m.includes("syntax error")), "console error must name .glsl file");
+    assert.ok(toasted.some((t) => t.err && t.msg.includes("feedback.frag.glsl")), "toast must name .glsl file");
+  } finally {
+    console.error = origErr;
+    hooks.toast = prevToast;
+  }
 });
 
 test("src/presets/serializer.js has zero eval(), restores switches, migrates legacy patches, and preserves ext/_take", async () => {
@@ -233,6 +269,20 @@ test("src/presets/serializer.js has zero eval(), restores switches, migrates leg
   randomizeAll();
   assert.equal(state.mBase.gradeExposure, 0.42);
   assert.equal(state.mBase.gradeMix, 0.88);
+
+  // Minimal patch restores fbTrailMode and procRes without needing mods/procAR
+  const { hooks } = await import("../src/core/hooks.js");
+  let resCalled = null;
+  const prevSetProcRes = hooks.setProcRes;
+  hooks.setProcRes = (res, ar) => { resCalled = { res, ar }; return true; };
+  try {
+    state.procRes = 1080;
+    restoreState({ chan: { A: {} }, master: {}, fbTrailMode: true, procRes: 720 });
+    assert.equal(state.switches.fbTrailMode, true, "minimal patch must restore fbTrailMode");
+    assert.deepEqual(resCalled, { res: 720, ar: state.procAR }, "minimal patch must restore procRes without procAR");
+  } finally {
+    hooks.setProcRes = prevSetProcRes;
+  }
 });
 
 test("src/capture/ modules have zero eval(), validate automate maps via shared discrete schema, and handle snapshots/perf switches", async () => {

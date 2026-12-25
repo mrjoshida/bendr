@@ -13,6 +13,7 @@
  *  --watch             Rebuild incrementally on file save
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
@@ -74,8 +75,11 @@ async function buildApp() {
   });
   const jsText = jsRes.outputFiles[0].text;
 
+  if (/<\/style/i.test(cssText)) throw new Error("build: bundled CSS contains closing </style> tag");
+  if (/<\/script/i.test(jsText)) throw new Error("build: bundled JS contains closing </script> tag");
+
   // Syntax check emitted bundle via node --check
-  const tmpCheck = path.join(ROOT, ".build-check.js");
+  const tmpCheck = path.join(os.tmpdir(), `bendr-build-check-${process.pid}.js`);
   fs.writeFileSync(tmpCheck, jsText, "utf8");
   try {
     execFileSync(process.execPath, ["--check", tmpCheck], { stdio: "pipe" });

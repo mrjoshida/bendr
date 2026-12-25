@@ -230,15 +230,13 @@ export async function runCli(argv = process.argv) {
   const autoObj = args.automate ? JSON.parse(fs.readFileSync(path.resolve(args.automate), "utf8")) : null;
   if (autoObj) validateAutomate(autoObj);
 
+  const glArgs = process.platform === "darwin"
+    ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
+    : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-watchdog"];
+
   const browser = await chromium.launch({
     headless: true,
-    args: [
-      "--autoplay-policy=no-user-gesture-required",
-      "--use-gl=angle",
-      "--use-angle=metal",
-      "--enable-webgl",
-      "--ignore-gpu-blocklist",
-    ],
+    args: ["--autoplay-policy=no-user-gesture-required", ...glArgs],
   });
 
   try {

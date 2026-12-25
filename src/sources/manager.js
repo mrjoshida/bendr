@@ -13,7 +13,7 @@ import {
   IMG_RE, IMG_ANIM_RE, mediaEnsure, mediaGet, mediaBin, mediaSettle, srcWaiting,
 } from "./media_bin.js";
 import { drawPattern } from "./pattern.js";
-import { drawTextSource } from "./text.js";
+import { drawTextSource, applyTextObject } from "./text.js";
 import { GLSL_DEFAULT, glslProgOf, buildGlslDock, syncGlslEditor } from "./glsl_source.js";
 import { srcCaps, setSpeed, applyMute, transportState } from "./transport.js";
 
@@ -350,7 +350,7 @@ export function applySourceSpec(ch, spec, opts = {}) {
   if (spec.kind === "none") { S.mode = "pattern"; S.pattern = "black"; S.name = "none"; }
   if (spec.kind === "pattern") { S.mode = "pattern"; S.pattern = spec.pattern; S.name = "pattern"; }
   if (spec.kind === "synth") { S.mode = "synth"; S.name = "synth"; state.genMode[ch] = Object.assign({ shape: 0, wave: 0, col: 1 }, spec.gen || {}); }
-  if (spec.kind === "text") { S.mode = "text"; S.name = "text"; Object.assign(S.text, spec.text || {}); }
+  if (spec.kind === "text") { S.mode = "text"; S.name = "text"; applyTextObject(ch, spec.text, S.text); }
   if (spec.kind === "glsl") {
     S.mode = "glsl"; S.name = "glsl";
     if (S.glsl !== spec.code || S.glslF0 !== spec.f0 || S.glslF2 !== spec.f2) {

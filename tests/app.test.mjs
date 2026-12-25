@@ -10,6 +10,7 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
+import { execFileSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
 let chromium = null;
@@ -710,5 +711,96 @@ test("bendr-desktop synchronous classic-<script> injection contract", { skip }, 
   } finally {
     await page.close();
     try { fs.unlinkSync(tmpHtml); } catch (_) {}
+  }
+});
+
+test("all critical cross-module hooks are wired after boot and numeric text specs map to channel params", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(() => {
+    const B = window.__bendr;
+    const T = B._test;
+    const requiredHooks = [
+      "toast", "attachTip", "refreshUI", "refreshToggles", "refreshBusUI", "refreshLayerUI",
+      "refreshGradeUI", "refreshGuardUI", "refreshBypassBtns", "refreshStageLeds",
+      "refreshPerfUI", "refreshLinkUI", "refreshDockTabs", "refreshLfoUI", "refreshAudioUI",
+      "refreshAudioFileUI", "refreshAudioDeviceUI", "refreshSnapUI", "refreshMarksUI",
+      "refreshStemUI", "paintStemMeters", "refreshSourceSections", "revealSection",
+      "applyMute", "closeMenus", "saveMapFile", "loadMapFile", "buildModPage",
+      "buildAudTapList", "buildStemList", "wireTaps", "stemsClear", "setActiveChan",
+      "setProcRes", "sizeCanvas", "setDock", "perfStop", "clearPerfSrcAt", "setTransport",
+      "loadStateFile", "addRoute", "markBend", "focusParam", "fmt", "setReadout",
+      "openHelp", "findParam", "focusFilter", "renderChain", "renderRoutes",
+      "renderMidiMap", "renderMediaPanel", "markMappedLabels", "rebuildMODSRC",
+      "syncChanInputUI", "syncTextEditor", "syncGlslEditor", "sizePatCanvases",
+      "setThumbSize", "markSizeDirty", "updateTempoUI", "updateAudio", "updateMod",
+      "pushModHistory", "applyParams", "driveTransport", "updateGlide", "cancelGlide",
+      "updatePerf", "perfSeek", "perfReleaseAll", "engineReset", "serviceGrabs",
+      "moshPush", "moshDraw", "drawPattern", "drawTextSource", "copySource",
+      "swapSources", "applySourceSpec", "apiEmit", "pushHistory", "armGesture",
+      "captureState", "serializePatch", "restoreState", "applyExtras", "loadPreset",
+      "resetGlobals", "randomizeAll", "randomizeSection", "resetSection",
+      "snapCapture", "undo", "redo", "onMidi", "handleFile",
+    ];
+    const unwired = requiredHooks.filter((k) => typeof T.hooks[k] !== "function" || T.hooks[k] === T.NOOP);
+
+    B.setSource("A", "text", { text: { body: "HI", size: 0.45, track: 0.12 } });
+    const afterHeadless = {
+      body: T.SRC.A.text.body,
+      txtSize: T.state.chanBase.A.txtSize,
+      txtTrack: T.state.chanBase.A.txtTrack,
+    };
+
+    BENDR_API.setSource("A", { kind: "text", text: { body: "YO", size: 0.33, outline: 2.5 } });
+    const afterApi = {
+      body: T.SRC.A.text.body,
+      txtSize: T.state.chanBase.A.txtSize,
+      txtOutline: T.state.chanBase.A.txtOutline,
+    };
+    return { unwired, afterHeadless, afterApi };
+  });
+  assert.deepEqual(res.unwired, [], `unwired hooks after boot: ${res.unwired.join(", ")}`);
+  assert.deepEqual(res.afterHeadless, { body: "HI", txtSize: 0.45, txtTrack: 0.12 });
+  assert.deepEqual(res.afterApi, { body: "YO", txtSize: 0.33, txtOutline: 2.5 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("CLI scripts/bendr-render.js end-to-end smoke test (--text-size, --automate, --png, --out)", { skip }, async () => {
+  const rootDir = path.resolve(HERE, "..");
+  const stamp = Date.now();
+  const autoFile = path.join(os.tmpdir(), `bendr-cli-auto-${stamp}.json`);
+  const pngOut = path.join(os.tmpdir(), `bendr-cli-out-${stamp}.png`);
+  const mp4Out = path.join(os.tmpdir(), `bendr-cli-out-${stamp}.mp4`);
+  fs.writeFileSync(autoFile, JSON.stringify({
+    "A:hue": [[0, 0], [0.4, 0.5]],
+    mixMode: [[0, 0], [0.2, 4]],
+  }));
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(rootDir, "scripts/bendr-render.js"),
+        "--source", "text",
+        "--text", "CLI SMOKE",
+        "--text-size", "0.32",
+        "--param", "A:saturation=1.25",
+        "--param", "mixBlend=2",
+        "--automate", autoFile,
+        "--width", "320",
+        "--height", "180",
+        "--fps", "10",
+        "--duration", "0.4",
+        "--warmup", "2",
+        "--png", pngOut,
+        "--out", mp4Out,
+      ],
+      { cwd: rootDir, env: process.env, stdio: "pipe", timeout: 120000 }
+    );
+    assert.ok(fs.existsSync(pngOut) && fs.statSync(pngOut).size > 500, "CLI must emit valid PNG");
+    assert.ok(fs.existsSync(mp4Out) && fs.statSync(mp4Out).size > 1000, "CLI must emit valid automated MP4");
+  } finally {
+    for (const f of [autoFile, pngOut, mp4Out]) {
+      try { fs.unlinkSync(f); } catch (_) {}
+    }
   }
 });

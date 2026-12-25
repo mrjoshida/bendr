@@ -22,18 +22,6 @@ export function U(pr, name) {
   return pr.loc[name];
 }
 
-/* Compiles a single shader immediately and throws with the .glsl filename on failure. */
-export function compileShader(gl, type, src, filename = "<shader>") {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(s) || "unknown compile error";
-    throw new Error(`Shader compile error in ${filename}:\n${log}`);
-  }
-  return s;
-}
-
 function queueShader(gl, type, src, filename) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
@@ -116,7 +104,12 @@ export function initGLContext(canvasEl, shaders) {
     TDISP: mp("FS_TDISP"),
     GRADE: mp("FS_GRADE"),
   };
-  checkPrograms(gl);
+  try {
+    checkPrograms(gl);
+  } catch (_) {
+    _gl = null;
+    return null;
+  }
 
   canvasEl.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();

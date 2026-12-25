@@ -2,7 +2,8 @@
    Allows lower layers (gl, audio, sources, presets, capture, io) to notify UI
    or query sibling subsystems without circular ES module imports or window globals. */
 
-const noop = () => {};
+export const NOOP = () => {};
+const noop = NOOP;
 
 export const hooks = {
   toast: noop,
@@ -20,10 +21,19 @@ export const hooks = {
   refreshDockTabs: noop,
   refreshLfoUI: noop,
   refreshAudioUI: noop,
+  refreshAudioFileUI: noop,
+  refreshAudioDeviceUI: noop,
   refreshSnapUI: noop,
   refreshMarksUI: noop,
   refreshStemUI: noop,
+  paintStemMeters: noop,
   refreshSourceSections: noop,
+  revealSection: noop,
+  applyMute: noop,
+  closeMenus: noop,
+  saveMapFile: noop,
+  loadMapFile: noop,
+  getModCards: () => ({}),
   buildModPage: noop,
   buildAudTapList: noop,
   buildStemList: noop,
