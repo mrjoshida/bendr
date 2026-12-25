@@ -1289,5 +1289,6 @@ export function initRenderer() {
 
   hooks.setThumbSize = setThumbSize;
   hooks.markSizeDirty = markSizeDirty;
+  hooks.sizeCanvas = sizeCanvas;
   window.addEventListener("resize", sizeCanvas);
 }

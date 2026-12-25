@@ -187,6 +187,7 @@ export function initTransport() {
   }
 
   hooks.driveTransport = driveTransport;
+  hooks.setTransport = setTransport;
   hooks.getTransport = () => transport;
   hooks.getSeekUi = () => ({ seek, tcode, seeking: transportState.seeking, fmtT });
 }

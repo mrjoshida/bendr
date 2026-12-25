@@ -334,3 +334,25 @@ test("Task 11: src/io/* and ESM cli/bendr-render.js share discrete schema, enfor
   assert.equal(BENDR_API.app, "bendr");
   assert.ok(BENDR_API.describe().params.length > 400);
 });
+
+test("zero eval() calls anywhere in src/ (excluding vendor)", () => {
+  function walk(dir, out = []) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "vendor") continue;
+        walk(full, out);
+      } else if (ent.name.endsWith(".js") || ent.name.endsWith(".mjs")) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+  const files = walk(path.join(ROOT, "src"));
+  assert.ok(files.length >= 25, "expected modular src/ tree");
+  for (const f of files) {
+    const raw = fs.readFileSync(f, "utf8");
+    const noComments = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    assert.equal(/\beval\s*\(/.test(noComments), false, `forbidden eval() in ${path.relative(ROOT, f)}`);
+  }
+});

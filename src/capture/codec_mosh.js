@@ -30,6 +30,15 @@ export const MOSH_SUPPORTED = (
 
 export function getMoshNote() { return moshNote; }
 
+export function getMoshStatusText() {
+  if (!MOSH_SUPPORTED) return "no WebCodecs in this browser";
+  if (moshOff) return moshNote || "off";
+  if (!moshEnc) return "idle";
+  return moshCodec + "  " + moshW + "x" + moshH
+    + "  q" + (moshDec ? moshDec.decodeQueueSize : 0)
+    + (moshFails ? "  re-acquired " + moshFails : "");
+}
+
 function moshRnd() { return Math.random(); }
 
 export function moshReset() {

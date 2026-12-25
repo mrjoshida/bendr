@@ -451,6 +451,8 @@ export function resetMidiForTest() {
 hooks.renderMidiMap = renderMidiMap;
 hooks.markMappedLabels = markMappedLabels;
 hooks.onMidi = onMidi;
+hooks.saveMapFile = saveMapFile;
+hooks.loadMapFile = loadMapFile;
 
 export function initMidiIO() {
   const mb = document.getElementById("btnMidi");

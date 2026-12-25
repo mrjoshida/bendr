@@ -330,5 +330,6 @@ export function initTargets() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   targets.dispTex = dispTex;
 
+  hooks.setProcRes = setProcRes;
   setProcRes(state.procRes, state.procAR);
 }
