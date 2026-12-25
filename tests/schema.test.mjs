@@ -92,3 +92,48 @@ test("src/core/state.js initializes defaults, clamps setBase, and tracks revisio
   resetSwitchDefaults();
   assert.equal(getDiscreteSwitch("busSrc1B"), "B");
 });
+
+test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL ES 3.00", async () => {
+  const esbuild = await import("esbuild");
+  const res = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src/gl/shader_sources.js")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    loader: { ".glsl": "text" },
+  });
+  const modUrl = "data:text/javascript;base64," + Buffer.from(res.outputFiles[0].text, "utf8").toString("base64");
+  const S = await import(modUrl);
+
+  const expectedShaders = [
+    "VS", "FS_FB", "FS_MIX", "VS_SCAN", "FS_SCAN", "FS_PHOS", "FS_FIELD",
+    "FS_DCT", "FS_TDISP", "FS_SIG", "FS_COL", "FS_CRT", "FS_GLITCH",
+    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE",
+  ];
+  for (const name of expectedShaders) {
+    assert.equal(typeof S[name], "string", `${name} must be a string`);
+    assert.ok(S[name].includes("#version 300 es"), `${name} must start with #version 300 es`);
+    assert.ok(S.SHADER_FILES[name], `SHADER_FILES must map ${name} to a .glsl filename`);
+    const filePath = path.join(ROOT, "src/gl/shaders", S.SHADER_FILES[name]);
+    assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
+  }
+  const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
+  assert.equal(glslCount, 25);
+});
+
+test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
+  const esbuild = await import("esbuild");
+  const tpl = fs.readFileSync(path.join(ROOT, "src/shell/template.html"), "utf8");
+  for (const marker of ["<!-- BENDR:CSS -->", "<!-- BENDR:MUXER -->", "<!-- BENDR:APP -->", 'id="glcanvas"', 'id="btnPop"', 'id="fileIn"', 'id="audioFileIn"', "</body>"]) {
+    assert.ok(tpl.includes(marker), `template.html missing ${marker}`);
+  }
+  const cssRes = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src/shell/styles/index.css")],
+    bundle: true,
+    write: false,
+  });
+  const css = cssRes.outputFiles[0].text;
+  for (const v of ["--panel2", "--line", "--dim", "--txt", "--font", "--red"]) {
+    assert.ok(css.includes(v), `bundled CSS missing custom property ${v}`);
+  }
+});

@@ -1,0 +1,128 @@
+/* ============================================================
+   MOBILE / TOUCH LAYOUT
+   ============================================================ */
+@media (hover:none) and (pointer:coarse){
+  /* fatter controls for fingers */
+  input[type=range]{height:30px;}
+  input[type=range]::-webkit-slider-runnable-track{height:5px;}
+  input[type=range]::-webkit-slider-thumb{width:20px; height:20px; margin-top:-7px; border-radius:4px;}
+  input[type=range]::-moz-range-thumb{width:20px; height:20px;}
+  button, select{padding:9px 12px; font-size:11px;}
+  .prow{padding:5px 0;}
+  .sldwrap{height:30px;}
+  /* ---------- mixer strip ---------- */
+  /* the mixer strip needs nothing different under a finger: its rules are
+     above and apply everywhere. There used to be a byte-for-byte copy of
+     all twenty-two lines of them here, which changed nothing and quietly
+     ate one attempt at fixing the fold bar's alignment. */
+#mixbuses{flex:1; display:flex; min-width:0;}
+.mixbus{
+  flex:1 1 0; min-width:0; padding:6px 12px 7px;
+  border-left:1px solid var(--line); display:flex; flex-direction:column; gap:4px;
+}
+.mixbus:first-child{border-left:none;}
+.mixbus h5{font-size:7.5px; letter-spacing:2px; color:var(--dim);}
+.mixbus.mixmaster h5{color:var(--amber);}
+.mixrow{display:flex; gap:4px; align-items:center;}
+.mixrow select{flex:1 1 0; min-width:0; padding:3px 4px; font-size:9px;}
+.mixrow .arrow{color:var(--dim); font-size:9px;}
+.mixrow button{padding:3px 6px; font-size:8px;}
+.mixfader{display:flex; align-items:center; gap:8px; position:relative;}
+.mixfader .sldwrap{flex:1; position:relative; display:flex; align-items:center;}
+.mixfader input[type=range]{height:22px;}
+.mixfader input[type=range]::-webkit-slider-runnable-track{height:5px; background:#26262f;}
+.mixfader input[type=range]::-webkit-slider-thumb{width:15px; height:19px; margin-top:-7px; border-radius:2px;}
+.mixfader input[type=range]::-moz-range-thumb{width:14px; height:18px; border-radius:2px;}
+.mixfader .mval{width:42px; text-align:right; color:var(--amber); font-size:11px;}
+.mixbus.mixmaster .mixfader input[type=range]::-webkit-slider-thumb{background:var(--cyan); box-shadow:0 0 5px rgba(46,230,214,.6);}
+.mixfader.mixmelt{margin-top:3px;}
+.mixfader.mixmelt .mlab{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); width:30px; cursor:help;}
+.mixfader.mixmelt input[type=range]{height:16px;}
+.mixfader.mixmelt input[type=range]::-webkit-slider-runnable-track{height:3px;}
+.mixfader.mixmelt input[type=range]::-webkit-slider-thumb{width:11px; height:13px; margin-top:-5px;}
+.mixfader.mixmelt input[type=range]::-moz-range-thumb{width:10px; height:12px;}
+.mixfader.mixmelt .mval{font-size:9.5px; width:38px;}
+.mixbus.mixmaster .mval{color:var(--cyan);}
+.modtick{top:6px; height:18px;}
+  .stagepill{padding:9px 10px; font-size:10px;}
+  .secreset{padding:5px 9px; font-size:9px;}
+  .secroll{padding:5px 9px; font-size:14px;}
+}
+@media (max-width:900px){
+  html,body{overscroll-behavior:none;}
+  /* it used to scroll sideways with no indication, hiding half the controls
+     including RANDOMIZE, BYPASS and REC off the right edge */
+  #hdr{
+    height:auto; flex:0 0 auto; flex-wrap:wrap; overflow:visible; row-gap:5px;
+    gap:6px; padding:6px 8px; -webkit-overflow-scrolling:touch; scrollbar-width:none;
+  }
+  #hdr::-webkit-scrollbar{display:none;}
+  #hdr .spacer{display:none;}
+  #logo{font-size:13px; letter-spacing:1px;}
+  #logo small{display:none;}
+  .hsep{height:20px; margin:0 2px;}
+
+  #main{flex-direction:column; overflow:hidden;}
+  #stage{order:1; flex:0 0 auto; min-height:0;}
+  #canvasWrap{flex:0 0 auto; width:100%; aspect-ratio:16/9;}
+  #chain{padding:5px 8px; gap:5px;}
+  #chain .clabel, #chain .fixed{display:none;}
+  #chain .arrow{display:none;}
+  #chain #btnChainReset{margin-left:4px;}
+  #transport{flex:0 0 auto; height:auto; padding:5px 8px 6px; flex-wrap:wrap; gap:5px 6px;}
+  #transport button{padding:7px 10px;}
+  #transport > span{font-size:8.5px;}
+  #tcode{min-width:auto; flex:0 0 auto; order:4; margin-left:auto;}
+  #spd{width:62px !important;}
+  #seek{flex:1 1 100%; order:5; height:26px;}
+  #osd{font-size:9px; left:6px; bottom:6px;}
+
+  /* one pane at a time, chosen by the bottom tab bar */
+  #panel{
+    order:2; width:100%; flex:1 1 auto; border-right:none; border-top:1px solid var(--line);
+    padding-bottom:78px; max-height:none;
+  }
+  #mixstrip{flex-direction:column;}
+  #mixbuses{flex-direction:column;}
+  .mixbus{border-left:none; border-top:1px solid var(--line);}
+  #lower{
+    order:3; flex:1 1 auto; max-height:none; flex-direction:column;
+    border-top:1px solid var(--line); overflow-y:auto; padding-bottom:78px;
+  }
+  #bendstrip{flex-wrap:wrap;}
+  #bendstrip .bendbtns{grid-template-columns:repeat(3,1fr); gap:8px; flex:1 1 100%;}
+  #bendstrip .bend{padding:14px 6px; font-size:11px;}
+  #pfmain{flex-direction:column; gap:14px;}
+  .bend{padding:16px 6px; font-size:11px;}
+  #matrix{width:100%;}
+  .mrow{flex-wrap:wrap; padding:6px 0; border-bottom:1px solid #1e1e26;}
+  .mrow .src, .mrow .dst{width:auto; flex:1 1 40%;}
+  .mrow input[type=range]{flex:1 1 65%; order:5;}
+  .mrow .mamt{order:6; flex:0 0 auto; padding-left:6px;}
+
+  body.mtab-controls #lower{display:none;}
+  body.mtab-controls #panel{display:block;}
+  body.mtab-bends #panel, body.mtab-matrix #panel{display:none;}
+  body.mtab-bends #lower, body.mtab-matrix #lower{display:flex;}
+  body.mtab-video #panel, body.mtab-video #lower{display:none;}
+  body.mtab-video #canvasWrap{aspect-ratio:auto; height:calc(100vh - 190px);}
+
+  /* bottom tab bar */
+  #mtabs{
+    display:flex; position:fixed; left:0; right:0; bottom:0; z-index:45;
+    background:var(--panel); border-top:1px solid var(--line);
+    padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+    gap:6px;
+  }
+  #mtabs button{flex:1; padding:11px 4px; font-size:10px; letter-spacing:1px;}
+  #toast{top:auto; bottom:74px; right:8px; left:8px; align-items:stretch;}
+  .toastmsg{max-width:none; padding:6px 10px; font-size:9.5px;}
+  #helpBox{padding:16px 18px; font-size:12px;}
+}
+/* landscape phones: give the picture the whole screen height it can get */
+@media (max-width:900px) and (orientation:landscape){
+  #canvasWrap{aspect-ratio:auto; height:calc(100vh - 150px);}
+  body.mtab-video #canvasWrap{height:calc(100vh - 96px);}
+  .bendbtns{grid-template-columns:repeat(6,1fr);}
+}
+
