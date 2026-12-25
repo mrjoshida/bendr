@@ -3707,7 +3707,7 @@ video {
   <a id="logo" href="https://bendr.allmyfriendsaresynths.com/" target="_blank" rel="noopener"
      data-tip="The live build at bendr.allmyfriendsaresynths.com. Opens in a new tab, so whatever you have running here stays running.">BEND<b>R</b><small>CIRCUIT-BENT VIDEO PROCESSOR</small></a>
   <a id="ver" href="https://github.com/clickysteve/bendr" target="_blank" rel="noopener"
-     data-tip="Build version. Opens the source repository in a new tab \u2014 the whole thing is one readable file plus the parts it is built from."></a>
+     data-tip="Build version. Opens the source repository in a new tab &mdash; the whole thing is one readable file plus the parts it is built from."></a>
 
   <div class="menu" id="mnuPatch">
     <button class="menubtn" data-tip="Presets, undo, and saving or loading the whole rig as a file.">PATCH <i>&#9662;</i></button>
@@ -3888,7 +3888,7 @@ video {
     </div>
   </div>
   <button id="btnMut" class="cy" data-tip="Nudges every control on this channel by a small random amount instead of replacing them. Press it repeatedly to drift somewhere new without losing what you have. Obeys the same CHANNELS and KEEP settings as randomize. Keyboard: M.">MUTATE</button>
-  <div id="tempobox" data-tip="Tap four times in time and the tempo follows, or type the number straight into the readout \u2014 click it, type, press Enter. Up and down arrows nudge it by one, with shift for a tenth. Any modulator with a sync division locks to it, and incoming MIDI clock overrides it automatically.">
+  <div id="tempobox" data-tip="Tap four times in time and the tempo follows, or type the number straight into the readout &mdash; click it, type, press Enter. Up and down arrows nudge it by one, with shift for a tenth. Any modulator with a sync division locks to it, and incoming MIDI clock overrides it automatically.">
     <button id="btnTap">TAP</button><span id="beatLed"></span><input id="bpmVal" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="120.0" aria-label="Tempo in beats per minute"><span id="bpmExt"></span>
   </div>
 
@@ -4123,22 +4123,22 @@ video {
   <p>An analogue-style, circuit-bent video processor. Feed it video, then abuse the signal path the way a bent mixer or a dying VHS deck would: sync corruption, chroma smear, rainbow fringing, tracking errors, tape dropout, and video feedback.</p>
   <h3>FOUR CHANNELS, THREE BUSES</h3>
   <p>BENDR is a four-channel mixer. <b>A</b>, <b>B</b>, <b>C</b> and <b>D</b> each have their own input <i>and</i> their own complete set of effects — four sources, four glitch chains, four decks, running at once. The big A / B / C / D buttons at the top of the panel choose which channel you're editing; everything below them, and the bend pads, apply to that channel. <b>LINK</b> edits all four at once; the small selector next to it picks a target, and <b>COPY</b> writes this channel's effects onto it while <b>SWAP</b> exchanges the two outright, sources included. Any channel can reach any other, so D can be copied onto A as easily as A onto B, and shift-clicking COPY sends it to all three at once.</p>
-  <p>Each mixer is three independent stages, the way a vision mixer actually works. <b>TRANSITION</b> decides how the fader reveals the second input \u2014 a dissolve, one of twelve wipes, a slide in from an edge, or a stretch. <b>MIX TYPE</b> decides how the two combine where both are visible: dissolve, additive, non-additive (whichever is brighter, so neither picture dims the other), difference, multiply or screen. <b>KEY</b> is a separate compositing stage on top: luma white, luma black, chroma, or picture-in-picture with position, size and border. Because they are separate, a circle wipe and a luma key can run at the same time.</p>
+  <p>Each mixer is three independent stages, the way a vision mixer actually works. <b>TRANSITION</b> decides how the fader reveals the second input &mdash; a dissolve, one of twelve wipes, a slide in from an edge, or a stretch. <b>MIX TYPE</b> decides how the two combine where both are visible: dissolve, additive, non-additive (whichever is brighter, so neither picture dims the other), difference, multiply or screen. <b>KEY</b> is a separate compositing stage on top: luma white, luma black, chroma, or picture-in-picture with position, size and border. Because they are separate, a circle wipe and a luma key can run at the same time.</p>
   <p><b>MELT</b> is the fourth stage, and it is the one that stops a mix looking digital. The mixer works out where the boundary between the two pictures actually is and which way it faces, then does two things inside a narrow band along it: it drags the incoming picture out along that direction, and it dissolves the mixer's own last frame back in. Because the band feeds itself, the smear stays put and creeps a little further every frame, so the seam trails and bleeds instead of cutting. The amount sits next to each fader; <b>WIDTH</b>, <b>HOLD</b>, <b>SWIRL</b>, <b>CHROMA</b> and <b>CREEP</b> are on the MIX tab. Wind CREEP up and the melt only happens on the outgoing side, so a keyed or wiped shape bleeds into the background and the background never eats into the shape. At zero the whole stage is switched off and costs nothing.</p>
   <p>Under the melt sits the <b>DIRTY MIXER</b>, which is the desk failing rather than the picture degrading. It runs on an event clock: DIRT decides how often it fires and RATE how fast the clock runs, then four controls decide what a firing does. DROPOUT drops bands of lines through to the other side of the crossbar or to nothing; CUT throws the whole mix to one input regardless of where the fader is; KNOCK shoves the timebase sideways so the picture shears and crawls back; NOISE sprays the switching transient across the frame. Between firings it is completely clean, which is what makes it read as a fault and not as an effect.</p>
   <p>The <b>KEYER</b> has a full set of levels: THRESH and SOFT set where the matte turns over, GAIN how hard, DENSITY how opaque it is ever allowed to get. KEY BORDER grows the matte outward and fills the growth with one of the eight standard back colours, and KEY SHADOW offsets a darkened copy underneath - the outline and drop-shadow treatments a bench mixer offers for titles. Wipes get the same treatment: BORDER WIPE lays a coloured rule along the join, and WIPE MULTI tiles the whole pattern four or sixteen times. There are twenty-four mix types, from the usual dissolve, additive and non-additive through the photographic blends to wrap-add and bitwise XOR, which are not photographic at all.</p>
-  <p>The channels meet in three mixers, laid out as a strip directly under the picture: bus 1, bus 2, and a master crossfade between them. Each strip has its own two input selectors, so the pairings are not fixed \u2014 bus 1 can mix <b>A against C</b>, bus 2 can mix <b>D against B</b>. To get all four in at once, set both bus faders part-way and put the master on ADD, SCREEN or LIGHTEN rather than FADE, so the buses sum instead of crossfading. The strip sits just under the transport bar, and folds away with <b>MIX</b> on its left when you want the height back.</p>
-  <p>The faders live under the picture rather than in the sidebar because a crossfader wants to be horizontal and should never be hidden behind a tab \u2014 it is the one control you ride while looking at something else. The detail behind each transition (softness, wipe geometry, key threshold) lives on the MIX tab of the dock, where it is setup rather than performance. INV only greys in when the transition is a wipe, since a fade, a key and a blend have no direction to reverse.</p>
+  <p>The channels meet in three mixers, laid out as a strip directly under the picture: bus 1, bus 2, and a master crossfade between them. Each strip has its own two input selectors, so the pairings are not fixed &mdash; bus 1 can mix <b>A against C</b>, bus 2 can mix <b>D against B</b>. To get all four in at once, set both bus faders part-way and put the master on ADD, SCREEN or LIGHTEN rather than FADE, so the buses sum instead of crossfading. The strip sits just under the transport bar, and folds away with <b>MIX</b> on its left when you want the height back.</p>
+  <p>The faders live under the picture rather than in the sidebar because a crossfader wants to be horizontal and should never be hidden behind a tab &mdash; it is the one control you ride while looking at something else. The detail behind each transition (softness, wipe geometry, key threshold) lives on the MIX tab of the dock, where it is setup rather than performance. INV only greys in when the transition is a wipe, since a fade, a key and a blend have no direction to reverse.</p>
   <h3>THE LAYER STACK</h3>
   <p>The three buses are a tree, and a tree is the wrong shape for building one picture out of four, because every source past the second has to arrive through a fader that is already carrying something else. So there is a second topology. The <b>LAYERS</b> tab on the dock has a <b>TOPOLOGY</b> selector and a four-by-four crosspoint matrix: four channels down the side, four layers across, and a cell where they meet. Switch it to <b>LAYERS</b> and the picture is built bottom to top instead, each layer landing on everything below it with its own blend mode, its own level and its own key. The same twenty-four blends the mixer uses are available on every layer, so a look you found on the strip transfers straight up. The same channel can feed more than one layer, which is how you put a picture over a treated copy of itself.</p>
   <p>Each layer's key works on that layer's own picture rather than on the transition, which is the point of a stack: the thing on top can sit in front of what is under it instead of dissolving into it. <b>KEY WHITE</b> drops its bright parts, <b>KEY BLACK</b> its dark parts, <b>KEY CHROMA</b> one colour, and the threshold, softness and hue appear in that layer's row as soon as a key is chosen, and stay out of the way when it is off. A layer at zero level costs nothing at all &mdash; the channel behind it stops rendering. The three transitions stay where they are and keep their settings while the stack is running; the strip dims to say so. The master melt still runs on the finished stack, so it can still feed back into itself.</p>
   <h3>MULTIVIEW</h3>
-  <p><b>MULTI</b> (or <kbd>V</kbd>) shows all four channel outputs, bus 1 and the programme at once, like a vision mixer's preview monitors. The channel you are editing carries the hot border; channels that are not currently rendering are dimmed. It forces everything to render, so it costs more than the normal view \u2014 it is for setting up, not for performing.</p>
+  <p><b>MULTI</b> (or <kbd>V</kbd>) shows all four channel outputs, bus 1 and the programme at once, like a vision mixer's preview monitors. The channel you are editing carries the hot border; channels that are not currently rendering are dimmed. It forces everything to render, so it costs more than the normal view &mdash; it is for setting up, not for performing.</p>
   <h3>PATTERN SYNTH</h3>
-  <p><b>SYNTH</b> under SOURCE turns a channel into a pattern generator rather than a player. It is built like a video synthesiser: coordinates go through a shape (scan, radial, spiral, plasma, lissajous, rings, starburst, grid, tunnel, cells, interference, polygon), then an oscillator with a selectable waveform, then cross-modulation between the axes, a wavefolder, a comparator, and finally a colouriser \u2014 mono, RGB phase, HSV sweep, duotone or hard bands. Every control is a modulation destination, so patching an LFO into CROSS MOD or FREQ X makes it a moving source. It runs entirely on the GPU, so it costs one pass and no file.</p>
+  <p><b>SYNTH</b> under SOURCE turns a channel into a pattern generator rather than a player. It is built like a video synthesiser: coordinates go through a shape (scan, radial, spiral, plasma, lissajous, rings, starburst, grid, tunnel, cells, interference, polygon), then an oscillator with a selectable waveform, then cross-modulation between the axes, a wavefolder, a comparator, and finally a colouriser &mdash; mono, RGB phase, HSV sweep, duotone or hard bands. Every control is a modulation destination, so patching an LFO into CROSS MOD or FREQ X makes it a moving source. It runs entirely on the GPU, so it costs one pass and no file.</p>
   <h3>SNAPSHOTS AND THE PERFORMANCE RECORDER</h3>
-  <p>Eight slots on the <b>PERFORM</b> tab of the dock hold the whole rig \u2014 all four channels, every bus, every mode. Arm <b>STORE</b> and click a slot to save; click a slot to recall (or <kbd>shift</kbd> and a number). <b>GLIDE</b> decides how long the recall takes to travel: at zero it is a hard cut like a preset, wound up it becomes a slow transformation of everything at once, which is the most musical control in the application.</p>
-  <p>The <b>performance recorder</b> writes down every control you move, twenty-four times a second, storing only what changed. It is recording gestures rather than pixels, which means a take built slowly over an hour can be played back in real time \u2014 and played back against completely different footage. Takes are saved inside the patch file. Touching a control while a take plays fights the playback, which is a perfectly good way to perform over your own recording.</p>
+  <p>Eight slots on the <b>PERFORM</b> tab of the dock hold the whole rig &mdash; all four channels, every bus, every mode. Arm <b>STORE</b> and click a slot to save; click a slot to recall (or <kbd>shift</kbd> and a number). <b>GLIDE</b> decides how long the recall takes to travel: at zero it is a hard cut like a preset, wound up it becomes a slow transformation of everything at once, which is the most musical control in the application.</p>
+  <p>The <b>performance recorder</b> writes down every control you move, twenty-four times a second, storing only what changed. It is recording gestures rather than pixels, which means a take built slowly over an hour can be played back in real time &mdash; and played back against completely different footage. Takes are saved inside the patch file. Touching a control while a take plays fights the playback, which is a perfectly good way to perform over your own recording.</p>
   <h3>TEXT / SHAPES</h3>
   <p><b>TEXT</b> turns the selected channel into a text and shape generator — type anything, pick a font, position/scroll/repeat it, add outline, and layer a shape underneath (circle, ring, rect, triangle, cross, bars, grid, concentric, starburst) with count, spin and pulse. It feeds the channel like any other source, so you can glitch it, feed it back, and mix it against video on the other channel.</p>
   <h3>INPUT</h3>
@@ -4158,7 +4158,7 @@ video {
   <p><b>MOD LINES</b> is a one-bit modulator run along the scanline. The picture drives a comparator, the error the comparator makes is fed back into its own input, and the sweep carries on across the line, so where the picture is bright the comparator fires more often and the density and width of the lines is the only thing carrying the image. It is the same circuit as a delta-sigma converter and the same idea as the line-modulator boxes that sat in front of a scan processor, and it reads as an engraving rather than as a dither because the error is diffused rather than compared against a fixed pattern. <b>LINE PITCH</b> coarsens the lines, <b>MOD DRIVE</b> and <b>MOD BIAS</b> decide whether the picture is drawn in its shadows or its highlights, <b>ERROR FEED</b> is how much the modulator remembers its own mistakes &mdash; at the top it is textbook error diffusion and the lines organise into long even runs, at the bottom there is no diffusion left and it is a bare comparator. <b>RGB SEPARATE</b> runs three modulators instead of one and mixes them optically, which is how you get colour out of a one-bit process. <b>SERPENTINE</b> sweeps alternate rows the other way, without which every row lays the same diagonal and the picture grows a corduroy that is not in it.</p>
   <h3>THE MIXER EFFECT FAMILY</h3>
   <p>In the colour stage: <b>NEGATIVE</b> with three modes (invert brightness, colour, or both), <b>MONOCOLOR</b> to put the whole picture through one colour, <b>COLORPASS</b> to keep a single hue and drop everything else to monochrome, <b>SILHOUETTE</b> to threshold the picture into a flat shape, <b>FIND EDGE</b> for coloured outlines on a dark ground, and <b>EMBOSS</b> to light it from one side as relief.</p>
-  <p>In frame and position: <b>FLIP</b> turns the picture over, <b>MIRROR</b> reflects one half onto the other, and <b>MULTI</b> tiles it into a grid with alternate cells mirrored so the tiles meet. All three act on the picture before the framing, and all three are modulation destinations \u2014 an LFO into FLIP is a switch, an LFO into MULTI is a grid that grows.</p>
+  <p>In frame and position: <b>FLIP</b> turns the picture over, <b>MIRROR</b> reflects one half onto the other, and <b>MULTI</b> tiles it into a grid with alternate cells mirrored so the tiles meet. All three act on the picture before the framing, and all three are modulation destinations &mdash; an LFO into FLIP is a switch, an LFO into MULTI is a grid that grows.</p>
   <p>In the time base: <b>STILL</b> freezes the source outright while the effects carry on running over the held frame, <b>STROBE</b> does the same on a regular beat, and <b>SHAKE</b> knocks the picture off its position.</p>
   <h3>KALEIDO</h3>
   <p>In FRAME / POSITION, <b>KALEIDO</b> folds the picture into radial symmetry. FOLD N = 3 gives triangles; modulate FOLD SPIN with a slow LFO and the whole composition rotates.</p>
@@ -4170,14 +4170,14 @@ video {
   <h3>TAPE TRANSPORT</h3>
   <p>A whole deck, per channel. The transport row drives that channel's source: <b>STILL</b> parks the noise bar a paused deck lays across the field, the shuttle and jog buttons scrub with head-crossing bands marching through the picture. <b>TAPE SPEED</b> runs SP to EP — the slower the tape, the less bandwidth survives, so chroma widens and detail goes. <b>GENERATIONS</b> compounds GEN LOSS as if the tape had been dubbed that many times. <b>TRACK PHASE</b> places the mistracking band and <b>SERVO HUNT</b> sets the auto-tracking circuit searching for it. On top: tape crease, head clog, azimuth error, scrape flutter, wow with its own rate, tape stretch, edge damage, print-through, chroma loss, tape hiss, and dropout with adjustable streak length.</p>
   <h3>RE-ENTRY</h3>
-  <p><b>FEED</b> under SOURCE takes another channel, either bus, or the finished programme as this channel's source. Process it and mix it back in and you have a feedback loop that travels through the entire rig rather than round one stage \u2014 which is what patching a mixer's output back into a spare input does. Whatever it reads is one frame old, and that single frame of delay is what keeps it stable instead of an infinite regress.</p>
+  <p><b>FEED</b> under SOURCE takes another channel, either bus, or the finished programme as this channel's source. Process it and mix it back in and you have a feedback loop that travels through the entire rig rather than round one stage &mdash; which is what patching a mixer's output back into a spare input does. Whatever it reads is one frame old, and that single frame of delay is what keeps it stable instead of an infinite regress.</p>
   <p>This is the answer to making two mixed pictures interact. Key or wipe one over another on bus 1, set channel C to re-enter PROGRAMME with feedback zoom, and bring it in on the master with ADD or LIGHTEN: the shape on top now bleeds out into what is behind it, and keeps bleeding, because its own output is going back round. Chain a channel to another channel instead of the programme and you can put a whole different effect chain in the return path.</p>
   <h3>MOVEMENT</h3>
-  <p>Nothing sits still. The <b>MOD</b> tab holds every modulator, and you can add as many as you want \u2014 there is no fixed number of them. Three kinds:</p>
-  <p><b>LFOs</b> run continuously: ten shapes, free-running or locked to tempo across twenty divisions from eight bars down to a thirty-second, including dotted and triplet. <b>ENVELOPES</b> do the opposite \u2014 they fire once and decay, triggered by a bend pad, an audio hit (onset, so it fires on the attack rather than while the sound stays loud), a scene cut, the tempo, or by hand. That is how you get punctuation rather than constant motion. <b>MACROS</b> are one knob driving as many parameters as you point it at, each with its own depth and direction, so you can build a single control that means something specific to the patch you are playing.</p>
-  <p>On top of those: chaos, drift and random spikes; three audio bands with adjustable frequency ranges; and video-reactive sources computed from the picture itself \u2014 motion, brightness and scene-cut detection. Patch CUT into TEAR and every edit knocks the sync loose.</p>
-  <p>Each route has its own <b>invert</b> and <b>response curve</b>, so one modulator can drive several parameters quite differently \u2014 one hard, one gently, one inverted, one in four steps. That is often worth more than adding another modulator.</p>
-  <p><b>Right-click any parameter</b> to patch something onto it, or choose <b>ANIMATE</b> there to give it a new LFO of its own in one click. Each route in the matrix has a \u25ce that jumps to its modulator, and each modulator lists what it drives as links that jump back.</p>
+  <p>Nothing sits still. The <b>MOD</b> tab holds every modulator, and you can add as many as you want &mdash; there is no fixed number of them. Three kinds:</p>
+  <p><b>LFOs</b> run continuously: ten shapes, free-running or locked to tempo across twenty divisions from eight bars down to a thirty-second, including dotted and triplet. <b>ENVELOPES</b> do the opposite &mdash; they fire once and decay, triggered by a bend pad, an audio hit (onset, so it fires on the attack rather than while the sound stays loud), a scene cut, the tempo, or by hand. That is how you get punctuation rather than constant motion. <b>MACROS</b> are one knob driving as many parameters as you point it at, each with its own depth and direction, so you can build a single control that means something specific to the patch you are playing.</p>
+  <p>On top of those: chaos, drift and random spikes; three audio bands with adjustable frequency ranges; and video-reactive sources computed from the picture itself &mdash; motion, brightness and scene-cut detection. Patch CUT into TEAR and every edit knocks the sync loose.</p>
+  <p>Each route has its own <b>invert</b> and <b>response curve</b>, so one modulator can drive several parameters quite differently &mdash; one hard, one gently, one inverted, one in four steps. That is often worth more than adding another modulator.</p>
+  <p><b>Right-click any parameter</b> to patch something onto it, or choose <b>ANIMATE</b> there to give it a new LFO of its own in one click. Each route in the matrix has a &#9678; that jumps to its modulator, and each modulator lists what it drives as links that jump back.</p>
   <h3>PERFORMANCE</h3>
   <p>The dock under the picture has tabs across it: <b>MATRIX</b>, <b>MOD</b>, <b>TEXT</b>, <b>SHADER</b>, <b>MIX</b>, <b>LAYERS</b>, <b>SCOPE</b>, <b>OUT</b>, <b>AUDIO</b> and <b>PERFORM</b>. MIX holds the detail behind each transition &mdash; wipe softness and geometry, the key levels, the melt &mdash; while the faders themselves stay on the strip. LAYERS is the crosspoint matrix and the four layer strips, one to a row so the levels get the width. AUDIO is where the audio-reactive modulators listen: the input, an audio file with its own transport, the three band ranges and the response. PERFORM holds the snapshot bank, the performance recorder and preset morph. The six bend pads are not on a tab at all: they have their own strip beside the faders, because you should never have to go looking for them. Each tab gets the full width, and the dock resizes by dragging the bar above it.</p>
   <p>The six <b>BEND</b> pads are momentary — mash and hold them (<kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd>). <b>MIDI</b>: click MIDI, click a parameter name, move a hardware knob to map it.</p>
@@ -4220,7 +4220,7 @@ video {
   <p><b>ENGINE RATE</b> decides how many times a second the processing runs, which is not how often your monitor refreshes. It matters because a feedback loop iterates once per rendered frame: on a 120Hz display a patch evolves twice as fast as it does on a 60Hz one, and so do the strobe, the field parity, the flow store and the phosphor trail. Pinning it makes a patch look the same everywhere and match the offline render. <b>CAPTURE RATE</b> sets the frame rate REC and RENDER work at.</p>
   <p>Where the picture does not reach, the raster is <b>blanking</b>, and blanking is black. Move the framing or turn up SHAKE and part of the frame has no source in it; every stage after that point works on the whole raster and has no idea where the picture ends, so a colouriser would paint the empty strip a flat colour and it would read as a light leak at the edge. The coverage now travels with the picture in the alpha channel, from the framing pass through every stage to the display, which cuts it back to black. The feedback loop can still carry picture out into the blanking, because a real one does.</p>
   <p><b>VIEW</b> shows or hides any part of the interface — the sidebar, the chain rail, the transport bar, the mixer strip, the bend pads and the dock — with PICTURE ONLY stripping the lot in one press and the same button putting it back. What you choose is remembered. Every fold control on the layout is the same control now: a caret on the left of the thing it folds, which rotates when it is closed.</p>
-  <p>The top bar holds five menus \u2014 PATCH, SOURCE, ENGINE, OUTPUT \u2014 and everything you touch mid-performance stays out in the open: the preset list, RANDOMIZE and MUTATE, BEND and MOD to fold those panes in and out, and MULTI, BYPASS and REC on the right. POP OUT and FULL live in the OUTPUT menu with the stills and the render, since they are all the same question: where the picture goes. The logo opens the live build in a new tab and the version number opens the source.</p>
+  <p>The top bar holds five menus &mdash; PATCH, SOURCE, ENGINE, OUTPUT &mdash; and everything you touch mid-performance stays out in the open: the preset list, RANDOMIZE and MUTATE, BEND and MOD to fold those panes in and out, and MULTI, BYPASS and REC on the right. POP OUT and FULL live in the OUTPUT menu with the stills and the render, since they are all the same question: where the picture goes. The logo opens the live build in a new tab and the version number opens the source.</p>
   <p><b>RANDOMIZE</b> has a small caret beside it that decides what a roll is allowed to touch. <b>THIS CHANNEL</b> rolls only the channel you are editing and leaves the other three alone, which is how you build a mix one channel at a time; <b>ALL FOUR</b> rolls each of them separately so they come out different from each other; <b>FOLLOW LINK</b> is the old behaviour, where LINK decides. Under KEEP: <b>SOURCE</b> holds the pattern synth and the framing still, so whatever you have loaded or built survives and only the processing is rolled; <b>MODULATION</b> holds the routes and the LFOs; <b>OUTPUT + CHAIN</b> holds the mixer, the display, the overlay and the stage order. MUTATE obeys the same settings, and the choices are remembered between sessions.</p>
   <p>The panel is in two zones, with the mixers themselves on the strip under the picture rather than in the sidebar. <b>CHANNEL &middot; SIGNAL PATH</b> holds everything belonging to the selected channel, in the order the signal actually travels &mdash; source, framing, frame store, feedback, then the reorderable stages, then the keyer &mdash; and it is the only zone you can rearrange, by dragging the handle on the left of a section. <b>FOLLOW CHAIN</b> in that zone's header re-sorts it to match whatever order you have dragged the stages into on the rail above the picture, and RESET puts it back. <b>MASTER OUT</b> is pinned at the bottom. Above all of it is the filter: press <kbd>/</kbd> and type, and the panel narrows to whatever matches &mdash; the parameter name, its section, or the body of its help text, so &ldquo;roll&rdquo; finds V ROLL and a phrase from a description finds the control it describes. Two chips beside it answer the other two questions you have while playing: <b>MOVING</b> shows only what something is currently driving, <b>CHANGED</b> shows only what you have moved off its default.</p>
   <p>Hover any parameter name and you get a description of what it does and enough of the mechanism to know why it behaves the way it does. The same works on section headers, mode buttons, the bend pads and the menus. To reset one control, double-click its slider or press the <b>&#8634;</b> that appears when you hover the row; shift-clicking that takes it to the bottom of its range instead. RESET at the top of a section does the whole section, INIT does everything. Sections in the channel zone drag by the handle on the left to reorder, and the order is remembered.</p>
@@ -6447,6 +6447,9 @@ video {
     openHelp: noop,
     findParam: noop,
     focusFilter: noop,
+    clearFilter: noop,
+    animateParam: noop,
+    snapHit: noop,
     renderChain: noop,
     renderRoutes: noop,
     renderMidiMap: noop,
@@ -11224,12 +11227,38 @@ ${log}`;
   }
   function swapSources(a, b) {
     const A = SRC[a], B = SRC[b];
-    const keys = ["mode", "pattern", "cam", "patClock", "aspect", "has", "speed", "tpRate", "feed", "name", "text", "glsl", "glslF0", "glslF2"];
+    const keys = [
+      "mode",
+      "pattern",
+      "cam",
+      "patClock",
+      "aspect",
+      "has",
+      "speed",
+      "tpRate",
+      "feed",
+      "name",
+      "text",
+      "glsl",
+      "glslF0",
+      "glslF2",
+      "glslProg",
+      "glslErr",
+      "glslFrame",
+      "still",
+      "stillAnim",
+      "img",
+      "stillDirty",
+      "mediaId",
+      "objUrl"
+    ];
     for (const k of keys) {
       const t = A[k];
       A[k] = B[k];
       B[k] = t;
     }
+    if (A.still) A.stillDirty = true;
+    if (B.still) B.stillDirty = true;
     const tv = A.video, tp = A.patCanvas, tc = A.pat;
     A.video = B.video;
     B.video = tv;
@@ -12756,7 +12785,6 @@ ${log}`;
   hooks.redo = redo;
   hooks.loadStateFile = loadStateFile;
   function initPresets() {
-    if (typeof window !== "undefined") window.__armGesture = armGesture;
     loadUserPresets();
     rebuildPresetList();
     const selPreset = document.getElementById("selPreset");
@@ -13363,25 +13391,23 @@ ${log}`;
   hooks.refreshSnapUI = refreshSnapUI;
   modState.isGliding = isGliding;
   function initSnapshots() {
-    if (typeof window !== "undefined") {
-      window.__animateParam = function(pid) {
-        const m = mkLfo({ rate: 0.25, shape: "sine" });
-        modState.mods.push(m);
-        hooks.rebuildMODSRC();
-        hooks.buildModPage();
-        hooks.addRoute(m.id, pid);
-        hooks.toast(m.name + " \u2192 " + P[pid].name + " \u2014 shape it on the MOD tab");
-      };
-      window.__snapHit = (i) => {
-        if (snapStoreArm) {
-          snapStore(i);
-          snapStoreArm = false;
-        } else {
-          snapRecall(i);
-        }
-        refreshSnapUI();
-      };
-    }
+    hooks.animateParam = function(pid) {
+      const m = mkLfo({ rate: 0.25, shape: "sine" });
+      modState.mods.push(m);
+      hooks.rebuildMODSRC();
+      hooks.buildModPage();
+      hooks.addRoute(m.id, pid);
+      hooks.toast(m.name + " \u2192 " + P[pid].name + " \u2014 shape it on the MOD tab");
+    };
+    hooks.snapHit = (i) => {
+      if (snapStoreArm) {
+        snapStore(i);
+        snapStoreArm = false;
+      } else {
+        snapRecall(i);
+      }
+      refreshSnapUI();
+    };
   }
 
   // src/capture/perf_take.js
@@ -15582,7 +15608,7 @@ ${log}`;
       const k = e.key.toLowerCase();
       const help = document.getElementById("help");
       if (e.shiftKey && /^Digit[1-8]$/.test(e.code || "")) {
-        if (window.__snapHit) window.__snapHit(+e.code.slice(5) - 1);
+        hooks.snapHit(+e.code.slice(5) - 1);
         return;
       }
       if (e.shiftKey && e.code === "KeyR") {
@@ -15636,9 +15662,7 @@ ${log}`;
       }
       if (k === "/") {
         e.preventDefault();
-        if (window.__findParam) window.__findParam();
-        else if (window.__focusFilter) window.__focusFilter();
-        else hooks.findParam();
+        hooks.findParam();
         return;
       }
       if (k === "d") {
@@ -17361,7 +17385,6 @@ ${log}`;
       box.scrollTop = 0;
     };
     hooks.openHelp = openHelp;
-    window.__openHelp = openHelp;
     const hbTop = document.getElementById("btnHelpTop");
     if (hbTop) hbTop.onclick = openHelp;
     const hb = document.getElementById("btnHelp");
@@ -18120,7 +18143,7 @@ ${log}`;
       const tab = sd ? { mix: "mix", layerdock: "layers", outdock: "out", perform: "perform" }[sd.zone] : null;
       if (tab) hooks.setDock(tab);
     }
-    if (window.__clearFilter) window.__clearFilter();
+    hooks.clearFilter();
     const lr = r.row && r.row.closest ? r.row.closest(".layrow") : null;
     if (lr) lr.classList.add("revealed");
     const sec = secEls[p.sec];
@@ -18374,7 +18397,7 @@ ${log}`;
       b.textContent = "\u2726  ANIMATE \u2014 new LFO just for this";
       b.onclick = (e) => {
         e.stopPropagation();
-        if (window.__animateParam) window.__animateParam(p.id);
+        hooks.animateParam(p.id);
         closeModMenu();
       };
       m.appendChild(b);
@@ -18587,7 +18610,6 @@ ${log}`;
     hooks.addRoute = addRoute;
     hooks.focusParam = focusParam;
     hooks.findParam = openParamJump;
-    window.__findParam = openParamJump;
     document.addEventListener("click", closeModMenu);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") closeModMenu();
@@ -19905,7 +19927,7 @@ ${log}`;
   }
 
   // src/ui/panel.js
-  var SEC_FOR_SRC = { gen: ["synth"], text: ["text"] };
+  var SEC_FOR_SRC = { gen: ["synth"], txt: ["text"] };
   var CHAIN_HEAD = ["gen", "txt", "frame", "time", "feedback"];
   var CHAIN_TAIL = ["keyer"];
   var filterOn = false;
@@ -19915,6 +19937,7 @@ ${log}`;
   var gradeUI = null;
   var guardUI = null;
   var guardScope = "M";
+  var abHintT = 0;
   function mkToggle(parent, id, labelFn, onClick, tip, options) {
     const b = document.createElement("button");
     b.textContent = labelFn();
@@ -21155,18 +21178,14 @@ ${log}`;
     clr.className = "fchip";
     clr.textContent = "\u2715";
     attachTip(clr, "CLEAR FILTER", "Back to the whole panel. Escape does the same.");
-    clr.onclick = () => {
+    const clearFilter = () => {
       inp.value = "";
       cMod.classList.remove("on");
       cChg.classList.remove("on");
       applyFilter();
     };
-    window.__clearFilter = () => {
-      inp.value = "";
-      cMod.classList.remove("on");
-      cChg.classList.remove("on");
-      applyFilter();
-    };
+    clr.onclick = clearFilter;
+    hooks.clearFilter = clearFilter;
     {
       const find = document.createElement("button");
       find.id = "pfilterFind";
@@ -21199,11 +21218,10 @@ ${log}`;
     bar.appendChild(clr);
     bar.appendChild(count);
     panel.appendChild(bar);
-    window.__focusFilter = () => {
+    hooks.focusFilter = () => {
       inp.focus();
       inp.select();
     };
-    hooks.focusFilter = window.__focusFilter;
     applyFilter = function() {
       const q = (inp.value || "").trim().toLowerCase();
       const modOnly = cMod.classList.contains("on"), chgOnly = cChg.classList.contains("on");
@@ -21381,8 +21399,8 @@ ${log}`;
             for (const ch of CHANNELS2) modState.morphOverride.add(ch + ":" + p.id);
           } else modState.morphOverride.add(state.activeChan + ":" + p.id);
           if (p.id === "abMix" && v > 0.03 && SRC.B && !SRC.B.has) {
-            if (!window.__abHintT || performance.now() - window.__abHintT > 6e3) {
-              window.__abHintT = performance.now();
+            if (!abHintT || performance.now() - abHintT > 6e3) {
+              abHintT = performance.now();
               toast("A>B FADER brings in channel B \u2014 give channel B a source first (switch to B and pick FILE / CAM / PATTERN)");
             }
           }
@@ -21607,7 +21625,7 @@ ${log}`;
         "Keyboard: shift+" + (i + 1) + ". A filled slot is outlined."
       );
       b.onclick = () => {
-        if (window.__snapHit) window.__snapHit(i);
+        hooks.snapHit(i);
       };
       grid.appendChild(b);
     }
@@ -21838,7 +21856,6 @@ ${log}`;
     hooks.setDock = setDock;
     hooks.refreshDockTabs = refreshDockTabs;
     hooks.syncTextEditor = syncTextEditor;
-    window.__refreshDockTabs = refreshDockTabs;
     state.isTouch = !!(window.matchMedia && window.matchMedia("(hover:none) and (pointer:coarse)").matches);
     function setMTab(t) {
       document.body.classList.remove("mtab-controls", "mtab-bends", "mtab-matrix", "mtab-video");
@@ -21923,7 +21940,6 @@ ${log}`;
       window.addEventListener("mouseup", stop);
       window.addEventListener("touchend", stop);
       let stashed = 0;
-      window.__toggleDock = toggleDock;
       bar.addEventListener("dblclick", () => toggleDock());
       let h = 0, wasOpen = true;
       try {
@@ -22021,7 +22037,7 @@ ${log}`;
     if (wrap && window.ResizeObserver) new ResizeObserver(markSizeDirty).observe(wrap);
     window.addEventListener("resize", markSizeDirty);
     window.addEventListener("orientationchange", markSizeDirty);
-    window.__adoptTitles = () => {
+    const adoptTitles = () => {
       for (const el of document.querySelectorAll("[title]")) {
         const t = el.getAttribute("title");
         if (!t) continue;
@@ -22029,8 +22045,8 @@ ${log}`;
         attachTip(el, "", t);
       }
     };
-    window.__adoptTitles();
-    setInterval(() => window.__adoptTitles(), 2e3);
+    adoptTitles();
+    setInterval(adoptTitles, 2e3);
     wireMenus();
     wireDataTips();
     {

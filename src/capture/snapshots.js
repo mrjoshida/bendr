@@ -148,23 +148,21 @@ hooks.refreshSnapUI = refreshSnapUI;
 modState.isGliding = isGliding;
 
 export function initSnapshots() {
-  if (typeof window !== "undefined") {
-    window.__animateParam = function (pid) {
-      const m = mkLfo({ rate: 0.25, shape: "sine" });
-      modState.mods.push(m);
-      hooks.rebuildMODSRC();
-      hooks.buildModPage();
-      hooks.addRoute(m.id, pid);
-      hooks.toast(m.name + " \u2192 " + P[pid].name + " \u2014 shape it on the MOD tab");
-    };
-    window.__snapHit = (i) => {
-      if (snapStoreArm) {
-        snapStore(i);
-        snapStoreArm = false;
-      } else {
-        snapRecall(i);
-      }
-      refreshSnapUI();
-    };
-  }
+  hooks.animateParam = function (pid) {
+    const m = mkLfo({ rate: 0.25, shape: "sine" });
+    modState.mods.push(m);
+    hooks.rebuildMODSRC();
+    hooks.buildModPage();
+    hooks.addRoute(m.id, pid);
+    hooks.toast(m.name + " \u2192 " + P[pid].name + " \u2014 shape it on the MOD tab");
+  };
+  hooks.snapHit = (i) => {
+    if (snapStoreArm) {
+      snapStore(i);
+      snapStoreArm = false;
+    } else {
+      snapRecall(i);
+    }
+    refreshSnapUI();
+  };
 }

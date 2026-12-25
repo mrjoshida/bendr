@@ -76,7 +76,7 @@ export function focusParam(pid) {
     const tab = sd ? { mix: "mix", layerdock: "layers", outdock: "out", perform: "perform" }[sd.zone] : null;
     if (tab) hooks.setDock(tab);
   }
-  if (window.__clearFilter) window.__clearFilter();
+  hooks.clearFilter();
   const lr = r.row && r.row.closest ? r.row.closest(".layrow") : null;
   if (lr) lr.classList.add("revealed");
   const sec = secEls[p.sec];
@@ -261,7 +261,7 @@ export function openModMenu(ev, p) {
     const b = document.createElement("div");
     b.className = "mmrow anim";
     b.textContent = "\u2726  ANIMATE \u2014 new LFO just for this";
-    b.onclick = (e) => { e.stopPropagation(); if (window.__animateParam) window.__animateParam(p.id); closeModMenu(); };
+    b.onclick = (e) => { e.stopPropagation(); hooks.animateParam(p.id); closeModMenu(); };
     m.appendChild(b);
   }
 
@@ -419,7 +419,6 @@ export function initModMatrix() {
   hooks.addRoute = addRoute;
   hooks.focusParam = focusParam;
   hooks.findParam = openParamJump;
-  window.__findParam = openParamJump;
 
   document.addEventListener("click", closeModMenu);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModMenu(); });

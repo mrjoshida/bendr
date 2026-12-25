@@ -134,7 +134,7 @@ export function buildPerformDock() {
       "Click to recall this slot, gliding every control from where it is now to where the slot says. Arm STORE first to save into it instead.",
       "Keyboard: shift+" + (i + 1) + ". A filled slot is outlined."
     );
-    b.onclick = () => { if (window.__snapHit) window.__snapHit(i); };
+    b.onclick = () => { hooks.snapHit(i); };
     grid.appendChild(b);
   }
   colA.appendChild(grid);
@@ -293,7 +293,6 @@ export function initDocksAndShell() {
   hooks.setDock = setDock;
   hooks.refreshDockTabs = refreshDockTabs;
   hooks.syncTextEditor = syncTextEditor;
-  window.__refreshDockTabs = refreshDockTabs;
 
   state.isTouch = !!(window.matchMedia && window.matchMedia("(hover:none) and (pointer:coarse)").matches);
 
@@ -367,7 +366,6 @@ export function initDocksAndShell() {
       try { localStorage.setItem("bendr.dockopen", open ? "1" : "0"); } catch (_) {}
       markSizeDirty();
     }
-    window.__toggleDock = toggleDock;
     bar.addEventListener("dblclick", () => toggleDock());
     let h = 0, wasOpen = true;
     try {
@@ -452,7 +450,7 @@ export function initDocksAndShell() {
   window.addEventListener("resize", markSizeDirty);
   window.addEventListener("orientationchange", markSizeDirty);
 
-  window.__adoptTitles = () => {
+  const adoptTitles = () => {
     for (const el of document.querySelectorAll("[title]")) {
       const t = el.getAttribute("title");
       if (!t) continue;
@@ -460,8 +458,8 @@ export function initDocksAndShell() {
       attachTip(el, "", t);
     }
   };
-  window.__adoptTitles();
-  setInterval(() => window.__adoptTitles(), 2000);
+  adoptTitles();
+  setInterval(adoptTitles, 2000);
 
   wireMenus();
   wireDataTips();

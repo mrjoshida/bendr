@@ -27,7 +27,7 @@ import { openModMenu, openParamJump, renderRoutes } from "./mod_matrix.js";
 import { buildAudioSection, buildStemSection, meterEls, tapMeterEls } from "./mod_page.js";
 import { openSectionHelp } from "./help_modal.js";
 
-const SEC_FOR_SRC = { gen: ["synth"], text: ["text"] };
+const SEC_FOR_SRC = { gen: ["synth"], txt: ["text"] };
 const CHAIN_HEAD = ["gen", "txt", "frame", "time", "feedback"];
 const CHAIN_TAIL = ["keyer"];
 
@@ -37,6 +37,7 @@ let dragSec = null;
 let gradeUI = null;
 let guardUI = null;
 let guardScope = "M";
+let abHintT = 0;
 
 export function mkToggle(parent, id, labelFn, onClick, tip, options) {
   const b = document.createElement("button");
@@ -838,8 +839,9 @@ function buildFilterBar(panel) {
   const cChg = mk("CHANGED", "Show only the parameters that are away from their default on the channel you are editing.");
   const clr = document.createElement("button"); clr.className = "fchip"; clr.textContent = "\u2715";
   attachTip(clr, "CLEAR FILTER", "Back to the whole panel. Escape does the same.");
-  clr.onclick = () => { inp.value = ""; cMod.classList.remove("on"); cChg.classList.remove("on"); applyFilter(); };
-  window.__clearFilter = () => { inp.value = ""; cMod.classList.remove("on"); cChg.classList.remove("on"); applyFilter(); };
+  const clearFilter = () => { inp.value = ""; cMod.classList.remove("on"); cChg.classList.remove("on"); applyFilter(); };
+  clr.onclick = clearFilter;
+  hooks.clearFilter = clearFilter;
   {
     const find = document.createElement("button");
     find.id = "pfilterFind"; find.textContent = "FIND \u2026";
@@ -859,8 +861,7 @@ function buildFilterBar(panel) {
   });
   bar.appendChild(inp); bar.appendChild(cMod); bar.appendChild(cChg); bar.appendChild(clr); bar.appendChild(count);
   panel.appendChild(bar);
-  window.__focusFilter = () => { inp.focus(); inp.select(); };
-  hooks.focusFilter = window.__focusFilter;
+  hooks.focusFilter = () => { inp.focus(); inp.select(); };
 
   applyFilter = function () {
     const q = (inp.value || "").trim().toLowerCase();
@@ -1013,8 +1014,8 @@ export function buildPanel() {
         else if (state.linkChans) { for (const ch of CHANNELS) modState.morphOverride.add(ch + ":" + p.id); }
         else modState.morphOverride.add(state.activeChan + ":" + p.id);
         if (p.id === "abMix" && v > 0.03 && SRC.B && !SRC.B.has) {
-          if (!window.__abHintT || performance.now() - window.__abHintT > 6000) {
-            window.__abHintT = performance.now();
+          if (!abHintT || performance.now() - abHintT > 6000) {
+            abHintT = performance.now();
             toast("A>B FADER brings in channel B — give channel B a source first (switch to B and pick FILE / CAM / PATTERN)");
           }
         }

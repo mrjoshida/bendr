@@ -119,7 +119,7 @@ export function initKeyboardAndDrops() {
     const k = e.key.toLowerCase();
     const help = document.getElementById("help");
     if (e.shiftKey && /^Digit[1-8]$/.test(e.code || "")) {
-      if (window.__snapHit) window.__snapHit(+e.code.slice(5) - 1);
+      hooks.snapHit(+e.code.slice(5) - 1);
       return;
     }
     if (e.shiftKey && e.code === "KeyR") { toggleRec(); return; }
@@ -139,9 +139,7 @@ export function initKeyboardAndDrops() {
     if (e.key === "Escape" && help && help.classList.contains("show")) { help.classList.remove("show"); return; }
     if (k === "/") {
       e.preventDefault();
-      if (window.__findParam) window.__findParam();
-      else if (window.__focusFilter) window.__focusFilter();
-      else hooks.findParam();
+      hooks.findParam();
       return;
     }
     if (k === "d") { hooks.setDock(state.dockTab === "mod" ? "matrix" : "mod"); return; }

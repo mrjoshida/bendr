@@ -729,7 +729,8 @@ test("all critical cross-module hooks are wired after boot and numeric text spec
       "buildAudTapList", "buildStemList", "wireTaps", "stemsClear", "setActiveChan",
       "setProcRes", "sizeCanvas", "setDock", "perfStop", "clearPerfSrcAt", "setTransport",
       "loadStateFile", "addRoute", "markBend", "focusParam", "fmt", "setReadout",
-      "openHelp", "findParam", "focusFilter", "renderChain", "renderRoutes",
+      "openHelp", "findParam", "focusFilter", "clearFilter", "animateParam", "snapHit",
+      "renderChain", "renderRoutes",
       "renderMidiMap", "renderMediaPanel", "markMappedLabels", "rebuildMODSRC",
       "syncChanInputUI", "syncTextEditor", "syncGlslEditor", "sizePatCanvases",
       "setThumbSize", "markSizeDirty", "updateTempoUI", "updateAudio", "updateMod",
@@ -743,7 +744,17 @@ test("all critical cross-module hooks are wired after boot and numeric text spec
     ];
     const unwired = requiredHooks.filter((k) => typeof T.hooks[k] !== "function" || T.hooks[k] === T.NOOP);
 
+    const leakedGlobals = [
+      "__snapHit", "__animateParam", "__clearFilter", "__focusFilter",
+      "__findParam", "__openHelp", "__adoptTitles", "__refreshDockTabs",
+      "__toggleDock", "__armGesture", "__abHintT",
+    ].filter((k) => k in window);
+
+    const txtSec = document.getElementById("prm_txtSize").closest(".sec");
+    const txtOffOnPattern = txtSec.classList.contains("srcoff");
+
     B.setSource("A", "text", { text: { body: "HI", size: 0.45, track: 0.12 } });
+    const txtOffOnText = txtSec.classList.contains("srcoff");
     const afterHeadless = {
       body: T.SRC.A.text.body,
       txtSize: T.state.chanBase.A.txtSize,
@@ -756,11 +767,33 @@ test("all critical cross-module hooks are wired after boot and numeric text spec
       txtSize: T.state.chanBase.A.txtSize,
       txtOutline: T.state.chanBase.A.txtOutline,
     };
-    return { unwired, afterHeadless, afterApi };
+
+    // Verify swapSources carries still/media-bin/GLSL fields and dirties swapped stills
+    const fakeImg = new Image();
+    T.SRC.A.mode = "file"; T.SRC.A.still = true; T.SRC.A.stillAnim = false;
+    T.SRC.A.stillDirty = false; T.SRC.A.img = fakeImg; T.SRC.A.mediaId = "m-still"; T.SRC.A.objUrl = "blob:still";
+    const fakeProg = { prog: "p1", loc: {} };
+    T.SRC.B.mode = "glsl"; T.SRC.B.glsl = "// b"; T.SRC.B.glslProg = fakeProg; T.SRC.B.glslErr = "e1"; T.SRC.B.glslFrame = 9;
+    T.hooks.swapSources("A", "B");
+    const afterSwap = {
+      aMode: T.SRC.A.mode, aProg: T.SRC.A.glslProg === fakeProg, aErr: T.SRC.A.glslErr, aFrame: T.SRC.A.glslFrame, aStill: T.SRC.A.still,
+      bMode: T.SRC.B.mode, bStill: T.SRC.B.still, bDirty: T.SRC.B.stillDirty, bImg: T.SRC.B.img === fakeImg, bMedia: T.SRC.B.mediaId, bUrl: T.SRC.B.objUrl,
+    };
+
+    const helpHasRawEscape = (document.getElementById("help")?.textContent || "").includes("\\u2014");
+    return { unwired, leakedGlobals, txtOffOnPattern, txtOffOnText, afterHeadless, afterApi, afterSwap, helpHasRawEscape };
   });
   assert.deepEqual(res.unwired, [], `unwired hooks after boot: ${res.unwired.join(", ")}`);
+  assert.deepEqual(res.leakedGlobals, [], `unexpected internal window globals: ${res.leakedGlobals.join(", ")}`);
+  assert.equal(res.txtOffOnPattern, true, "TEXT section hidden when source is pattern");
+  assert.equal(res.txtOffOnText, false, "TEXT section revealed when source is text");
   assert.deepEqual(res.afterHeadless, { body: "HI", txtSize: 0.45, txtTrack: 0.12 });
   assert.deepEqual(res.afterApi, { body: "YO", txtSize: 0.33, txtOutline: 2.5 });
+  assert.deepEqual(res.afterSwap, {
+    aMode: "glsl", aProg: true, aErr: "e1", aFrame: 9, aStill: false,
+    bMode: "file", bStill: true, bDirty: true, bImg: true, bMedia: "m-still", bUrl: "blob:still",
+  });
+  assert.equal(res.helpHasRawEscape, false, "help modal must not contain raw \\u2014 escape");
   assert.deepEqual(errors, []);
   await page.close();
 });

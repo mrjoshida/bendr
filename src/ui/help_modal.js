@@ -95,7 +95,6 @@ export function initHelpUI() {
     box.scrollTop = 0;
   };
   hooks.openHelp = openHelp;
-  window.__openHelp = openHelp;
 
   const hbTop = document.getElementById("btnHelpTop");
   if (hbTop) hbTop.onclick = openHelp;

@@ -248,8 +248,15 @@ export function syncChanInputUI() {
 
 export function swapSources(a, b) {
   const A = SRC[a], B = SRC[b];
-  const keys = ["mode", "pattern", "cam", "patClock", "aspect", "has", "speed", "tpRate", "feed", "name", "text", "glsl", "glslF0", "glslF2"];
+  const keys = [
+    "mode", "pattern", "cam", "patClock", "aspect", "has", "speed", "tpRate",
+    "feed", "name", "text", "glsl", "glslF0", "glslF2",
+    "glslProg", "glslErr", "glslFrame",
+    "still", "stillAnim", "img", "stillDirty", "mediaId", "objUrl",
+  ];
   for (const k of keys) { const t = A[k]; A[k] = B[k]; B[k] = t; }
+  if (A.still) A.stillDirty = true;
+  if (B.still) B.stillDirty = true;
   const tv = A.video, tp = A.patCanvas, tc = A.pat;
   A.video = B.video; B.video = tv;
   A.patCanvas = B.patCanvas; B.patCanvas = tp;

@@ -738,7 +738,6 @@ hooks.redo = redo;
 hooks.loadStateFile = loadStateFile;
 
 export function initPresets() {
-  if (typeof window !== "undefined") window.__armGesture = armGesture;
   loadUserPresets();
   rebuildPresetList();
 
