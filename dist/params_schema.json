@@ -1,0 +1,5018 @@
+{
+  "version": "v39.0",
+  "sections": [
+    {
+      "id": "mixer",
+      "name": "BUS 1 · TRANSITION",
+      "zone": "mix",
+      "master": true
+    },
+    {
+      "id": "mixer2",
+      "name": "BUS 2 · TRANSITION",
+      "zone": "mix",
+      "master": true
+    },
+    {
+      "id": "mixerM",
+      "name": "MASTER · TRANSITION",
+      "zone": "mix",
+      "master": true
+    },
+    {
+      "id": "layers",
+      "name": "LAYER STACK",
+      "zone": "layerdock",
+      "master": true
+    },
+    {
+      "id": "gen",
+      "name": "PATTERN SYNTH",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "txt",
+      "name": "TEXT / SHAPES",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "frame",
+      "name": "FRAME / POSITION",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "time",
+      "name": "TIME BASE",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "feedback",
+      "name": "FEEDBACK / RESCAN",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "signal",
+      "name": "COMPOSITE SIGNAL",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "sync",
+      "name": "SYNC CORRUPTION",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "vhs",
+      "name": "TAPE TRANSPORT",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "enhancer",
+      "name": "BENT ENHANCER",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "contour",
+      "name": "CONTOUR / PALETTE",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "color",
+      "name": "COLOUR STAGE",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "glitch",
+      "name": "GLITCH LAB",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "lab",
+      "name": "SIGNAL LAB",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "flow",
+      "name": "FLOW / MOSH",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "scan",
+      "name": "SCAN PROCESSOR",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "dct",
+      "name": "BLOCK TRANSFORM",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "tdisp",
+      "name": "TIME DISPLACE",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "keyer",
+      "name": "KEYER",
+      "zone": "chain",
+      "master": false
+    },
+    {
+      "id": "field",
+      "name": "INTERLACE / FIELDS",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "codec",
+      "name": "CODEC MOSH",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "crt",
+      "name": "CRT DISPLAY",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "overlay",
+      "name": "OUTPUT OVERLAY",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "grade",
+      "name": "GRADE",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "guard",
+      "name": "FRAME GUARD",
+      "zone": "outdock",
+      "master": true
+    },
+    {
+      "id": "morph",
+      "name": "PRESET MORPH",
+      "zone": "perform",
+      "master": true
+    }
+  ],
+  "params": [
+    {
+      "id": "abMix",
+      "label": "BUS 1 FADER",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeSoft",
+      "label": "WIPE SOFT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.03
+    },
+    {
+      "id": "wipeDetail",
+      "label": "WIPE DETAIL",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "wipeX",
+      "label": "WIPE CTR X",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeY",
+      "label": "WIPE CTR Y",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyThresh",
+      "label": "KEY THRESH",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeySoft",
+      "label": "KEY SOFT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "mixKeyInv",
+      "label": "KEY INVERT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyHue",
+      "label": "KEY HUE",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "pipX",
+      "label": "PIP X",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "pipY",
+      "label": "PIP Y",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": -0.45
+    },
+    {
+      "id": "pipSize",
+      "label": "PIP SIZE",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "pipBorder",
+      "label": "PIP BORDER",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "edgeAmt",
+      "label": "MELT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "edgeWidth",
+      "label": "MELT WIDTH",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0.3
+    },
+    {
+      "id": "edgeHold",
+      "label": "MELT HOLD",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.6
+    },
+    {
+      "id": "edgeSwirl",
+      "label": "MELT SWIRL",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "edgeChroma",
+      "label": "MELT CHROMA",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "edgeCreep",
+      "label": "MELT CREEP",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "meltZoom",
+      "label": "MELT ZOOM",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "meltHue",
+      "label": "MELT HUE",
+      "section": "mixer",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "meltSoft",
+      "label": "MELT SOFTEN",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "layOp1",
+      "label": "L1 LEVEL",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "layKey1",
+      "label": "L1 KEY",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKeyT1",
+      "label": "L1 KEY THRESH",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "layKeyS1",
+      "label": "L1 KEY SOFT",
+      "section": "layers",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "layKeyH1",
+      "label": "L1 KEY HUE",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "layOp2",
+      "label": "L2 LEVEL",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKey2",
+      "label": "L2 KEY",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKeyT2",
+      "label": "L2 KEY THRESH",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "layKeyS2",
+      "label": "L2 KEY SOFT",
+      "section": "layers",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "layKeyH2",
+      "label": "L2 KEY HUE",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "layOp3",
+      "label": "L3 LEVEL",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKey3",
+      "label": "L3 KEY",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKeyT3",
+      "label": "L3 KEY THRESH",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "layKeyS3",
+      "label": "L3 KEY SOFT",
+      "section": "layers",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "layKeyH3",
+      "label": "L3 KEY HUE",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "layOp4",
+      "label": "L4 LEVEL",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKey4",
+      "label": "L4 KEY",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "layKeyT4",
+      "label": "L4 KEY THRESH",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "layKeyS4",
+      "label": "L4 KEY SOFT",
+      "section": "layers",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "layKeyH4",
+      "label": "L4 KEY HUE",
+      "section": "layers",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "wipeBord",
+      "label": "BORDER WIPE",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeBordCol",
+      "label": "BORDER COLOUR",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeRep",
+      "label": "WIPE MULTI",
+      "section": "mixer",
+      "scope": "master",
+      "min": 1,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "mixKeyGain",
+      "label": "KEY GAIN",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeyDens",
+      "label": "KEY DENSITY",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "mixKeyEdge",
+      "label": "KEY BORDER",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyEdgeCol",
+      "label": "KEY BORDER COL",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyShadow",
+      "label": "KEY SHADOW",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirt",
+      "label": "DIRT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirtRate",
+      "label": "DIRT RATE",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "mixDirtDrop",
+      "label": "DIRT DROPOUT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtCut",
+      "label": "DIRT CUT",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "mixDirtKnock",
+      "label": "DIRT KNOCK",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtNoise",
+      "label": "DIRT NOISE",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "mixAlphaLaw",
+      "label": "MIX ALPHA",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "cdMix",
+      "label": "BUS 2 FADER",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeSoft2",
+      "label": "WIPE SOFT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.03
+    },
+    {
+      "id": "wipeDetail2",
+      "label": "WIPE DETAIL",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "wipeX2",
+      "label": "WIPE CTR X",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeY2",
+      "label": "WIPE CTR Y",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyThresh2",
+      "label": "KEY THRESH",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeySoft2",
+      "label": "KEY SOFT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "mixKeyInv2",
+      "label": "KEY INVERT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyHue2",
+      "label": "KEY HUE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "pipX2",
+      "label": "PIP X",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "pipY2",
+      "label": "PIP Y",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": -0.45
+    },
+    {
+      "id": "pipSize2",
+      "label": "PIP SIZE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "pipBorder2",
+      "label": "PIP BORDER",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "edgeAmt2",
+      "label": "MELT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "edgeWidth2",
+      "label": "MELT WIDTH",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0.3
+    },
+    {
+      "id": "edgeHold2",
+      "label": "MELT HOLD",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.6
+    },
+    {
+      "id": "edgeSwirl2",
+      "label": "MELT SWIRL",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "edgeChroma2",
+      "label": "MELT CHROMA",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "edgeCreep2",
+      "label": "MELT CREEP",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "meltZoom2",
+      "label": "MELT ZOOM",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "meltHue2",
+      "label": "MELT HUE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "meltSoft2",
+      "label": "MELT SOFTEN",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "wipeBord2",
+      "label": "BORDER WIPE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeBordCol2",
+      "label": "BORDER COLOUR",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeRep2",
+      "label": "WIPE MULTI",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 1,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "mixKeyGain2",
+      "label": "KEY GAIN",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeyDens2",
+      "label": "KEY DENSITY",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "mixKeyEdge2",
+      "label": "KEY BORDER",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyEdgeCol2",
+      "label": "KEY BORDER COL",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyShadow2",
+      "label": "KEY SHADOW",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirt2",
+      "label": "DIRT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirtRate2",
+      "label": "DIRT RATE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "mixDirtDrop2",
+      "label": "DIRT DROPOUT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtCut2",
+      "label": "DIRT CUT",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "mixDirtKnock2",
+      "label": "DIRT KNOCK",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtNoise2",
+      "label": "DIRT NOISE",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "busMix",
+      "label": "MASTER FADER",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeSoftM",
+      "label": "WIPE SOFT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.03
+    },
+    {
+      "id": "wipeDetailM",
+      "label": "WIPE DETAIL",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "wipeXM",
+      "label": "WIPE CTR X",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeYM",
+      "label": "WIPE CTR Y",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyThreshM",
+      "label": "KEY THRESH",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeySoftM",
+      "label": "KEY SOFT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "mixKeyInvM",
+      "label": "KEY INVERT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyHueM",
+      "label": "KEY HUE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "pipXM",
+      "label": "PIP X",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "pipYM",
+      "label": "PIP Y",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": -0.45
+    },
+    {
+      "id": "pipSizeM",
+      "label": "PIP SIZE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "pipBorderM",
+      "label": "PIP BORDER",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "edgeAmtM",
+      "label": "MELT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "edgeWidthM",
+      "label": "MELT WIDTH",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0.3
+    },
+    {
+      "id": "edgeHoldM",
+      "label": "MELT HOLD",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.6
+    },
+    {
+      "id": "edgeSwirlM",
+      "label": "MELT SWIRL",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "edgeChromaM",
+      "label": "MELT CHROMA",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "edgeCreepM",
+      "label": "MELT CREEP",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "meltZoomM",
+      "label": "MELT ZOOM",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "meltHueM",
+      "label": "MELT HUE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "meltSoftM",
+      "label": "MELT SOFTEN",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "wipeBordM",
+      "label": "BORDER WIPE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeBordColM",
+      "label": "BORDER COLOUR",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "wipeRepM",
+      "label": "WIPE MULTI",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 1,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "mixKeyGainM",
+      "label": "KEY GAIN",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixKeyDensM",
+      "label": "KEY DENSITY",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "mixKeyEdgeM",
+      "label": "KEY BORDER",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyEdgeColM",
+      "label": "KEY BORDER COL",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeyShadowM",
+      "label": "KEY SHADOW",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirtM",
+      "label": "DIRT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixDirtRateM",
+      "label": "DIRT RATE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "mixDirtDropM",
+      "label": "DIRT DROPOUT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtCutM",
+      "label": "DIRT CUT",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "mixDirtKnockM",
+      "label": "DIRT KNOCK",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "mixDirtNoiseM",
+      "label": "DIRT NOISE",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "morph",
+      "label": "MORPH A>B",
+      "section": "morph",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genFreqX",
+      "label": "FREQ X",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.18
+    },
+    {
+      "id": "genFreqY",
+      "label": "FREQ Y",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "genPhase",
+      "label": "PHASE",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genRate",
+      "label": "RATE",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0.08
+    },
+    {
+      "id": "genFM",
+      "label": "CROSS MOD",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genFold",
+      "label": "WAVEFOLD",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genPulse",
+      "label": "PULSE WIDTH",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "genComp",
+      "label": "COMPARATOR",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genThresh",
+      "label": "COMP THRESH",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "genSoft",
+      "label": "COMP SOFT",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "genFoldN",
+      "label": "SYMMETRY",
+      "section": "gen",
+      "scope": "channel",
+      "min": 1,
+      "max": 16,
+      "default": 4
+    },
+    {
+      "id": "genZoom",
+      "label": "SCALE",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genRot",
+      "label": "ROTATE",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genSkew",
+      "label": "SKEW",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genCX",
+      "label": "CENTRE X",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genCY",
+      "label": "CENTRE Y",
+      "section": "gen",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genWarp",
+      "label": "DOMAIN WARP",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genHue",
+      "label": "HUE",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.55
+    },
+    {
+      "id": "genSpread",
+      "label": "HUE SPREAD",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "genSat",
+      "label": "SATURATION",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.9
+    },
+    {
+      "id": "genBright",
+      "label": "BRIGHTNESS",
+      "section": "gen",
+      "scope": "channel",
+      "min": 0,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "genBands",
+      "label": "COLOUR BANDS",
+      "section": "gen",
+      "scope": "channel",
+      "min": 2,
+      "max": 16,
+      "default": 6
+    },
+    {
+      "id": "txtSize",
+      "label": "TEXT SIZE",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0.03,
+      "max": 0.6,
+      "default": 0.2
+    },
+    {
+      "id": "txtTrack",
+      "label": "TRACKING",
+      "section": "txt",
+      "scope": "channel",
+      "min": -0.1,
+      "max": 0.5,
+      "default": 0
+    },
+    {
+      "id": "txtX",
+      "label": "TEXT X",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "txtY",
+      "label": "TEXT Y",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "txtRot",
+      "label": "TEXT ROTATE",
+      "section": "txt",
+      "scope": "channel",
+      "min": -180,
+      "max": 180,
+      "default": 0
+    },
+    {
+      "id": "txtScrollX",
+      "label": "SCROLL X",
+      "section": "txt",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "txtScrollY",
+      "label": "SCROLL Y",
+      "section": "txt",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "txtRepeat",
+      "label": "REPEAT",
+      "section": "txt",
+      "scope": "channel",
+      "min": 1,
+      "max": 8,
+      "default": 1
+    },
+    {
+      "id": "txtOutline",
+      "label": "OUTLINE",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 20,
+      "default": 0
+    },
+    {
+      "id": "shpCount",
+      "label": "SHAPE COUNT",
+      "section": "txt",
+      "scope": "channel",
+      "min": 1,
+      "max": 24,
+      "default": 1
+    },
+    {
+      "id": "shpSize",
+      "label": "SHAPE SIZE",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0.02,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "shpX",
+      "label": "SHAPE X",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "shpY",
+      "label": "SHAPE Y",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "shpSpin",
+      "label": "SHAPE SPIN",
+      "section": "txt",
+      "scope": "channel",
+      "min": -2,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "shpStroke",
+      "label": "SHAPE STROKE",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 40,
+      "default": 0
+    },
+    {
+      "id": "shpPulse",
+      "label": "SHAPE PULSE",
+      "section": "txt",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flipMode",
+      "label": "FLIP",
+      "section": "frame",
+      "scope": "channel",
+      "min": 0,
+      "max": 3,
+      "default": 0
+    },
+    {
+      "id": "mirrorMode",
+      "label": "MIRROR",
+      "section": "frame",
+      "scope": "channel",
+      "min": 0,
+      "max": 3,
+      "default": 0
+    },
+    {
+      "id": "multiN",
+      "label": "MULTI GRID",
+      "section": "frame",
+      "scope": "channel",
+      "min": 1,
+      "max": 8,
+      "default": 1
+    },
+    {
+      "id": "srcZoom",
+      "label": "ZOOM",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "srcX",
+      "label": "POS X",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "srcY",
+      "label": "POS Y",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "srcRot",
+      "label": "ROTATE",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "kaleido",
+      "label": "KALEIDO",
+      "section": "frame",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "kaleidoN",
+      "label": "FOLD N",
+      "section": "frame",
+      "scope": "channel",
+      "min": 2,
+      "max": 12,
+      "default": 3
+    },
+    {
+      "id": "kaleidoRot",
+      "label": "FOLD SPIN",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "kaleidoX",
+      "label": "FOLD CTR X",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "kaleidoY",
+      "label": "FOLD CTR Y",
+      "section": "frame",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "echo",
+      "label": "ECHO",
+      "section": "time",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "delayF",
+      "label": "DELAY FRM",
+      "section": "time",
+      "scope": "channel",
+      "min": 1,
+      "max": 29,
+      "default": 3
+    },
+    {
+      "id": "stutter",
+      "label": "STUTTER",
+      "section": "time",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "strobe",
+      "label": "STROBE",
+      "section": "time",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "shake",
+      "label": "SHAKE",
+      "section": "time",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "shakeRate",
+      "label": "SHAKE RATE",
+      "section": "time",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "contour",
+      "label": "CONTOUR",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "contourBands",
+      "label": "BANDS",
+      "section": "contour",
+      "scope": "channel",
+      "min": 2,
+      "max": 40,
+      "default": 10
+    },
+    {
+      "id": "contourWidth",
+      "label": "LINE WIDTH",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0.2,
+      "max": 6,
+      "default": 1.2
+    },
+    {
+      "id": "contourHue",
+      "label": "LINE HUE",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "contourFill",
+      "label": "KEEP FILL",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "lumaSteps",
+      "label": "FLATTEN",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "stepCount",
+      "label": "LEVELS",
+      "section": "contour",
+      "scope": "channel",
+      "min": 2,
+      "max": 16,
+      "default": 5
+    },
+    {
+      "id": "dither",
+      "label": "DITHER",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mline",
+      "label": "MOD LINES",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mlineScale",
+      "label": "LINE PITCH",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0.25,
+      "max": 6,
+      "default": 1
+    },
+    {
+      "id": "mlineGain",
+      "label": "MOD DRIVE",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 3,
+      "default": 1.15
+    },
+    {
+      "id": "mlineBias",
+      "label": "MOD BIAS",
+      "section": "contour",
+      "scope": "channel",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0
+    },
+    {
+      "id": "mlineFb",
+      "label": "ERROR FEED",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.92
+    },
+    {
+      "id": "mlineWin",
+      "label": "MOD MEMORY",
+      "section": "contour",
+      "scope": "channel",
+      "min": 4,
+      "max": 64,
+      "default": 32
+    },
+    {
+      "id": "mlineTint",
+      "label": "KEEP COLOUR",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mlineCol",
+      "label": "RGB SEPARATE",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mlineSerp",
+      "label": "SERPENTINE",
+      "section": "contour",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "sparseJit",
+      "label": "SPARSE JITTER",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "jitThresh",
+      "label": "JITTER GATE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.7
+    },
+    {
+      "id": "ntscArt",
+      "label": "NTSC ARTIFACT",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "ntscFringe",
+      "label": "NTSC FRINGE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "snow",
+      "label": "SNOW",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "snowAniso",
+      "label": "SNOW CLUMP",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "fmAmt",
+      "label": "FM WOBBLE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fmCarrier",
+      "label": "FM CARRIER",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "slitscan",
+      "label": "SLITSCAN",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "slitDir",
+      "label": "SLIT DIR",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "bitCrush",
+      "label": "1-BIT CRUSH",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "bitScale",
+      "label": "CRUSH SCALE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "bandKey",
+      "label": "BAND KEYER",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "bandN",
+      "label": "BANDS",
+      "section": "lab",
+      "scope": "channel",
+      "min": 2,
+      "max": 12,
+      "default": 5
+    },
+    {
+      "id": "bandHue",
+      "label": "BAND HUE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "rowSmear",
+      "label": "ROW SMEAR",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moire",
+      "label": "MOIRE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moireFreq",
+      "label": "MOIRE FREQ",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "fieldMod",
+      "label": "FIELD MOD",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fieldHue",
+      "label": "FIELD > HUE",
+      "section": "lab",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fieldWarp",
+      "label": "FIELD > WARP",
+      "section": "lab",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "pixelSort",
+      "label": "PIXEL SORT",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "sortThresh",
+      "label": "SORT THRESH",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "blockShift",
+      "label": "BLOCK TRASH",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "blockSize",
+      "label": "BLOCK SIZE",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "dotify",
+      "label": "HALFTONE",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dotSize",
+      "label": "DOT SIZE",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "driftWarp",
+      "label": "DRIFT WARP",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fmWarp",
+      "label": "FM WARP",
+      "section": "glitch",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mosh",
+      "label": "MOSH HOLD",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 0.99,
+      "default": 0
+    },
+    {
+      "id": "moshGate",
+      "label": "MOSH GATE",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshVec",
+      "label": "P-FRAME PUSH",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowGain",
+      "label": "FLOW GAIN",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "flowCurl",
+      "label": "CURL / ROTATE",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "melt",
+      "label": "MELT",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "meltDir",
+      "label": "MELT DIR",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "meltGate",
+      "label": "MELT GATE",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "swirl",
+      "label": "SWIRL",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "swirlScale",
+      "label": "SWIRL SCALE",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.18
+    },
+    {
+      "id": "swirlSpeed",
+      "label": "SWIRL SPEED",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.08
+    },
+    {
+      "id": "moshBlock",
+      "label": "VECTOR TRASH",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshBlockSize",
+      "label": "TRASH SIZE",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.68
+    },
+    {
+      "id": "moshRate",
+      "label": "TRASH RATE",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.13
+    },
+    {
+      "id": "flowStretch",
+      "label": "STRETCH",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowRepel",
+      "label": "EDGE REPEL",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowNoise",
+      "label": "FLOW NOISE",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowSharp",
+      "label": "RE-SHARP",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowHue",
+      "label": "HUE / PASS",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "flowFade",
+      "label": "DECAY / PASS",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "timeGrad",
+      "label": "TIME SHEAR",
+      "section": "flow",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "shearAxis",
+      "label": "SHEAR AXIS",
+      "section": "flow",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tdAmt",
+      "label": "TIME DISPLACE",
+      "section": "tdisp",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tdMap",
+      "label": "DISPLACE MAP",
+      "section": "tdisp",
+      "scope": "channel",
+      "min": 0,
+      "max": 4,
+      "default": 0
+    },
+    {
+      "id": "tdSpread",
+      "label": "REACH",
+      "section": "tdisp",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.7
+    },
+    {
+      "id": "tdSoft",
+      "label": "INTERPOLATE",
+      "section": "tdisp",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "tdWarp",
+      "label": "MAP DRIFT",
+      "section": "tdisp",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dctAmt",
+      "label": "BLOCK CODEC",
+      "section": "dct",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dctQ",
+      "label": "QUANTISER",
+      "section": "dct",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "dctTilt",
+      "label": "HF PENALTY",
+      "section": "dct",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "dctChroma",
+      "label": "CHROMA CRUSH",
+      "section": "dct",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "dctBlock",
+      "label": "BLOCK SIZE",
+      "section": "dct",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "pngAmt",
+      "label": "FILTER AVALANCHE",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "pngDir",
+      "label": "AVALANCHE AXIS",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "pngRun",
+      "label": "AVALANCHE RUN",
+      "section": "lab",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "ampAmt",
+      "label": "CLASSIFIER",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "ampBands",
+      "label": "BAND COUNT",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "ampPick",
+      "label": "ISOLATE BAND",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "ampCol",
+      "label": "BAND COLOUR",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "diffAmt",
+      "label": "DIFFERENTIATOR",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "diffScale",
+      "label": "DIFF SCALE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "diffPolar",
+      "label": "DIFF DIRECTION",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fgPos",
+      "label": "CURVE ABOVE",
+      "section": "color",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fgNeg",
+      "label": "CURVE BELOW",
+      "section": "color",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fgZero",
+      "label": "DEAD ZONE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanAmt",
+      "label": "SCAN DISPLACE",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanLines",
+      "label": "SCAN LINES",
+      "section": "scan",
+      "scope": "channel",
+      "min": 60,
+      "max": 720,
+      "default": 320
+    },
+    {
+      "id": "scanSamples",
+      "label": "SCAN DETAIL",
+      "section": "scan",
+      "scope": "channel",
+      "min": 64,
+      "max": 640,
+      "default": 256
+    },
+    {
+      "id": "scanWidth",
+      "label": "BEAM WIDTH",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "scanVel",
+      "label": "VELOCITY GAIN",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.8
+    },
+    {
+      "id": "scanGain",
+      "label": "SCAN LEVEL",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "scanTiltX",
+      "label": "TILT X",
+      "section": "scan",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanTiltY",
+      "label": "TILT Y",
+      "section": "scan",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanPersp",
+      "label": "PERSPECTIVE",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "scanMono",
+      "label": "MONO",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanHue",
+      "label": "COLOURISE",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanCurve",
+      "label": "S-CURVE",
+      "section": "scan",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanSkew",
+      "label": "RASTER SKEW",
+      "section": "scan",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanCollapse",
+      "label": "RASTER COLLAPSE",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanWobAmt",
+      "label": "WOBBLE",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanWobFreq",
+      "label": "WOBBLE FREQ",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "scanWobLock",
+      "label": "WOBBLE LOCK",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "scanLissa",
+      "label": "LISSAJOUS",
+      "section": "scan",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "keyThresh",
+      "label": "THRESHOLD",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "keySoft",
+      "label": "SOFTNESS",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "keyInv",
+      "label": "INVERT",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "keyHue",
+      "label": "KEY HUE",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.33
+    },
+    {
+      "id": "keyFx",
+      "label": "KEY>FX",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "keyFb",
+      "label": "KEY>FB",
+      "section": "keyer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "colorize",
+      "label": "RAINBOW MAP",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "colorBands",
+      "label": "MAP BANDS",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0.3,
+      "max": 5,
+      "default": 1.5
+    },
+    {
+      "id": "colorSweep",
+      "label": "MAP SWEEP",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.15
+    },
+    {
+      "id": "lumaHue",
+      "label": "LUMA HUE",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "sharpEcho",
+      "label": "EDGE RING",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "echoSpace",
+      "label": "RING SPACE",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "rgbSep",
+      "label": "RGB SPLIT",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "invFlick",
+      "label": "INV FLICKER",
+      "section": "enhancer",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbAmount",
+      "label": "AMOUNT",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 0.97,
+      "default": 0
+    },
+    {
+      "id": "fbZoom",
+      "label": "ZOOM",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbRotate",
+      "label": "ROTATE",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbHue",
+      "label": "HUE SPIN",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbShiftX",
+      "label": "SHIFT X",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbShiftY",
+      "label": "SHIFT Y",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbShearX",
+      "label": "SHEAR X",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbShearY",
+      "label": "SHEAR Y",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbGainR",
+      "label": "GAIN R",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "fbGainG",
+      "label": "GAIN G",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "fbGainB",
+      "label": "GAIN B",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "fbSat",
+      "label": "SAT / PASS",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0.5,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "fbVal",
+      "label": "VAL / PASS",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0.5,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "fbPost",
+      "label": "POSTERIZE",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbChromOff",
+      "label": "CHROMA OFF",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbBlur",
+      "label": "BLUR",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbBlur2",
+      "label": "BLUR 2 (DoG)",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbSharp",
+      "label": "SHARPEN",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "fbDrive",
+      "label": "DRIVE",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0.2,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "fbPivot",
+      "label": "PIVOT",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "fbThresh",
+      "label": "THRESHOLD",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbThreshSoft",
+      "label": "THRESH SOFT",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0.005,
+      "max": 0.5,
+      "default": 0.05
+    },
+    {
+      "id": "fbNoise",
+      "label": "LOOP NOISE",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbNoiseScale",
+      "label": "NOISE SCALE",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "fbRoll",
+      "label": "V ROLL / PASS",
+      "section": "feedback",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbJitter",
+      "label": "SYNC JITTER",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "fbAuto",
+      "label": "AUTO LEVEL",
+      "section": "feedback",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "chromaBleed",
+      "label": "CHR BLEED",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "chromaDelay",
+      "label": "CHR DELAY",
+      "section": "signal",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lumaBleed",
+      "label": "LUMA BLEED",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "bleedDir",
+      "label": "BLEED DIR",
+      "section": "signal",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "vBleed",
+      "label": "V BLEED",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "rainbow",
+      "label": "RAINBOW",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.1
+    },
+    {
+      "id": "dotCrawl",
+      "label": "DOT CRAWL",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.1
+    },
+    {
+      "id": "ringing",
+      "label": "RINGING",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.15
+    },
+    {
+      "id": "signalNoise",
+      "label": "LUMA NOISE",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.05
+    },
+    {
+      "id": "chromaNoise",
+      "label": "CHR NOISE",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.05
+    },
+    {
+      "id": "hWobble",
+      "label": "H WOBBLE",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.05
+    },
+    {
+      "id": "wobbleFreq",
+      "label": "WOB FREQ",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "tear",
+      "label": "TEAR",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tearSize",
+      "label": "TEAR SIZE",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "vRoll",
+      "label": "V ROLL",
+      "section": "sync",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "jitter",
+      "label": "JITTER",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.1
+    },
+    {
+      "id": "humBar",
+      "label": "HUM BAR",
+      "section": "sync",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.1
+    },
+    {
+      "id": "tapeSpeed",
+      "label": "TAPE SPEED",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tracking",
+      "label": "TRACKING",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "trackPhase",
+      "label": "TRACK PHASE",
+      "section": "vhs",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "trackHunt",
+      "label": "SERVO HUNT",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dropout",
+      "label": "DROPOUT",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dropoutLen",
+      "label": "DROPOUT LEN",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "chromaLoss",
+      "label": "CHROMA LOSS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "crease",
+      "label": "TAPE CREASE",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "creasePos",
+      "label": "CREASE POS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "headClog",
+      "label": "HEAD CLOG",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "azimuth",
+      "label": "AZIMUTH ERR",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "headSwitch",
+      "label": "HEAD SW",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "tapeWow",
+      "label": "TAPE WOW",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.15
+    },
+    {
+      "id": "wowRate",
+      "label": "WOW RATE",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "flutter",
+      "label": "SCRAPE FLUTTER",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tapeStretch",
+      "label": "TAPE STRETCH",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "edgeDmg",
+      "label": "EDGE DAMAGE",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "printThru",
+      "label": "PRINT-THROUGH",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "hiss",
+      "label": "TAPE HISS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "stillNoise",
+      "label": "STILL FRAME BAR",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "shuttleNz",
+      "label": "SHUTTLE BANDS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "genLoss",
+      "label": "GEN LOSS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.1
+    },
+    {
+      "id": "genCount",
+      "label": "GENERATIONS",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 1,
+      "max": 12,
+      "default": 1
+    },
+    {
+      "id": "rGain",
+      "label": "RED GAIN",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "gGain",
+      "label": "GREEN GAIN",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "bGain",
+      "label": "BLUE GAIN",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "saturation",
+      "label": "SATURATE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 2.5,
+      "default": 1
+    },
+    {
+      "id": "hue",
+      "label": "HUE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "brightness",
+      "label": "BRIGHT",
+      "section": "color",
+      "scope": "channel",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "contrast",
+      "label": "CONTRAST",
+      "section": "color",
+      "scope": "channel",
+      "min": 0.2,
+      "max": 2.5,
+      "default": 1
+    },
+    {
+      "id": "posterize",
+      "label": "POSTERIZE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "solarize",
+      "label": "SOLARIZE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "glow",
+      "label": "GLOW",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.15
+    },
+    {
+      "id": "negative",
+      "label": "NEGATIVE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "negMode",
+      "label": "NEG MODE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "monoCol",
+      "label": "MONOCOLOR",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "monoHue",
+      "label": "MONO HUE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.55
+    },
+    {
+      "id": "colorPass",
+      "label": "COLORPASS",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "passHue",
+      "label": "PASS HUE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "passWidth",
+      "label": "PASS WIDTH",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "silhouette",
+      "label": "SILHOUETTE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "silThresh",
+      "label": "SIL THRESH",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "silHue",
+      "label": "SIL HUE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.08
+    },
+    {
+      "id": "findEdge",
+      "label": "FIND EDGE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "edgeHue",
+      "label": "EDGE HUE",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.45
+    },
+    {
+      "id": "emboss",
+      "label": "EMBOSS",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "embossDir",
+      "label": "EMBOSS DIR",
+      "section": "color",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "ilAmt",
+      "label": "INTERLACE",
+      "section": "field",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "ilTwitter",
+      "label": "LINE TWITTER",
+      "section": "field",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "ilJudder",
+      "label": "3:2 JUDDER",
+      "section": "field",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshAmt",
+      "label": "CODEC MOSH",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshKey",
+      "label": "KEY REMOVAL",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.95
+    },
+    {
+      "id": "moshHold",
+      "label": "DELTA HOLD",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.25
+    },
+    {
+      "id": "moshSkip",
+      "label": "DELTA DROP",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshShuffle",
+      "label": "CHUNK SHUFFLE",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "moshRate",
+      "label": "EVENT RATE",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "moshQ",
+      "label": "BITRATE STARVE",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "moshResync",
+      "label": "RESYNC",
+      "section": "codec",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scanlines",
+      "label": "SCANLINES",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.18
+    },
+    {
+      "id": "beamWidth",
+      "label": "BEAM WIDTH",
+      "section": "crt",
+      "scope": "master",
+      "min": 0.1,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "beamShape",
+      "label": "BEAM SHAPE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "aperture",
+      "label": "MASK STRENGTH",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.12
+    },
+    {
+      "id": "maskDark",
+      "label": "MASK DARK",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "curvature",
+      "label": "CURVATURE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.3
+    },
+    {
+      "id": "cornerRound",
+      "label": "CORNER",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.2
+    },
+    {
+      "id": "vignette",
+      "label": "VIGNETTE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.35
+    },
+    {
+      "id": "bloom",
+      "label": "BLOOM",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "bloomRad",
+      "label": "BLOOM SIZE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.4
+    },
+    {
+      "id": "halation",
+      "label": "HALATION",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "defocus",
+      "label": "DEFOCUS",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "grain",
+      "label": "FILM GRAIN",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "grainSize",
+      "label": "GRAIN SIZE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0.25,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "grainChroma",
+      "label": "GRAIN CHROMA",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.26
+    },
+    {
+      "id": "grainModel",
+      "label": "GRAIN MODEL",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "grainStage",
+      "label": "GRAIN STAGE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "outGamma",
+      "label": "GAMMA",
+      "section": "crt",
+      "scope": "master",
+      "min": 0.4,
+      "max": 2.5,
+      "default": 1
+    },
+    {
+      "id": "outBright",
+      "label": "BRIGHTNESS",
+      "section": "crt",
+      "scope": "master",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0
+    },
+    {
+      "id": "outContrast",
+      "label": "CONTRAST",
+      "section": "crt",
+      "scope": "master",
+      "min": 0.3,
+      "max": 2.5,
+      "default": 1
+    },
+    {
+      "id": "outSat",
+      "label": "SATURATION",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "outWarmth",
+      "label": "WARMTH",
+      "section": "crt",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "blackLevel",
+      "label": "BLACK LEVEL",
+      "section": "crt",
+      "scope": "master",
+      "min": -0.2,
+      "max": 0.3,
+      "default": 0
+    },
+    {
+      "id": "whiteClip",
+      "label": "WHITE CLIP",
+      "section": "crt",
+      "scope": "master",
+      "min": 0.5,
+      "max": 1.5,
+      "default": 1
+    },
+    {
+      "id": "phosphor",
+      "label": "PERSISTENCE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 0.95,
+      "default": 0
+    },
+    {
+      "id": "hvSag",
+      "label": "HV SAG",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "phosR",
+      "label": "PERSIST RED",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.86
+    },
+    {
+      "id": "phosG",
+      "label": "PERSIST GREEN",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "phosB",
+      "label": "PERSIST BLUE",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.66
+    },
+    {
+      "id": "letterbox",
+      "label": "LETTERBOX",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 0.4,
+      "default": 0
+    },
+    {
+      "id": "pillarbox",
+      "label": "PILLARBOX",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 0.4,
+      "default": 0
+    },
+    {
+      "id": "bezel",
+      "label": "BEZEL",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "glassRefl",
+      "label": "GLASS GLARE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "dust",
+      "label": "DUST",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "scratches",
+      "label": "SCRATCHES",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "ovMoire",
+      "label": "SCREEN MOIRE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "rollShutter",
+      "label": "ROLL SHUTTER",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "safeArea",
+      "label": "SAFE GUIDES",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lensDist",
+      "label": "LENS DISTORT",
+      "section": "overlay",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lensCA",
+      "label": "LENS FRINGE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lensStreak",
+      "label": "ANAMORPHIC",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "streakHue",
+      "label": "STREAK COLOUR",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "lensSmudge",
+      "label": "DIRTY GLASS",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lightLeak",
+      "label": "LIGHT LEAK",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "leakHue",
+      "label": "LEAK COLOUR",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.05
+    },
+    {
+      "id": "gateWeave",
+      "label": "GATE WEAVE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gateHair",
+      "label": "GATE HAIR",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "lcdGrid",
+      "label": "LCD GRID",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "stuckPix",
+      "label": "STUCK PIXELS",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "osdShow",
+      "label": "DECK DISPLAY",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "osdSize",
+      "label": "DISPLAY SIZE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0.4,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "osdGlow",
+      "label": "DISPLAY GLOW",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    },
+    {
+      "id": "gradeMix",
+      "label": "AMOUNT",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "gradeExposure",
+      "label": "EXPOSURE",
+      "section": "grade",
+      "scope": "master",
+      "min": -4,
+      "max": 4,
+      "default": 0
+    },
+    {
+      "id": "gradeBlack",
+      "label": "BLACK LEVEL",
+      "section": "grade",
+      "scope": "master",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0
+    },
+    {
+      "id": "gradeWhite",
+      "label": "WHITE LEVEL",
+      "section": "grade",
+      "scope": "master",
+      "min": 0.25,
+      "max": 2,
+      "default": 1
+    },
+    {
+      "id": "gradeContrast",
+      "label": "CONTRAST",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "gradeBright",
+      "label": "BRIGHTNESS",
+      "section": "grade",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeGamma",
+      "label": "GAMMA",
+      "section": "grade",
+      "scope": "master",
+      "min": 0.2,
+      "max": 4,
+      "default": 1
+    },
+    {
+      "id": "gradeSat",
+      "label": "SATURATION",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 2.5,
+      "default": 1
+    },
+    {
+      "id": "gradeVib",
+      "label": "VIBRANCE",
+      "section": "grade",
+      "scope": "master",
+      "min": -1,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "gradeHue",
+      "label": "HUE ROTATE",
+      "section": "grade",
+      "scope": "master",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0
+    },
+    {
+      "id": "gradeCycle",
+      "label": "HUE CYCLE",
+      "section": "grade",
+      "scope": "master",
+      "min": -2,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "gradeR",
+      "label": "RED GAIN",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "gradeG",
+      "label": "GREEN GAIN",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "gradeB",
+      "label": "BLUE GAIN",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "gradeWarmth",
+      "label": "WARMTH",
+      "section": "grade",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeTint",
+      "label": "TINT",
+      "section": "grade",
+      "scope": "master",
+      "min": -1,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeSwap",
+      "label": "CHANNEL SWAP",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeSwapOrder",
+      "label": "SWAP ORDER",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 5,
+      "default": 1
+    },
+    {
+      "id": "gradeIso",
+      "label": "CHANNEL ISOLATE",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeIsoCh",
+      "label": "ISOLATE CHANNEL",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "gradeFalse",
+      "label": "FALSE COLOUR",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeThresh",
+      "label": "THRESHOLD",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeSpot",
+      "label": "SPOT HUE",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeGradMap",
+      "label": "GRADIENT MAP",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradePal",
+      "label": "PALETTE",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradePalMethod",
+      "label": "PALETTE METHOD",
+      "section": "grade",
+      "scope": "master",
+      "min": 1,
+      "max": 5,
+      "default": 1
+    },
+    {
+      "id": "gradePalSmooth",
+      "label": "MAP SMOOTH",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 1
+    },
+    {
+      "id": "gradeRestrict",
+      "label": "RESTRICT",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeDither",
+      "label": "DITHER",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "gradeDitherKind",
+      "label": "DITHER PATTERN",
+      "section": "grade",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 1
+    }
+  ],
+  "discrete": {
+    "mixTopo": {
+      "kind": "int",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    "mixMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 20,
+      "def": 0
+    },
+    "mixMode2": {
+      "kind": "int",
+      "min": 0,
+      "max": 20,
+      "def": 0
+    },
+    "mixModeM": {
+      "kind": "int",
+      "min": 0,
+      "max": 20,
+      "def": 0
+    },
+    "wipeInv": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "wipeInv2": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "wipeInvM": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "mixBlend": {
+      "kind": "int",
+      "min": 0,
+      "max": 23,
+      "def": 0
+    },
+    "mixBlend2": {
+      "kind": "int",
+      "min": 0,
+      "max": 23,
+      "def": 0
+    },
+    "mixBlendM": {
+      "kind": "int",
+      "min": 0,
+      "max": 23,
+      "def": 0
+    },
+    "mixKey": {
+      "kind": "int",
+      "min": 0,
+      "max": 4,
+      "def": 0
+    },
+    "mixKey2": {
+      "kind": "int",
+      "min": 0,
+      "max": 4,
+      "def": 0
+    },
+    "mixKeyM": {
+      "kind": "int",
+      "min": 0,
+      "max": 4,
+      "def": 0
+    },
+    "meltMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 5,
+      "def": 0
+    },
+    "meltMode2": {
+      "kind": "int",
+      "min": 0,
+      "max": 5,
+      "def": 0
+    },
+    "meltModeM": {
+      "kind": "int",
+      "min": 0,
+      "max": 5,
+      "def": 0
+    },
+    "fbTrailMode": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "rescanMode": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "keyChroma": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "showKeyMatte": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "edgeMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 2,
+      "def": 0
+    },
+    "fbWrap": {
+      "kind": "int",
+      "min": 0,
+      "max": 2,
+      "def": 0
+    },
+    "fbMirror": {
+      "kind": "int",
+      "min": 0,
+      "max": 3,
+      "def": 0
+    },
+    "fbBlend": {
+      "kind": "int",
+      "min": 0,
+      "max": 5,
+      "def": 0
+    },
+    "fbNL": {
+      "kind": "int",
+      "min": 0,
+      "max": 3,
+      "def": 0
+    },
+    "fbInvert": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "fbFlip": {
+      "kind": "int",
+      "min": 0,
+      "max": 3,
+      "def": 0
+    },
+    "fbTap": {
+      "kind": "int",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    "probeMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 12,
+      "def": 0
+    },
+    "moshRecycle": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "ilMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 2,
+      "def": 0
+    },
+    "ilOrder": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "scanRevH": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "scanRevV": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "syncLatch": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "fbNoServo": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1,
+      "def": false
+    },
+    "fieldSrc": {
+      "kind": "int",
+      "min": 0,
+      "max": 12,
+      "def": 0
+    },
+    "flowField": {
+      "kind": "int",
+      "min": 0,
+      "max": 6,
+      "def": 0
+    },
+    "flowEdge": {
+      "kind": "int",
+      "min": 0,
+      "max": 2,
+      "def": 0
+    },
+    "outModel": {
+      "kind": "int",
+      "min": 0,
+      "max": 12,
+      "def": 0
+    },
+    "osdMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 5,
+      "def": 1
+    },
+    "osdDate": {
+      "kind": "int",
+      "min": 0,
+      "max": 2,
+      "def": 0
+    }
+  },
+  "cliDiscrete": {
+    "mixTopo": {
+      "kind": "int",
+      "min": 0,
+      "max": 1
+    },
+    "mixMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 20
+    },
+    "mixMode2": {
+      "kind": "int",
+      "min": 0,
+      "max": 20
+    },
+    "mixModeM": {
+      "kind": "int",
+      "min": 0,
+      "max": 20
+    },
+    "wipeInv": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1
+    },
+    "wipeInv2": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1
+    },
+    "wipeInvM": {
+      "kind": "bool",
+      "min": 0,
+      "max": 1
+    },
+    "mixBlend": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "mixBlend2": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "mixBlendM": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "mixKey": {
+      "kind": "int",
+      "min": 0,
+      "max": 4
+    },
+    "mixKey2": {
+      "kind": "int",
+      "min": 0,
+      "max": 4
+    },
+    "mixKeyM": {
+      "kind": "int",
+      "min": 0,
+      "max": 4
+    },
+    "meltMode": {
+      "kind": "int",
+      "min": 0,
+      "max": 5
+    },
+    "meltMode2": {
+      "kind": "int",
+      "min": 0,
+      "max": 5
+    },
+    "meltModeM": {
+      "kind": "int",
+      "min": 0,
+      "max": 5
+    },
+    "busSrc1A": {
+      "kind": "chan"
+    },
+    "busSrc1B": {
+      "kind": "chan"
+    },
+    "busSrc2A": {
+      "kind": "chan"
+    },
+    "busSrc2B": {
+      "kind": "chan"
+    },
+    "laySrc1": {
+      "kind": "chan"
+    },
+    "laySrc2": {
+      "kind": "chan"
+    },
+    "laySrc3": {
+      "kind": "chan"
+    },
+    "laySrc4": {
+      "kind": "chan"
+    },
+    "layBlend1": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "layBlend2": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "layBlend3": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "layBlend4": {
+      "kind": "int",
+      "min": 0,
+      "max": 23
+    },
+    "layKeyMode1": {
+      "kind": "int",
+      "min": 0,
+      "max": 3
+    },
+    "layKeyMode2": {
+      "kind": "int",
+      "min": 0,
+      "max": 3
+    },
+    "layKeyMode3": {
+      "kind": "int",
+      "min": 0,
+      "max": 3
+    },
+    "layKeyMode4": {
+      "kind": "int",
+      "min": 0,
+      "max": 3
+    }
+  }
+}

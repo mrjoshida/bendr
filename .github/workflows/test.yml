@@ -1,0 +1,30 @@
+# Tests only: builds with esbuild, checks committed build outputs, runs the test suite.
+# Deploys stay manual (pages.yml).
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install build dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: The built files are the ones committed
+        run: git diff --exit-code -- index.html bendr-interchange.mjs dist/params_schema.json
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+      - name: Test
+        run: node --test --test-concurrency=1 tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs

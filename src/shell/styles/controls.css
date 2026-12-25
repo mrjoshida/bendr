@@ -1,0 +1,215 @@
+/* ---------- panel zones ---------- */
+.zonehead{
+  display:flex; align-items:center; gap:5px;
+  padding:9px 10px 5px; border-top:1px solid var(--line);
+  font-size:7.5px; letter-spacing:2px; color:var(--dim);
+  background:linear-gradient(180deg, rgba(255,255,255,.025), transparent);
+}
+.zone:first-of-type .zonehead{border-top:none;}
+.zonehead span{flex:1;}
+.zonehead button{padding:2px 6px; font-size:7.5px; letter-spacing:1px;}
+.zone-mix .zonehead{color:var(--mag);}
+.zone-chain .zonehead{color:var(--amber);}
+.zone-out .zonehead, .zone-tools .zonehead{color:var(--cyan);}
+#textdock.notext > *:not(#textNeedsSrc){opacity:.3; pointer-events:none;}
+button.dim:hover{border-color:var(--line); color:var(--txt);}
+
+.hsep{width:1px; height:24px; background:var(--line); margin:0 4px;}
+#hdr .spacer{flex:1;}
+button, select{
+  font-family:var(--font); font-size:10px; letter-spacing:0.5px; white-space:nowrap;
+  background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+  padding:5px 9px; cursor:pointer; border-radius:3px; outline:none;
+}
+button:hover{border-color:var(--amber); color:#fff;}
+button.on{background:var(--amber); color:#000; border-color:var(--amber); font-weight:700;}
+button.rec-on{background:var(--red); color:#fff; border-color:var(--red); font-weight:700;}
+button.cy{border-color:#1d4d48;}
+button.cy.on{background:var(--cyan); color:#000; border-color:var(--cyan);}
+select{appearance:none; -webkit-appearance:none; padding-right:16px;
+  background-image:linear-gradient(45deg, transparent 50%, var(--dim) 50%),linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+  background-position:calc(100% - 9px) 55%, calc(100% - 5px) 55%; background-size:4px 4px; background-repeat:no-repeat;}
+#recTime{color:var(--red); font-weight:700; min-width:44px; display:none;}
+/* ---------- layout ---------- */
+#main{flex:1; display:flex; min-height:0;}
+#panel{
+  width:308px; flex:0 0 308px; overflow-y:auto; background:var(--panel);
+  border-right:1px solid var(--line); padding-bottom:40px;
+}
+#panel::-webkit-scrollbar{width:8px;} #panel::-webkit-scrollbar-thumb{background:#2a2a34; border-radius:4px;}
+.sec{border-bottom:1px solid var(--line); padding:8px 10px 10px;}
+.sec h3{
+  font-size:9px; letter-spacing:2.5px; color:var(--amber); font-weight:700;
+  padding:2px 0 6px; display:flex; align-items:center; gap:6px;
+}
+.sec h3 .led{width:5px; height:5px; border-radius:50%; background:var(--amber); box-shadow:0 0 5px var(--amber);}
+.sec.cyan h3{color:var(--cyan);} .sec.cyan h3 .led{background:var(--cyan); box-shadow:0 0 5px var(--cyan);}
+.sec.mag h3{color:var(--mag);} .sec.mag h3 .led{background:var(--mag); box-shadow:0 0 5px var(--mag);}
+.prow{display:flex; align-items:center; gap:8px; padding:2px 0; position:relative;}
+/* Hit areas without extra height. A 349-row column cannot afford 24px rows -
+   scanning it would get worse, not better - so the targets grow into padding
+   that costs no layout: a 24px transparent hit area over a thin visible track,
+   and invisible padding on the small buttons. */
+.prow .sldwrap{min-height:24px;}
+.prow input[type=range]{height:24px;}
+.prow .prst{min-width:24px; min-height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;}
+.secreset, .secroll, .sechelp, .secbypass{min-height:22px;}
+.copymode{font-size:7.5px; letter-spacing:1px; padding:2px 5px; color:var(--dim); min-width:52px;}
+.copymode:hover{color:var(--amber); border-color:var(--amber);}
+#dockTabs button, .menubtn, .chantools button, .trow button{min-height:24px;}
+/* there were two :focus rules in the entire stylesheet, both on a textarea */
+:focus-visible{outline:2px solid var(--cyan); outline-offset:1px;}
+button:focus-visible, select:focus-visible, input:focus-visible{outline:2px solid var(--cyan); outline-offset:1px;}
+/* nine of these were clipped at 76px, including PRINT-THROUGH and STREAK COLOUR */
+.prow label{
+  width:92px; flex:0 0 92px; color:var(--dim); font-size:9.5px; letter-spacing:0.5px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer;
+}
+.prow label:hover{color:var(--txt);}
+.prow label.learn{color:#000; background:var(--mag); border-radius:2px; padding:0 3px;}
+/* while learn is armed, every parameter name is a target and should look it */
+body.midilearn .prow label{cursor:crosshair; text-decoration:underline dotted var(--mag);}
+#btnMidi.on{background:var(--mag); border-color:var(--mag); color:#0b0b0e;}
+#btnAutoMap.on{background:var(--cyn); border-color:var(--cyn); color:#0b0b0e;}
+.mmaprow.auto .mmapcc::before{content:"⚡"; margin-right:4px;}
+.mmaprow.auto.locked .mmapcc::after{content:" 🔒";}
+.automap-flash{animation:automapPulse .6s ease-out;}
+@keyframes automapPulse{0%{background:var(--cyn)}100%{background:transparent}}
+.prow label.mapped::after{content:"·"; color:var(--mag); font-weight:700;}
+.prow .val{width:38px; flex:0 0 38px; text-align:right; color:var(--txt); font-size:9.5px;}
+/* the readouts are fields. They look like text until you go near them, then
+   they look like something you can type in, which is what they are. */
+input.val, input.mval{
+  box-sizing:border-box; -webkit-appearance:none; appearance:none;
+  background:transparent; border:1px solid transparent; border-radius:2px;
+  padding:0 1px; margin:0; font-family:inherit; font-weight:inherit;
+  letter-spacing:inherit; min-width:0; cursor:text;
+}
+input.val:hover, input.mval:hover{border-color:var(--line);}
+input.val:focus, input.mval:focus{
+  outline:none; border-color:var(--amber); background:rgba(255,176,46,.10); color:var(--amber);
+}
+.sldwrap{flex:1; position:relative; height:16px; display:flex; align-items:center;}
+input[type=range]{
+  -webkit-appearance:none; appearance:none; width:100%; height:16px; background:transparent; cursor:ew-resize; margin:0;
+}
+input[type=range]::-webkit-slider-runnable-track{height:3px; background:#2a2a34; border-radius:2px;}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none; width:11px; height:11px; margin-top:-4px; border-radius:2px;
+  background:var(--amber); border:1px solid #000; box-shadow:0 0 4px rgba(255,122,24,.6);
+}
+input[type=range]::-moz-range-track{height:3px; background:#2a2a34; border-radius:2px;}
+input[type=range]::-moz-range-thumb{width:10px; height:10px; border-radius:2px; background:var(--amber); border:1px solid #000;}
+/* ---------- mixer strip ---------- */
+#mixstrip{
+  flex:0 0 auto; display:flex; align-items:stretch;
+  border-top:1px solid var(--line); background:var(--panel2);
+}
+#mixCollapse{
+  /* top-aligned, because the strip is three rows tall and every other fold
+     control on the layout sits at the top-left of the thing it folds */
+  flex:0 0 auto; border:none; border-right:1px solid var(--line); border-radius:0;
+  padding:8px 10px 0; font-size:8px; letter-spacing:2px; color:var(--dim);
+  display:flex; align-items:flex-start; gap:4px; background:rgba(0,0,0,.2);
+}
+#mixCollapse i{font-style:normal; font-size:8px; transition:transform .12s;}
+#mixCollapse .mixhint{display:none;}
+body.nomix #mixstrip{background:rgba(255,122,24,.06);}
+body.nomix #mixCollapse{
+  /* the whole bar stays clickable, but the caret and the label sit at the left
+     edge where BEND and the dock fold put theirs. Centred, it read as a title
+     for the row below rather than as the control that brings the faders back. */
+  flex:1 1 auto; justify-content:flex-start; gap:9px; padding:9px 10px;
+  border-right:none; color:var(--amber); font-size:9px; letter-spacing:3px;
+}
+body.nomix #mixCollapse:hover{background:rgba(255,122,24,.14);}
+body.nomix #mixCollapse i{transform:rotate(-90deg);}
+body.nomix #mixCollapse .mixhint{display:inline; color:var(--dim); letter-spacing:2px; font-size:8px;}
+body.nomix #mixbuses{display:none;}
+/* VIEW: one class per region, so hiding is a body-level decision and every
+   part of the interface answers to the same mechanism */
+body.hide-panel #panel{display:none;}
+body.hide-chain #chain{display:none;}
+body.hide-transport #transport{display:none;}
+body.hide-mix #mixstrip{display:none;}
+body.hide-bend #bendstrip{display:none;}
+body.hide-dock #lower{display:none;}
+/* every fold control is the same control: a caret on the left that rotates */
+#mixCollapse i, #bendCollapse i, #dockFold i{
+  font-style:normal; font-size:8px; display:inline-block; transition:transform .12s; margin-right:4px;
+}
+body.nomix #mixCollapse i, body.nobend #bendCollapse i, body.nodock #dockFold i{transform:rotate(-90deg);}
+#dockFold{
+  order:-1; margin:0 6px 0 0; padding:3px 7px; font-size:8px; letter-spacing:1.5px;
+  color:var(--dim); line-height:1;
+}
+#mixbuses{flex:1; display:flex; min-width:0;}
+.mixbus{
+  flex:1 1 0; min-width:0; padding:6px 12px 7px;
+  border-left:1px solid var(--line); display:flex; flex-direction:column; gap:4px;
+}
+.mixbus:first-child{border-left:none;}
+.mixbus h5{font-size:7.5px; letter-spacing:2px; color:var(--dim);}
+.mixbus.mixmaster h5{color:var(--amber);}
+.mixrow{display:flex; gap:4px; align-items:center;}
+.mixrow select{flex:1 1 0; min-width:0; padding:3px 4px; font-size:9px;}
+.mixrow .arrow{color:var(--dim); font-size:9px;}
+.mixrow button{padding:3px 6px; font-size:8px;}
+.mixfader{display:flex; align-items:center; gap:8px; position:relative;}
+.mixfader .sldwrap{flex:1; position:relative; display:flex; align-items:center;}
+.mixfader input[type=range]{height:22px;}
+.mixfader input[type=range]::-webkit-slider-runnable-track{height:5px; background:#26262f;}
+.mixfader input[type=range]::-webkit-slider-thumb{width:15px; height:19px; margin-top:-7px; border-radius:2px;}
+.mixfader input[type=range]::-moz-range-thumb{width:14px; height:18px; border-radius:2px;}
+.mixfader .mval{width:42px; text-align:right; color:var(--amber); font-size:11px;}
+.mixbus.mixmaster .mixfader input[type=range]::-webkit-slider-thumb{background:var(--cyan); box-shadow:0 0 5px rgba(46,230,214,.6);}
+.mixfader.mixmelt{margin-top:3px;}
+.mixfader.mixmelt .mlab{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); width:30px; cursor:help;}
+.mixfader.mixmelt input[type=range]{height:16px;}
+.mixfader.mixmelt input[type=range]::-webkit-slider-runnable-track{height:3px;}
+.mixfader.mixmelt input[type=range]::-webkit-slider-thumb{width:11px; height:13px; margin-top:-5px;}
+.mixfader.mixmelt input[type=range]::-moz-range-thumb{width:10px; height:12px;}
+.mixfader.mixmelt .mval{font-size:9.5px; width:38px;}
+.mixbus.mixmaster .mval{color:var(--cyan);}
+.modtick{
+  position:absolute; top:1px; width:2px; height:14px; background:var(--cyan);
+  box-shadow:0 0 4px var(--cyan); pointer-events:none; display:none; left:0;
+}
+/* toggle rows */
+/* collapsible sections */
+.sec h3{cursor:pointer; user-select:none;}
+.sec h3 .caret{color:var(--dim); font-size:8px; width:8px; display:inline-block; transition:transform .12s;}
+.sec.collapsed .caret{transform:rotate(-90deg);}
+.sec.collapsed .secbody{display:none;}
+.sec.collapsed h3{padding-bottom:2px;}
+.sec.active h3 .led{animation:ledpulse 1.4s ease-in-out infinite;}
+@keyframes ledpulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+/* signal chain rail */
+#chain{
+  flex:0 0 auto; display:flex; align-items:center; gap:6px; padding:6px 10px;
+  background:var(--panel2); border-bottom:1px solid var(--line); overflow-x:auto; min-height:36px;
+}
+#chain::-webkit-scrollbar{height:5px;} #chain::-webkit-scrollbar-thumb{background:#2a2a34;}
+#chain .clabel{font-size:8px; letter-spacing:2px; color:var(--dim); white-space:nowrap; padding-right:2px;}
+.stagepill{
+  display:flex; align-items:center; gap:5px; padding:4px 9px; border-radius:4px; cursor:grab;
+  background:var(--panel); border:1px solid var(--line); font-size:9px; letter-spacing:1px;
+  color:var(--txt); white-space:nowrap; transition:border-color .12s, opacity .12s;
+}
+.stagepill:hover{border-color:var(--amber);}
+.stagepill.dragging{opacity:.35; cursor:grabbing;}
+.stagepill.dragover{border-color:var(--cyan); box-shadow:-2px 0 0 var(--cyan);}
+.stagepill.off{opacity:.4; color:var(--dim);}
+.stagepill .dot{width:5px; height:5px; border-radius:50%; background:var(--mag); box-shadow:0 0 5px var(--mag);}
+.stagepill.off .dot{background:#3a3a44; box-shadow:none;}
+.stagepill .grip{color:var(--dim); font-size:9px; letter-spacing:-1px;}
+#chain .arrow{color:var(--dim); font-size:9px;}
+#chain .fixed{
+  padding:4px 9px; border-radius:4px; background:transparent; border:1px dashed var(--line);
+  font-size:9px; letter-spacing:1px; color:var(--dim); white-space:nowrap;
+}
+.secroll{margin-left:auto; padding:0 6px; font-size:13px; line-height:1.4; color:var(--dim); border-color:var(--line);}
+.secroll:hover{color:var(--cyan); border-color:var(--cyan);}
+.secreset{margin-left:6px; padding:1px 6px; font-size:8px; color:var(--dim); border-color:var(--line); letter-spacing:1px;}
+.secreset:hover{color:var(--red); border-color:var(--red);}
+#spd.hot::-webkit-slider-thumb{background:var(--red); box-shadow:0 0 6px var(--red);}

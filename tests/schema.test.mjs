@@ -1,0 +1,408 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+
+test("src/core/params.js & dist/params_schema.json expose valid schema", async () => {
+  const { BENDR_VERSION } = await import("../src/core/version.js");
+  const { SECTIONS, PDEF, P, PLIST, CLIST, MLIST, buildParamsSchema } = await import("../src/core/params.js");
+  const { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS } = await import("../src/core/discrete.js");
+
+  assert.equal(BENDR_VERSION, "v39.0");
+  assert.ok(SECTIONS.length >= 25);
+  assert.equal(PLIST.length, PDEF.length);
+  assert.equal(CLIST.length + MLIST.length, PLIST.length);
+  // Enforce zero unexpected duplicate parameter IDs (only legacy upstream "moshRate" is allowlisted)
+  const seenIds = new Map();
+  for (const p of PLIST) seenIds.set(p.id, (seenIds.get(p.id) || 0) + 1);
+  const dupIds = [...seenIds.entries()].filter(([, n]) => n > 1).map(([id]) => id);
+  assert.deepEqual(dupIds, ["moshRate"], `unexpected duplicate parameter IDs: ${dupIds.join(", ")}`);
+  for (const p of PLIST) {
+    assert.ok(P[p.id], `missing P[${p.id}]`);
+    assert.equal(P[p.id].id, p.id);
+    assert.ok(p.min <= p.def && p.def <= p.max, `default out of bounds for ${p.id}`);
+  }
+  // Check both fork and upstream v39.0 + f9def68 params exist
+  for (const id of ["grainModel", "grainSize", "grainChroma", "grainStage", "mixAlphaLaw", "gradeMix", "gradeExposure", "txtSize", "shpCount"]) {
+    assert.ok(P[id], `missing parameter ${id}`);
+  }
+
+  const schemaPath = path.join(ROOT, "dist/params_schema.json");
+  assert.ok(fs.existsSync(schemaPath), "dist/params_schema.json must exist");
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  assert.equal(schema.version, BENDR_VERSION);
+  assert.equal(schema.params.length, PLIST.length);
+  assert.equal(Object.keys(schema.cliDiscrete).length, 32);
+  assert.deepEqual(schema, buildParamsSchema({ discrete: DISCRETE_SWITCHES, cliDiscrete: CLI_DISCRETE_SPECS }));
+});
+
+test("src/core/discrete.js covers all 32 CLI discrete specs and validates cleanly", async () => {
+  const { CLI_DISCRETE_SPECS, DISCRETE_SWITCHES, parseDiscreteValue } = await import("../src/core/discrete.js");
+
+  const expectedCliKeys = [
+    "mixTopo", "mixMode", "mixMode2", "mixModeM",
+    "wipeInv", "wipeInv2", "wipeInvM",
+    "mixBlend", "mixBlend2", "mixBlendM",
+    "mixKey", "mixKey2", "mixKeyM",
+    "meltMode", "meltMode2", "meltModeM",
+    "busSrc1A", "busSrc1B", "busSrc2A", "busSrc2B",
+    "laySrc1", "laySrc2", "laySrc3", "laySrc4",
+    "layBlend1", "layBlend2", "layBlend3", "layBlend4",
+    "layKeyMode1", "layKeyMode2", "layKeyMode3", "layKeyMode4",
+  ];
+  assert.equal(expectedCliKeys.length, 32);
+  for (const k of expectedCliKeys) {
+    assert.ok(CLI_DISCRETE_SPECS[k], `missing CLI discrete key ${k}`);
+  }
+  assert.ok("fbWrap" in DISCRETE_SWITCHES);
+  assert.ok("scanRevH" in DISCRETE_SWITCHES);
+  assert.ok("moshRecycle" in DISCRETE_SWITCHES);
+
+  assert.equal(parseDiscreteValue("mixMode", "5", true), 5);
+  assert.equal(parseDiscreteValue("busSrc1A", "c", true), "C");
+  assert.equal(parseDiscreteValue("wipeInv", "true", true), 1);
+  assert.equal(parseDiscreteValue("wipeInv", false, false), 0);
+  assert.throws(() => parseDiscreteValue("mixMode", 99, false));
+  assert.throws(() => parseDiscreteValue("busSrc1A", "Z", false));
+  assert.throws(() => parseDiscreteValue("mixMode", 1.5, false));
+});
+
+test("src/core/state.js initializes defaults, clamps setBase, and tracks revisions without eval", async () => {
+  const { state, getBase, setBase, paramsRevision, resetSwitchDefaults, setDiscreteSwitch, getDiscreteSwitch } = await import("../src/core/state.js");
+  resetSwitchDefaults();
+  assert.equal(state.switches.mixMode, 0);
+  assert.equal(state.switches.osdMode, 1);
+  assert.equal(state.switches.fbWrap, 0);
+  assert.deepEqual(state.switches.busSrc, { b1: ["A", "B"], b2: ["C", "D"] });
+
+  const rev0 = paramsRevision();
+  setBase("hue", 99, "A");
+  assert.equal(getBase("hue", "A"), 1);
+  assert.ok(paramsRevision() > rev0);
+
+  setBase("hue", 0, "A");
+  state.linkChans = true;
+  setBase("hue", 0.42);
+  assert.equal(getBase("hue", "A"), 0.42);
+  assert.equal(getBase("hue", "D"), 0.42);
+  state.linkChans = false;
+
+  setDiscreteSwitch("busSrc1B", "D");
+  assert.equal(getDiscreteSwitch("busSrc1B"), "D");
+  assert.equal(state.switches.busSrc.b1[1], "D");
+  resetSwitchDefaults();
+  assert.equal(getDiscreteSwitch("busSrc1B"), "B");
+});
+
+test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL ES 3.00", async () => {
+  const esbuild = await import("esbuild");
+  const res = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src/gl/shader_sources.js")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    loader: { ".glsl": "text" },
+  });
+  const modUrl = "data:text/javascript;base64," + Buffer.from(res.outputFiles[0].text, "utf8").toString("base64");
+  const S = await import(modUrl);
+
+  const expectedShaders = [
+    "VS", "FS_FB", "FS_MIX", "VS_SCAN", "FS_SCAN", "FS_PHOS", "FS_FIELD",
+    "FS_DCT", "FS_TDISP", "FS_SIG", "FS_COL", "FS_CRT", "FS_GLITCH",
+    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE",
+  ];
+  for (const name of expectedShaders) {
+    assert.equal(typeof S[name], "string", `${name} must be a string`);
+    assert.ok(S[name].includes("#version 300 es"), `${name} must start with #version 300 es`);
+    assert.ok(S.SHADER_FILES[name], `SHADER_FILES must map ${name} to a .glsl filename`);
+    const filePath = path.join(ROOT, "src/gl/shaders", S.SHADER_FILES[name]);
+    assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
+  }
+  const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
+  assert.equal(glslCount, 25);
+});
+
+test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
+  const esbuild = await import("esbuild");
+  const tpl = fs.readFileSync(path.join(ROOT, "src/shell/template.html"), "utf8");
+  for (const marker of ["<!-- BENDR:CSS -->", "<!-- BENDR:MUXER -->", "<!-- BENDR:APP -->", 'id="glcanvas"', 'id="btnPop"', 'id="fileIn"', 'id="audioFileIn"', "</body>"]) {
+    assert.ok(tpl.includes(marker), `template.html missing ${marker}`);
+  }
+  const cssRes = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src/shell/styles/index.css")],
+    bundle: true,
+    write: false,
+  });
+  const css = cssRes.outputFiles[0].text;
+  for (const v of ["--panel2", "--line", "--dim", "--txt", "--font", "--red"]) {
+    assert.ok(css.includes(v), `bundled CSS missing custom property ${v}`);
+  }
+});
+
+test("src/gl/context.js initGLContext catches shader failure, reports .glsl filename, and returns null gracefully", async () => {
+  const { initGLContext } = await import("../src/gl/context.js");
+  const { hooks } = await import("../src/core/hooks.js");
+  const toasted = [];
+  const prevToast = hooks.toast;
+  hooks.toast = (msg, err) => toasted.push({ msg, err });
+  const fakeGl = {
+    VERTEX_SHADER: 0x8B31,
+    FRAGMENT_SHADER: 0x8B30,
+    COMPILE_STATUS: 0x8B81,
+    LINK_STATUS: 0x8B82,
+    MAX_TEXTURE_SIZE: 0x0D33,
+    getExtension: () => null,
+    getParameter: () => 4096,
+    createShader: (type) => ({ type }),
+    shaderSource: () => {},
+    compileShader: () => {},
+    createProgram: () => ({}),
+    attachShader: () => {},
+    linkProgram: () => {},
+    getShaderParameter: (s) => s.type === 0x8B31, // fail fragment shader
+    getShaderInfoLog: () => "ERROR: 0:12: syntax error",
+    getProgramParameter: () => true,
+    getProgramInfoLog: () => "",
+  };
+  const fakeCanvas = {
+    getContext: () => fakeGl,
+    addEventListener: () => {},
+  };
+  const origErr = console.error;
+  const logged = [];
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    const res = initGLContext(fakeCanvas, {
+      VS: "#version 300 es\nvoid main(){}",
+      FS_FB: "bad glsl",
+      SHADER_FILES: { VS: "quad.vert.glsl", FS_FB: "feedback.frag.glsl" },
+    });
+    assert.equal(res, null, "initGLContext must return null instead of throwing uncaught on shader compile failure");
+    assert.ok(logged.some((m) => m.includes("feedback.frag.glsl") && m.includes("syntax error")), "console error must name .glsl file");
+    assert.ok(toasted.some((t) => t.err && t.msg.includes("feedback.frag.glsl")), "toast must name .glsl file");
+  } finally {
+    console.error = origErr;
+    hooks.toast = prevToast;
+  }
+});
+
+test("src/presets/serializer.js has zero eval(), restores switches, migrates legacy patches, and preserves ext/_take", async () => {
+  const serSrc = fs.readFileSync(path.join(ROOT, "src/presets/serializer.js"), "utf8");
+  assert.equal(/\beval\s*\(/.test(serSrc), false, "serializer.js must never call eval()");
+
+  const { state } = await import("../src/core/state.js");
+  const { PRESETS } = await import("../src/presets/builtins.js");
+  const {
+    captureState, serializePatch, restoreState, migrateMixMode, resetGlobals, loadPatch,
+  } = await import("../src/presets/serializer.js");
+  const { pushHistory, undo, redo } = await import("../src/presets/undo.js");
+  const { randomizeAll } = await import("../src/presets/randomize.js");
+
+  assert.ok(Array.isArray(PRESETS) && PRESETS.length >= 40, "PRESETS must contain all built-in presets");
+
+  // resetGlobals sets meltMode* = 3
+  resetGlobals();
+  assert.equal(state.switches.meltMode, 3);
+  assert.equal(state.switches.meltMode2, 3);
+  assert.equal(state.switches.meltModeM, 3);
+
+  // restoreState restores switches without eval and defaults legacy pre-melt patches to meltMode = 0
+  const legacyPatch = {
+    chan: { A: { hue: 0.25 } },
+    master: { abMix: 0.6 },
+    fbWrap: 2,
+    scanRevH: true,
+    moshRecycle: true,
+    ilMode: 2,
+    mixMode: 14, // legacy chroma key -> key=3, mode=0, blend=0
+    ext: { customApp: { flag: 42 } },
+  };
+  loadPatch(legacyPatch);
+  assert.equal(state.switches.fbWrap, 2);
+  assert.equal(state.switches.scanRevH, true);
+  assert.equal(state.switches.moshRecycle, true);
+  assert.equal(state.switches.ilMode, 2);
+  assert.equal(state.switches.mixMode, 0);
+  assert.equal(state.switches.mixKey, 3);
+  assert.equal(state.switches.meltMode, 0, "pre-melt patch must default meltMode to 0");
+  assert.equal(state.switches.meltMode2, 0);
+  assert.equal(state.switches.meltModeM, 0);
+  assert.equal(state.chanBase.A.hue, 0.25);
+  assert.equal(state.mBase.abMix, 0.6);
+
+  // migrateMixMode handles blend 15..19
+  const legBlend = { mixMode: 16, mixMode2: 13, mixModeM: 5 };
+  migrateMixMode(legBlend);
+  assert.equal(legBlend.mixMode, 0);
+  assert.equal(legBlend.mixBlend, 3);
+  assert.equal(legBlend.mixKey2, 1);
+  assert.equal(legBlend.mixModeM, 5);
+
+  // captureState _take is non-enumerable; serializePatch preserves ext
+  const cs = captureState();
+  assert.equal(Object.prototype.propertyIsEnumerable.call(cs, "_take"), false);
+  assert.ok("_take" in cs);
+  const ser = serializePatch();
+  assert.equal(ser.app, "bendr");
+  assert.equal(ser.v, 5);
+  assert.deepEqual(ser.ext, { customApp: { flag: 42 } });
+  assert.equal("_take" in ser, false);
+
+  // undo / redo round-trip
+  pushHistory();
+  state.chanBase.A.hue = 0.77;
+  state.switches.fbWrap = 1;
+  undo();
+  assert.equal(state.chanBase.A.hue, 0.25);
+  assert.equal(state.switches.fbWrap, 2);
+  redo();
+  assert.equal(state.chanBase.A.hue, 0.77);
+  assert.equal(state.switches.fbWrap, 1);
+
+  // randomizeAll leaves grade and guard parameters untouched
+  state.mBase.gradeExposure = 0.42;
+  state.mBase.gradeMix = 0.88;
+  randomizeAll();
+  assert.equal(state.mBase.gradeExposure, 0.42);
+  assert.equal(state.mBase.gradeMix, 0.88);
+
+  // Minimal patch restores fbTrailMode and procRes without needing mods/procAR
+  const { hooks } = await import("../src/core/hooks.js");
+  let resCalled = null;
+  const prevSetProcRes = hooks.setProcRes;
+  hooks.setProcRes = (res, ar) => { resCalled = { res, ar }; return true; };
+  try {
+    state.procRes = 1080;
+    restoreState({ chan: { A: {} }, master: {}, fbTrailMode: true, procRes: 720 });
+    assert.equal(state.switches.fbTrailMode, true, "minimal patch must restore fbTrailMode");
+    assert.deepEqual(resCalled, { res: 720, ar: state.procAR }, "minimal patch must restore procRes without procAR");
+  } finally {
+    hooks.setProcRes = prevSetProcRes;
+  }
+});
+
+test("src/capture/ modules have zero eval(), validate automate maps via shared discrete schema, and handle snapshots/perf switches", async () => {
+  for (const f of ["src/capture/snapshots.js", "src/capture/perf_take.js", "src/capture/offline_render.js"]) {
+    const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+    assert.equal(/\beval\s*\(/.test(src), false, `${f} must never call eval()`);
+  }
+
+  const { state } = await import("../src/core/state.js");
+  const { validateAutomateMap } = await import("../src/capture/offline_render.js");
+  const { snapStore, snapRecall } = await import("../src/capture/snapshots.js");
+  const { swGet, swSet, perfApply } = await import("../src/capture/perf_take.js");
+
+  // validateAutomateMap accepts valid continuous + discrete keys
+  assert.doesNotThrow(() => validateAutomateMap({
+    abMix: [[0, 0], [1, 1]],
+    "A:saturation": [[0, 1], [1, 1.5]],
+    "b:hue": [[0, 0], [0.5, 0.25]],
+    mixMode: [[0, 0], [0.5, 5]],
+    busSrc1A: [[0, "A"], [0.5, "c"]],
+    wipeInv: [[0, false], [0.5, 1]],
+    layBlend2: [[0, 0], [1, 23]],
+  }));
+
+  // Rejects bad maps / values
+  assert.throws(() => validateAutomateMap([]));
+  assert.throws(() => validateAutomateMap({ bogusParamXYZ: [[0, 1]] }));
+  assert.throws(() => validateAutomateMap({ abMix: [] }));
+  assert.throws(() => validateAutomateMap({ abMix: [[0, "bad"]] }));
+  assert.throws(() => validateAutomateMap({ mixMode: [[0, 1.5]] }));
+  assert.throws(() => validateAutomateMap({ mixMode: [[0, 99]] }));
+  assert.throws(() => validateAutomateMap({ busSrc1A: [[0, "Z"]] }));
+  assert.throws(() => validateAutomateMap({ wipeInv: [[0, 2]] }));
+
+  // Snapshots capture and recall switches cleanly without eval
+  state.snapGlide = 0;
+  state.switches.mixMode = 7;
+  state.switches.fbInvert = true;
+  state.chanBase.A.hue = 0.33;
+  snapStore(0);
+  state.switches.mixMode = 0;
+  state.switches.fbInvert = false;
+  state.chanBase.A.hue = 0;
+  snapRecall(0);
+  assert.equal(state.switches.mixMode, 7);
+  assert.equal(state.switches.fbInvert, true);
+  assert.equal(state.chanBase.A.hue, 0.33);
+
+  // perf_take swGet / swSet / perfApply work cleanly without eval
+  swSet("wrap", 2);
+  assert.equal(swGet("wrap"), 2);
+  assert.equal(state.switches.fbWrap, 2);
+  swSet("b1b", "D");
+  assert.equal(swGet("b1b"), "D");
+  assert.equal(state.switches.busSrc.b1[1], "D");
+  perfApply("#mix", 4);
+  assert.equal(state.switches.mixMode, 4);
+});
+
+test("Task 11: src/io/* and ESM cli/bendr-render.js share discrete schema, enforce prefix rules, and support MIDI Auto-Map", async () => {
+  const cliSrc = fs.readFileSync(path.join(ROOT, "cli/bendr-render.js"), "utf8");
+  assert.equal(cliSrc.includes("const DISCRETE_SPECS"), false, "cli/bendr-render.js must import CLI_DISCRETE_SPECS instead of duplicating it");
+  assert.ok(cliSrc.includes("../src/core/discrete.js"), "cli/bendr-render.js must import from ../src/core/discrete.js");
+
+  const { parseParamSpec, validateAutomate } = await import("../cli/bendr-render.js");
+  assert.deepEqual(parseParamSpec("mixMode=5"), { ch: "A", key: "mixMode", val: 5, raw: "mixMode" });
+  assert.deepEqual(parseParamSpec("busSrc1A=c"), { ch: "A", key: "busSrc1A", val: "C", raw: "busSrc1A" });
+  assert.deepEqual(parseParamSpec("wipeInv=true"), { ch: "A", key: "wipeInv", val: 1, raw: "wipeInv" });
+  assert.deepEqual(parseParamSpec("B:saturation=1.4"), { ch: "B", key: "saturation", val: 1.4, hasPrefix: true, raw: "B:saturation" });
+  assert.throws(() => parseParamSpec("A:mixMode=5"), /global/);
+  assert.throws(() => parseParamSpec("Z:hue=0.2"), /Unknown channel/);
+  assert.throws(() => parseParamSpec("mixMode=99"));
+  assert.throws(() => parseParamSpec("mixMode=1.5"));
+  assert.throws(() => validateAutomate({ mixMode: [[0, 1.5]] }));
+
+  const { state } = await import("../src/core/state.js");
+  const { createHeadlessBridge } = await import("../src/io/headless.js");
+  const B = createHeadlessBridge();
+  assert.equal(B.setParam("mixMode", 3, "A", false), true);
+  assert.equal(state.switches.mixMode, 3);
+  assert.throws(() => B.setParam("mixMode", 3, "A", true), /global/);
+  assert.throws(() => B.setParam("abMix", 0.5, "A", true), /global/);
+  assert.equal(B.setParam("saturation", 1.33, "B", true), true);
+  assert.equal(state.chanBase.B.saturation, 1.33);
+  assert.equal(B.setParam("noSuchParamXYZ", 1, "A", false), false);
+
+  const { onMidi, setAutoMapModeForTest, resetMidiForTest } = await import("../src/io/midi.js");
+  resetMidiForTest();
+  setAutoMapModeForTest(true);
+  // 3 CC messages on ch0 CC 74 with changing values -> auto-maps to a param in state.midiMap
+  onMidi({ data: [0xB0, 74, 10], timeStamp: 100 });
+  onMidi({ data: [0xB0, 74, 40], timeStamp: 120 });
+  onMidi({ data: [0xB0, 74, 90], timeStamp: 140 });
+  assert.ok(state.midiMap["0:74"], "MIDI Auto-Map should bind 0:74 after 3 distinct values");
+  resetMidiForTest();
+
+  const { BENDR_API } = await import("../src/io/api.js");
+  assert.equal(BENDR_API.version, 1);
+  assert.equal(BENDR_API.app, "bendr");
+  assert.ok(BENDR_API.describe().params.length > 400);
+});
+
+test("zero eval() calls anywhere in src/ (excluding vendor)", () => {
+  function walk(dir, out = []) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "vendor") continue;
+        walk(full, out);
+      } else if (ent.name.endsWith(".js") || ent.name.endsWith(".mjs")) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+  const files = walk(path.join(ROOT, "src"));
+  assert.ok(files.length >= 25, "expected modular src/ tree");
+  for (const f of files) {
+    const raw = fs.readFileSync(f, "utf8");
+    const noComments = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    assert.equal(/\beval\s*\(/.test(noComments), false, `forbidden eval() in ${path.relative(ROOT, f)}`);
+  }
+});

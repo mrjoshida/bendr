@@ -1,0 +1,93 @@
+/* ---------- header ---------- */
+#hdr{
+  /* One line. It used to wrap, and the thing that got pushed onto the second
+     line was whatever happened to be last - the manual button - which looked
+     like a mistake rather than a layout. The preset list is the one elastic
+     item, so it takes up the slack and gives it back instead. */
+  flex:0 0 auto; display:flex; align-items:center; gap:8px; flex-wrap:nowrap;
+  padding:6px 12px; border-bottom:1px solid var(--line); background:var(--panel);
+}
+#hdr > *{flex:0 0 auto;}
+#hdr #selPreset{flex:1 1 200px; min-width:70px;}
+#hdr .spacer{flex:1 1 0; min-width:0;}
+/* below this the bar genuinely cannot hold everything, so let it wrap again */
+@media (max-width:900px){
+  #hdr{flex-wrap:wrap;}
+  #hdr #selPreset{flex:1 1 140px;}
+}
+.hgrp{
+  position:relative; display:flex; align-items:center; gap:4px;
+  padding:5px 8px 4px; border:1px solid var(--line); border-radius:5px; background:rgba(0,0,0,.18);
+}
+.hgrp::before{
+  content:attr(data-lab); position:absolute; top:-6px; left:7px;
+  font-size:7px; letter-spacing:1.5px; color:var(--dim); background:var(--panel); padding:0 3px;
+}
+#logo{font-size:15px; font-weight:700; letter-spacing:2px; color:var(--amber); white-space:nowrap;}
+#logo b{color:var(--cyan); font-weight:700;}
+#logo small{display:block; font-size:8px; letter-spacing:1.5px; color:var(--dim); font-weight:400;}
+#ver{
+  font-size:9px; letter-spacing:1px; color:var(--dim); border:1px solid var(--line);
+  border-radius:3px; padding:2px 6px; white-space:nowrap; align-self:center;
+}
+.hgrp{display:flex; align-items:center; gap:4px;}
+/* ---------- header menus ---------- */
+.menu{position:relative;}
+.menubtn{letter-spacing:1.5px;}
+.menubtn i{font-style:normal; color:var(--dim); font-size:9px;}
+#mnuRnd .menubtn{padding:4px 6px; margin-left:-4px; color:var(--dim);}
+#mnuRnd .menupanel{min-width:210px;}
+.menupanel .mrow2 button.on{background:rgba(46,230,214,.2); border-color:var(--cyan); color:var(--cyan);}
+.menu.open .menubtn{background:var(--panel2); border-color:var(--amber); color:#fff;}
+.menupanel{
+  display:none; position:absolute; top:calc(100% + 7px); left:0; z-index:60;
+  flex-direction:column; gap:5px; min-width:210px; padding:9px 9px 11px;
+  background:var(--panel2); border:1px solid var(--line); border-radius:5px;
+  box-shadow:0 10px 30px rgba(0,0,0,.65);
+}
+.menu.open .menupanel{display:flex;}
+.menupanel select{width:100%;}
+.menupanel > button{width:100%;}
+.mrow2{display:flex; gap:5px;}
+.mrow2 > button{flex:1 1 0; min-width:0;}
+.mlabel{font-size:7.5px; letter-spacing:1.5px; color:var(--dim); padding:3px 0 0;}
+.mlabel .mchan{color:var(--amber);}
+.mlabel .msrc{color:var(--cyan);}
+/* ---------- hover tooltip ---------- */
+#tip{
+  position:fixed; z-index:200; display:none; max-width:330px; pointer-events:none;
+  background:#14141c; border:1px solid var(--line); border-left:2px solid var(--amber);
+  border-radius:4px; padding:7px 9px; font-size:10px; line-height:1.45; color:var(--txt);
+  box-shadow:0 8px 26px rgba(0,0,0,.7);
+}
+#tip b{color:var(--amber); letter-spacing:1px; display:block; padding-bottom:3px; font-size:9px;}
+#tip i{color:var(--dim); font-style:normal; display:block; padding-top:5px; font-size:8.5px;}
+/* toggle buttons keep their width when the label changes length */
+.trow{display:flex; gap:5px; padding:2px 0;}
+.trow > button{flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; padding:5px 4px; font-size:9px;}
+.trow > select{flex:1 1 0; min-width:0;}
+/* per-control reset */
+.prst{
+  flex:0 0 auto; opacity:0; padding:0 3px; border:none; background:none; color:var(--dim);
+  font-size:11px; line-height:1; cursor:pointer; transition:opacity .1s;
+}
+.prow:hover .prst{opacity:.75;}
+.prst:hover{color:var(--amber); opacity:1; border:none;}
+.snapbtn{padding:9px 0; font-size:12px; letter-spacing:0;}
+.snapbtn.full{border-color:var(--cyan); color:var(--cyan);}
+.snapbtn.full:hover{border-color:var(--amber); color:#fff;}
+button.dim, input.dim, select.dim{opacity:.32; cursor:not-allowed;}
+/* BYPASS is a momentary, and a momentary with no indicator is a control you
+   cannot trust: you need to know at a glance whether what you are looking at
+   is the processed picture or the clean one. */
+#bypassFlag{
+  position:absolute; top:10px; left:50%; transform:translateX(-50%);
+  padding:4px 12px; border:1px solid var(--amber); border-radius:3px;
+  background:rgba(20,14,4,.86); color:var(--amber);
+  font-size:9px; letter-spacing:2.5px; pointer-events:none; display:none; z-index:6;
+}
+body.bypassing #bypassFlag{display:block;}
+body.bypassing #canvasWrap{box-shadow:inset 0 0 0 2px var(--amber);}
+#btnBypass.on{background:var(--amber); border-color:var(--amber); color:#0b0b0e;}
+/* a section that belongs to a source this channel is not using */
+.sec.srcoff{display:none !important;}

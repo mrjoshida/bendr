@@ -1,0 +1,672 @@
+/* right-click modulation menu */
+.modmenu{
+  position:fixed; z-index:70; width:236px; max-height:72vh; overflow-y:auto;
+  background:var(--panel); border:1px solid var(--mag); border-radius:5px;
+  box-shadow:0 8px 24px rgba(0,0,0,.6); padding:4px;
+}
+/* the family headings, so a list that runs past the bottom still reads as
+   having more below it rather than simply ending */
+.modmenu .mmgroup{
+  font-size:7.5px; letter-spacing:1.6px; color:var(--cyan); opacity:.75;
+  padding:7px 8px 3px; border-top:1px solid var(--line); margin-top:3px;
+}
+.modmenu .mmgroup:first-of-type{border-top:0; margin-top:0;}
+.modmenu .mmhead{
+  font-size:8.5px; letter-spacing:1.5px; color:var(--mag); padding:6px 8px 7px;
+  border-bottom:1px solid var(--line); margin-bottom:3px;
+}
+.modmenu .mmsep{
+  font-size:7.5px; letter-spacing:1.5px; color:var(--dim); padding:6px 8px 3px;
+  border-top:1px solid var(--line); margin-top:3px;
+}
+.modmenu .mmrow{
+  padding:6px 8px; font-size:9.5px; letter-spacing:1px; color:var(--txt);
+  cursor:pointer; border-radius:3px; display:flex; align-items:center; gap:6px;
+}
+.modmenu .mmrow:hover{background:var(--panel2); color:#fff;}
+.modmenu .mmrow.existing{background:rgba(255,62,165,.1); cursor:default;}
+.modmenu .mmrow.existing span{flex:0 0 auto; color:var(--mag); font-size:9px;}
+.modmenu .mmrow.existing input{flex:1; min-width:40px;}
+.modmenu .mmrow.existing button{padding:1px 5px; font-size:9px; color:var(--dim);}
+/* which modulators are already spoken for, so picking a free one is a glance
+   rather than a memory test */
+.modmenu .mmrow .mmname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.modmenu .mmrow .mmuse{
+  flex:0 0 auto; font-size:7.5px; letter-spacing:1px; padding:1px 4px; border-radius:2px;
+  background:rgba(255,62,165,.18); color:var(--mag); border:1px solid rgba(255,62,165,.4);
+}
+.modmenu .mmrow .mmfree{flex:0 0 auto; font-size:7.5px; letter-spacing:1px; color:#3d3d4a;}
+.modmenu .mmrow.used .mmname{color:var(--mag);}
+.modmenu .mmrow.free .mmname{color:var(--txt);}
+/* ---- parameter picker ----
+   Four hundred parameters in a dropdown is a filing cabinet, not a control.
+   This is the same list with a search field in front of it. */
+.ppick{
+  position:fixed; inset:0; z-index:80; background:rgba(6,6,10,.72);
+  display:flex; align-items:flex-start; justify-content:center; padding-top:9vh;
+}
+.ppick .ppbox{
+  width:min(560px, 92vw); max-height:76vh; display:flex; flex-direction:column;
+  background:var(--panel); border:1px solid var(--cyan); border-radius:6px;
+  box-shadow:0 14px 44px rgba(0,0,0,.7); overflow:hidden;
+}
+.ppick .pphead{
+  display:flex; align-items:baseline; gap:10px; padding:9px 12px 8px;
+  font-size:9px; letter-spacing:2px; color:var(--cyan); border-bottom:1px solid var(--line);
+}
+.ppick .ppcur{margin-left:auto; font-size:8.5px; letter-spacing:1px; color:var(--dim);}
+.ppick .ppsearch{
+  margin:8px 10px 6px; padding:7px 9px; font:inherit; font-size:11px; letter-spacing:1px;
+  background:var(--panel2); color:#fff; border:1px solid var(--line); border-radius:4px; outline:none;
+}
+.ppick .ppsearch:focus{border-color:var(--cyan);}
+.ppick .pplist{flex:1; overflow-y:auto; padding:0 6px 6px;}
+.ppick .ppsec{
+  font-size:7.5px; letter-spacing:1.6px; color:var(--mag); opacity:.8;
+  padding:8px 6px 3px; position:sticky; top:0; background:var(--panel);
+}
+.ppick .pprow{
+  display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:3px;
+  font-size:10px; letter-spacing:.8px; color:var(--txt); cursor:pointer;
+}
+.ppick .pprow .ppname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.ppick .pprow.sel{background:var(--panel2); color:#fff; box-shadow:inset 2px 0 0 var(--cyan);}
+.ppick .pprow.on .ppname{color:var(--cyan);}
+.ppick .pprow i{
+  flex:0 0 auto; font-style:normal; font-size:7px; letter-spacing:1px;
+  padding:1px 4px; border-radius:2px;
+}
+.ppick .pprow .ppmaster{color:var(--dim); border:1px solid var(--line);}
+.ppick .pprow .pptag{color:var(--mag); background:rgba(255,62,165,.15); border:1px solid rgba(255,62,165,.35);}
+.ppick .ppempty{padding:14px 8px; font-size:9.5px; color:var(--dim); letter-spacing:1px;}
+.ppick .ppnote{
+  border-top:1px solid var(--line); padding:8px 12px; min-height:34px;
+  font-size:8.5px; line-height:1.45; color:var(--dim);
+}
+/* the destination on a route row is a button that opens the picker now */
+.mrow button.dst{
+  flex:1 1 150px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  text-align:left;
+}
+button.patchpick{width:100%; text-align:left;}
+/* modulation page */
+#modpage{
+  position:fixed; inset:0; background:rgba(6,6,10,.94); z-index:56; display:none;
+  flex-direction:column; padding:14px 16px; gap:10px;
+}
+#modpage.show{display:flex;}
+#modpage .mphead{display:flex; align-items:center; gap:10px;}
+#modpage .mphead h3{font-size:11px; letter-spacing:2.5px; color:var(--cyan);}
+#modgrid{overflow-y:auto; flex:1;}
+.modcard{
+  background:var(--panel); border:1px solid var(--line); border-radius:5px; padding:9px 10px;
+}
+.modcard h4{
+  font-size:9px; letter-spacing:2px; color:var(--amber); padding-bottom:6px;
+  display:flex; align-items:center; gap:6px;
+}
+.modcard.audio h4{color:var(--cyan);} .modcard.vid h4{color:var(--mag);}
+.modcard canvas{
+  width:100%; height:52px; display:block; background:#0c0c11;
+  border:1px solid #1e1e26; border-radius:3px; margin-bottom:6px;
+}
+.modcard .mcrow{display:flex; align-items:center; gap:6px; padding:2px 0;}
+.modcard .mcrow label{font-size:8.5px; letter-spacing:1px; color:var(--dim); width:38px;}
+.modcard .mcrow select{font-size:9px; padding:3px 14px 3px 5px;}
+.modcard .mcrow input[type=range]{flex:1;}
+.modcard .mcval{font-size:9px; color:var(--txt); width:52px; text-align:right;}
+/* the value cell is a field now, and has to stop looking like a text input
+   sitting in a row of them while still saying "you can type here" on hover */
+.modcard input.mcval{
+  background:transparent; border:1px solid transparent; border-radius:2px;
+  padding:1px 2px; font-family:var(--font); letter-spacing:0;
+}
+.modcard input.mcval:hover{border-color:var(--line);}
+.modcard input.mcval:focus{border-color:var(--cyan); background:#0d0d11; outline:none; text-align:left;}
+.modcard input.mcval:disabled{opacity:.4;}
+.modcard .mcunit{font-size:8px; letter-spacing:1px; color:var(--dim);}
+.modcard .mcrow.mcnote{padding:0 0 3px; margin-top:-2px;}
+.modcard .mcrow.mcnote label{width:38px;}
+/* ---- stems ----
+   A row a stem: what it is, how loud, and what it is doing. The meter is the
+   part you actually read while something is playing, so it is wide enough to
+   see from where you are sitting rather than a token five pixels. */
+.stemrow{display:flex; align-items:center; gap:7px; padding:3px 0;}
+.stemrow .stemname{
+  flex:0 0 104px; font-size:9px; letter-spacing:0.5px; color:var(--txt);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.stemrow input[type=range]{flex:1 1 90px; min-width:60px; height:20px;}
+.stemrow .stemmeter{
+  flex:0 0 62px; height:7px; background:#0d0d11; border:1px solid var(--line);
+  border-radius:2px; overflow:hidden;
+}
+.stemrow .stemmeter i{display:block; height:100%; width:0; background:var(--cyan); transition:width .05s linear;}
+.stemrow .stemx{
+  flex:0 0 auto; padding:1px 5px; font-size:9px; line-height:1;
+  color:var(--dim); border-color:transparent; background:transparent;
+}
+.stemrow .stemx:hover{color:var(--amber); border-color:var(--amber);}
+#audiodock .sec.dropping{outline:1px dashed var(--cyan); outline-offset:2px;}
+/* The stems section is a list of rows rather than a column of sliders, so it
+   wants width the way the others want height. It takes twice the share and
+   its transport wraps rather than squeezing the labels down to two letters. */
+#audiodock .sec.stems{flex:1 1 420px; min-width:300px;}
+#audiodock .sec.stems .trow{flex-wrap:wrap; row-gap:4px;}
+#audiodock .sec.stems .trow button{flex:0 0 auto;}
+#audiodock .sec.stems #stemPos{flex:0 0 auto;}
+.modcard .dests{font-size:8.5px; color:var(--dim); padding-top:5px; line-height:1.5; border-top:1px solid #1e1e26; margin-top:6px;}
+.modcard .dests b{color:var(--cyan); font-weight:400;}
+/* text / shape editor */
+#textEd{
+  position:fixed; inset:0; background:rgba(6,6,10,.9); z-index:55; display:none;
+  align-items:center; justify-content:center;
+}
+#textEd.show{display:flex;}
+#textEd .edbox{
+  width:620px; max-width:94vw; max-height:90vh; overflow-y:auto; background:var(--panel);
+  border:1px solid var(--mag); border-radius:6px; padding:16px 18px;
+}
+#textEd h3{
+  font-size:10px; letter-spacing:2px; color:var(--mag); padding-bottom:10px;
+  display:flex; align-items:center; gap:8px;
+}
+#textEd h4{font-size:9px; letter-spacing:2px; color:var(--dim); padding:12px 0 4px; border-top:1px solid var(--line); margin-top:10px;}
+#textEd textarea{
+  width:100%; background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+  border-radius:4px; padding:8px; font-family:var(--font); font-size:13px; letter-spacing:1px;
+  resize:vertical; outline:none;
+}
+#textEd textarea:focus{border-color:var(--mag);}
+.edrow{display:flex; align-items:center; gap:8px; padding:6px 0; flex-wrap:wrap;}
+.edrow label{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); white-space:nowrap;}
+.edrow input[type=range]{flex:1 1 90px; min-width:70px;}
+.edrow input[type=color]{
+  width:34px; height:22px; padding:0; border:1px solid var(--line); background:none; cursor:pointer;
+}
+/* channel selector */
+#pfilter{
+  display:flex; align-items:center; gap:5px; padding:6px 10px 7px;
+  border-bottom:1px solid var(--line); background:var(--panel2);
+  position:sticky; top:0; z-index:6;
+}
+#pfilterInput{
+  flex:1; min-width:0; padding:5px 7px; font-family:inherit; font-size:9px; letter-spacing:1px;
+  background:#0b0b0e; color:var(--txt); border:1px solid var(--line); border-radius:3px;
+}
+#pfilterInput:focus{border-color:var(--cyan); outline:none;}
+.fchip{padding:5px 7px; font-size:8px; letter-spacing:1px;}
+.fchip.on{background:rgba(46,230,214,.18); border-color:var(--cyan); color:var(--cyan);}
+#pfilterCount{font-size:8px; letter-spacing:1px; color:var(--dim); min-width:56px; text-align:right;}
+/* while filtering, a collapsed section still shows whatever matched */
+body.filtering .sec.collapsed .secbody{display:block;}
+body.filtering .sec .secbody > *:not(.prow){display:none;}
+#chanbar{
+  display:flex; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line);
+  background:var(--panel2); position:sticky; top:0; z-index:6; flex-wrap:wrap;
+}
+.chanbtn{
+  flex:1 1 40%; padding:10px 6px; text-align:center; border-radius:4px;
+  background:var(--panel); border:1px solid var(--line); cursor:pointer; line-height:1.15;
+}
+.chanbtn b{font-size:17px; letter-spacing:2px; display:block; color:var(--dim);}
+.chanbtn small{
+  font-size:7px; letter-spacing:1px; color:#5a5a68; display:block;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-top:1px;
+}
+.menubtn b{color:var(--cyan); font-weight:400;}
+.chanbtn{flex:1 1 0; min-width:0;}
+.chanbtn.chA.on{background:rgba(255,122,24,.16); border-color:var(--amber);}
+.chanbtn.chA.on b{color:var(--amber);} .chanbtn.chA.on small{color:var(--amber); opacity:.7;}
+.chanbtn.chB.on{background:rgba(46,230,214,.16); border-color:var(--cyan);}
+.chanbtn.chB.on b{color:var(--cyan);} .chanbtn.chB.on small{color:var(--cyan); opacity:.7;}
+.chanbtn.chC.on{background:rgba(255,47,160,.16); border-color:var(--mag);}
+.chanbtn.chC.on b{color:var(--mag);} .chanbtn.chC.on small{color:var(--mag); opacity:.7;}
+.chanbtn.chD.on{background:rgba(180,255,90,.16); border-color:#b4ff5a;}
+.chanbtn.chD.on b{color:#b4ff5a;} .chanbtn.chD.on small{color:#b4ff5a; opacity:.7;}
+.chantools{display:flex; gap:6px; flex:1 1 100%; align-items:stretch;}
+.chantools button{flex:1; padding:5px 4px; font-size:8.5px;}
+.chandest{flex:0 0 54px; padding:4px 2px; font-size:9px; text-align:center;
+  background:#0b0b0e; color:var(--fg); border:1px solid var(--line); border-radius:3px;
+  font-family:inherit; letter-spacing:1px;}
+.sectag{
+  margin-left:6px; font-size:7px; letter-spacing:1.5px; padding:1px 4px; border-radius:2px;
+  border:1px solid var(--line); color:var(--dim);
+  /* two characters and a space, and it was breaking across two lines in a
+     narrow panel, which read as a fault rather than a label */
+  white-space:nowrap; flex:0 0 auto;
+}
+.sectag.master{color:var(--dim);}
+.sectag.chan::after{content:"CH A"; }
+body.chan-b .sectag.chan::after{content:"CH B";}
+body.chan-c .sectag.chan::after{content:"CH C";}
+body.chan-d .sectag.chan::after{content:"CH D";}
+.sectag.chan{color:var(--amber); border-color:#3a2a1a;}
+body.chan-b .sectag.chan{color:var(--cyan); border-color:#1d4d48;}
+body.chan-c .sectag.chan{color:var(--mag); border-color:#4d1d3c;}
+body.chan-d .sectag.chan{color:#b4ff5a; border-color:#2f4d1d;}
+/* channel-tinted panel edge so you always know where you are */
+#panel{border-left:3px solid var(--amber);}
+body.chan-b #panel{border-left-color:var(--cyan);}
+body.chan-c #panel{border-left-color:var(--mag);}
+body.chan-d #panel{border-left-color:#b4ff5a;}
+.mrow .rch{width:46px;}
+.mrow .rgo{flex:0 0 auto; padding:3px 6px; font-size:10px; line-height:1; color:var(--dim);}
+.mrow .rgo:hover{color:var(--cyan); border-color:var(--cyan);}
+.mrow .rinv{flex:0 0 auto; padding:3px 6px; font-size:8px;}
+.mrow .rcurve{flex:0 0 auto; width:58px; padding:3px 2px; font-size:8.5px;}
+.destlink{
+  display:inline-block; margin:0 8px 3px 0; cursor:pointer; color:var(--dim);
+  border-bottom:1px dotted #33333f;
+}
+.destlink:hover{color:var(--cyan); border-bottom-color:var(--cyan);}
+.destlink b{color:var(--cyan);}
+.destlink:hover b{color:#fff;}
+.patchpick{width:100%; margin-top:6px; font-size:8.5px; padding:3px 4px;}
+.modcard.addcard{border-style:dashed; display:flex; flex-direction:column; gap:5px;}
+.modcard.addcard h4{color:var(--dim);}
+.modcard .modname{cursor:text;}
+.modcard .modname:hover{color:#fff; text-decoration:underline dotted;}
+.modcard .mtype{
+  font-style:normal; font-size:7px; letter-spacing:1.5px; padding:1px 4px; margin-left:6px;
+  border:1px solid var(--line); border-radius:2px; color:var(--dim);
+}
+.modcard .moddel{margin-left:6px; padding:1px 5px; font-size:9px; line-height:1; border:none; background:none; color:#3a3a46;}
+.modcard .moddel:hover{color:var(--red); border:none;}
+.modcard .mcrow select{flex:1 1 0; min-width:0;}
+.modcard .mcrow button{flex:0 0 auto; padding:2px 7px; font-size:8px;}
+.mmrow.anim{color:var(--cyan);}
+.modcard.addcard{border-style:dashed; display:flex; flex-direction:column; gap:5px;}
+.modcard.addcard h4{color:var(--dim);}
+.modcard .modname{cursor:text;}
+.modcard .modname:hover{color:#fff; text-decoration:underline dotted;}
+.modcard .mtype{
+  font-style:normal; font-size:7px; letter-spacing:1.5px; padding:1px 4px; margin-left:6px;
+  border:1px solid var(--line); border-radius:2px; color:var(--dim);
+}
+.modcard .moddel{
+  margin-left:6px; padding:1px 5px; font-size:9px; line-height:1;
+  border:none; background:none; color:#3a3a46;
+}
+.modcard .moddel:hover{color:var(--red); border:none;}
+.modcard .mcrow select{flex:1 1 0; min-width:0;}
+.modcard .mcrow button{flex:0 0 auto; padding:2px 7px; font-size:8px;}
+.flash{animation:flashhi 1.5s ease-out;}
+@keyframes flashhi{
+  0%,18%{background:rgba(46,230,214,.28); box-shadow:0 0 0 1px var(--cyan);}
+  100%{background:transparent; box-shadow:none;}
+}
+/* ---------- mobile tab bar (hidden on desktop) ---------- */
+#mtabs{display:none;}
+/* ---------- stage ---------- */
+#stage{flex:1; display:flex; flex-direction:column; min-width:0; background:#000;}
+#canvasWrap{flex:1; position:relative; min-height:0; background:#000; overflow:hidden;}
+#glcanvas{position:absolute; top:0; left:0; display:block;}
+#mvlabels{
+  position:absolute; display:none; pointer-events:none;
+  grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr);
+}
+body.multi #mvlabels{display:grid;}
+#mvlabels span{
+  font-size:8.5px; letter-spacing:2px; color:var(--amber); align-self:start; justify-self:start;
+  margin:5px; padding:2px 6px; background:rgba(6,6,10,.72); border:1px solid rgba(255,122,24,.35);
+  border-radius:3px;
+}
+#canvasWrap:fullscreen{background:#000;}
+#canvasWrap:fullscreen #glcanvas{width:100vw; height:100vh;}
+#osdsrc{
+  position:absolute; left:8px; bottom:20px; font-size:8px; letter-spacing:1.5px;
+  color:var(--dim); text-shadow:0 1px 3px #000; pointer-events:none;
+}
+#dropHint{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  pointer-events:none; opacity:0; transition:opacity .15s; background:rgba(10,10,14,.75);
+  border:2px dashed var(--amber); z-index:5; font-size:14px; letter-spacing:2px; color:var(--amber);
+}
+#dropHint.show{opacity:1;}
+#osd{
+  position:absolute; left:10px; bottom:10px; color:var(--cyan); font-size:10px; letter-spacing:1px;
+  text-shadow:0 0 6px rgba(46,230,214,.8); pointer-events:none; z-index:4; opacity:.85;
+}
+/* transport */
+#transport{
+  flex:0 0 34px; display:flex; align-items:center; gap:8px; padding:0 10px;
+  background:var(--panel); border-top:1px solid var(--line);
+}
+#seek{flex:1;}
+#tcode{color:var(--dim); min-width:100px; text-align:right; font-size:9.5px;}
+/* bends + matrix */
+#dockFold{padding:3px 9px; font-size:10px; line-height:1; margin-left:4px;}
+/* folded: keep the tab strip so it can be brought back */
+body.nodock #lower{height:auto !important; min-height:0;}
+body.nodock #dockBody{display:none;}
+body.nodock #dragbar{opacity:.35;}
+#dragbar{
+  height:6px; cursor:ns-resize; background:var(--panel2); border-top:1px solid var(--line);
+  flex:0 0 6px; position:relative;
+}
+#dragbar::after{content:""; position:absolute; left:50%; top:2px; width:40px; height:2px; margin-left:-20px; background:#3a3a46; border-radius:1px;}
+#lower{flex:0 0 auto; display:flex; border-top:1px solid var(--line); background:var(--panel); height:250px; min-height:110px;}
+#dock{flex:1; display:flex; flex-direction:column; min-width:0;}
+/* the dock could not scroll, so anything past its height was simply unreachable */
+#dockBody{overflow-y:auto;}
+/* The six momentary pads are the most performance-critical control here and
+   they used to live at the bottom of a dock tab, off the bottom of the screen
+   at every window size. They are their own strip now, next to the faders,
+   independent of which tab is showing. */
+#bendstrip{
+  flex:0 0 auto; display:flex; align-items:stretch; gap:8px;
+  padding:5px 10px; border-top:1px solid var(--line); background:var(--panel);
+}
+#bendstrip .bendbtns{flex:1; grid-template-columns:repeat(6,1fr); max-width:none;}
+#bendstrip .bend{padding:7px 4px; font-size:9.5px;}
+#bendstrip .bend small{font-size:7.5px;}
+#bendCollapse{
+  flex:0 0 auto; display:flex; align-items:center; gap:5px;
+  padding:0 9px; font-size:8.5px; letter-spacing:1.5px; color:var(--dim);
+  background:none; border:none; cursor:pointer;
+}
+#bendCollapse i{font-style:normal; transition:transform .12s;}
+body.nobend #bendCollapse i{transform:rotate(-90deg);}
+body.nobend #bendstrip .bendbtns{display:none;}
+body.nobend #bendCollapse .mixhint{display:inline;}
+#dockTabs{
+  display:flex; align-items:center; gap:5px; padding:5px 8px 4px;
+  border-bottom:1px solid var(--line); background:var(--panel2);
+}
+#dockTabs button{padding:4px 12px; font-size:9px;}
+#dockHint{font-size:8.5px; color:var(--dim); padding-right:4px;}
+#dockBody{flex:1; overflow:auto; min-height:0; position:relative;}
+#dockBody > div{display:none; height:100%;}
+#dockBody > div.on{display:block;}
+#dockBody > #modgrid.on{
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 262px)); gap:8px;
+  padding:8px; align-content:start; justify-content:start; overflow-y:auto;
+}
+#textdock{padding:10px 12px; overflow-y:auto;}
+#glsldock{padding:10px 12px; overflow-y:auto;}
+#glsldock.notext > *:not(#glslNeedsSrc){opacity:.3; pointer-events:none;}
+#glsldock .edrow{display:flex; align-items:center; gap:8px; padding:5px 0; flex-wrap:wrap;}
+/* the controls stay put while the code scrolls: hunting for COMPILE by
+   scrolling back up is the wrong way round */
+#glslBar{position:sticky; top:0; z-index:2; background:var(--bg); padding:6px 0; margin:-6px 0 0;}
+#glsldock label{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); white-space:nowrap;}
+#glsldock textarea{
+  width:100%; min-height:170px; resize:vertical; background:#08080b; color:#cfe9e6;
+  border:1px solid var(--line); border-radius:3px; padding:8px 9px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; line-height:1.45;
+  white-space:pre; tab-size:2;
+}
+#glsldock textarea:focus{outline:none; border-color:var(--cyan);}
+#glslLog{
+  margin:6px 0 0; padding:0; max-height:120px; overflow:auto; white-space:pre-wrap;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; line-height:1.4; color:#ff6b6b;
+}
+#glslLog.ok{color:var(--cyan);}
+#dockBody > #performdock.on{display:flex; flex-direction:column; gap:16px;}
+#pfmain{display:flex; gap:26px; flex-wrap:wrap; align-items:flex-start;}
+#dockBody > #mixdock.on{display:flex; gap:14px; padding:10px 12px; align-items:flex-start; flex-wrap:wrap; overflow-y:auto;}
+/* The stack was sharing the MIX tab with three transition sections and had a
+   quarter of the width to draw a routing matrix and four layer strips in,
+   which is not enough for either. It gets the whole dock now: the matrix and
+   the topology down the left, the four layers as columns across the rest, in
+   the order they are stacked so the panel reads the way the picture does. */
+#dockBody > #layerdock.on{display:block; padding:10px 12px; overflow-y:auto;}
+#layerdock .sec{border-bottom:none; padding:0;}
+#layerdock .sec > h3{cursor:default;}
+#layerdock .sec > h3 .caret{display:none;}
+#layerdock .secbody{display:grid; grid-template-columns:minmax(210px, 250px) 1fr; gap:14px; align-items:start;}
+#layerdock .layhead{grid-column:1; }
+#layerdock .laycols{grid-column:2; display:flex; flex-direction:column; gap:5px;}
+/* A layer is a strip across, not a column down. Four columns of five sliders
+   left each one about ninety pixels of travel, which is not a fader, it is a
+   nudge. Laid out this way the level gets whatever is left of the width. */
+#layerdock .layrow{
+  display:flex; gap:9px; align-items:flex-start; flex-wrap:wrap;
+  border:1px solid var(--line); border-radius:3px; padding:5px 9px 6px;
+  background:rgba(255,255,255,.012);
+}
+#layerdock .layid{
+  flex:0 0 116px; display:flex; flex-direction:column; justify-content:center;
+  min-height:24px; line-height:1.25;
+}
+#layerdock .layid b{font-size:9px; letter-spacing:1.5px; color:var(--cyan); font-weight:700;}
+#layerdock .layid small{font-size:8px; letter-spacing:1px; color:var(--dim);}
+#layerdock .layrow > select{flex:0 0 auto; min-width:0;}
+#layerdock .layrow > .layblend{flex:0 0 148px;}
+#layerdock .layrow > .laykey{flex:0 0 118px;}
+#layerdock .layparams{flex:1 1 300px; display:flex; flex-wrap:wrap; gap:0 18px; min-width:220px;}
+#layerdock .layparams .prow{flex:1 1 330px; min-width:220px;}
+#layerdock .layparams .prow label{width:84px; flex:0 0 84px;}
+/* A key that is switched out has nothing to set, so its controls are not drawn
+   at all. Jumping to one from the search reveals it, dimmed, because a search
+   that lands on nothing is worse than a control that is greyed. */
+#layerdock .layrow.key-off .keyprm{display:none;}
+#layerdock .layrow.key-luma .hueprm{display:none;}
+#layerdock .layrow.revealed .keyprm{display:flex; opacity:.5;}
+@media (max-width: 1100px){
+  #layerdock .secbody{grid-template-columns:1fr;}
+  #layerdock .layhead, #layerdock .laycols{grid-column:1;}
+  #layerdock .layid{flex:0 0 100%;}
+}
+#dockBody > #audiodock.on{display:flex; gap:14px; padding:10px 12px; align-items:flex-start; flex-wrap:wrap; overflow-y:auto;}
+#dockBody > #outdock.on{display:flex; gap:14px; padding:10px 12px; align-items:flex-start; flex-wrap:wrap; overflow-y:auto;}
+#dockBody > #scopedock.on{display:flex; gap:18px; padding:10px 12px; align-items:flex-start; overflow-y:auto;}
+.scopecol h4{font-size:8.5px; letter-spacing:2px; color:var(--dim); padding-bottom:5px;}
+#scopeWave, #scopeVec{background:#07070a; border:1px solid var(--line); border-radius:3px; display:block;}
+#probeRow{display:flex; flex-wrap:wrap; gap:5px;}
+#probeRow button{padding:5px 9px; font-size:8.5px; letter-spacing:1px;}
+#probeRow button.on{background:rgba(255,122,24,.2); border-color:var(--amber); color:var(--amber);}
+#probeNote{color:var(--dim); font-size:8.5px; padding-top:8px; line-height:1.6; max-width:520px;}
+#outdock .sec{flex:1 1 0; min-width:250px; border-bottom:none; padding:0;}
+#outdock .sec h3{padding-top:0;}
+.secbypass{
+  /* fixed geometry, because the label used to be ON or BYPASSED and the button
+     changed width every time it was pressed */
+  margin-left:6px; padding:0; width:22px; min-width:22px; height:20px; min-height:20px;
+  font-size:11px; line-height:1; letter-spacing:0; text-align:center;
+  color:var(--dim); border-color:var(--line); flex:0 0 auto;
+}
+.secbypass.off{color:#0b0b0e; background:var(--amber); border-color:var(--amber);}
+.secbypass svg{display:block;}
+/* ---- the routing crosspoint ----
+   A grid of cells rather than four dropdowns, because the whole point of a
+   matrix is that you can see the wiring at once. The lit cell carries the
+   accent, so a row reads as "this channel, that layer" at a glance. */
+.laymx{display:flex; flex-direction:column; gap:2px; padding:3px 0 5px;}
+.laymxhead, .laymxrow{display:grid; grid-template-columns:44px repeat(4, 1fr); gap:2px; align-items:center;}
+.laymxhead span{font-size:8px; color:var(--dim); text-align:center; letter-spacing:.5px;}
+.laymxrow > span{font-size:8.5px; color:var(--dim); letter-spacing:.5px;}
+.laycell{
+  border:1px solid var(--line); background:#0d0d11; color:#2a2a33;
+  font-size:9px; line-height:1; padding:5px 0; cursor:pointer; border-radius:2px;
+}
+.laycell:hover{border-color:var(--cyan); color:#55555f;}
+.laycell.on{background:var(--cyan); border-color:var(--cyan); color:#0b0b0e;}
+/* the recorder's counter turns when what it is holding starts to matter */
+#recTime.warn{color:var(--amber); font-weight:700;}
+/* Only one topology drives the picture, and the one that does not has to say
+   so where you are standing. A 42% dim was not enough: a fader that moves and
+   changes nothing reads as a broken mixer, not as an inactive one. So the
+   strip is covered by a bar that names what is happening and hands back the
+   one click that fixes it, and the faders under it stop taking the pointer.
+   Nothing is hidden and nothing is reset: switch back and it is all as it was. */
+#mixstrip{position:relative;}
+#mixbuses{transition:opacity .12s, filter .12s;}
+body.topo-layers #mixbuses{opacity:.2; filter:saturate(.25); pointer-events:none;}
+body.topo-layers #mixCollapse .mixhint{color:var(--cyan);}
+body.topo-layers #mixCollapse .mixhint::after{content:" \2192\A0LAYER STACK";}
+/* the fold and the topology switch stay above the bar that covers the strip:
+   the one control that undoes the state must never be dimmed by it */
+#mixstrip > #mixCollapse, #mixstrip > #btnTopo{position:relative; z-index:7;}
+#btnTopo{
+  align-self:flex-start; margin:6px 0 0 4px; min-width:74px;
+  letter-spacing:1.5px; font-size:8.5px;
+}
+#btnTopo.on{background:var(--cyan); border-color:var(--cyan); color:#0b0b0e;}
+.topoNote{
+  display:none; align-items:center; justify-content:center; gap:12px;
+  font-size:9px; letter-spacing:1.2px; color:var(--amber); text-align:center;
+}
+.topoNote button{border-color:var(--amber); color:var(--amber); white-space:nowrap;}
+.topoNote button:hover{background:var(--amber); color:#0b0b0e;}
+#mixTopoNote{
+  position:absolute; inset:0; z-index:6; pointer-events:none;
+  background:linear-gradient(180deg, rgba(10,10,14,.55), rgba(10,10,14,.82));
+}
+#mixTopoNote > *{pointer-events:auto;}
+body.topo-layers #mixTopoNote{display:flex;}
+body.nomix #mixTopoNote{display:none;}
+/* and the same the other way round, over the tab where the stack is built.
+   The banner used to sit under the matrix, which meant the one thing that
+   explains why nothing on the tab does anything was below the fold. It is an
+   overlay now, the same as the strip's: the pane greys out behind it and the
+   switch is in the middle of what you are looking at. It is a sibling of the
+   pane rather than a child of it, so it covers the tab rather than joining
+   the queue of things inside it. */
+#dockBody{position:relative;}
+#layerdock{transition:opacity .12s, filter .12s;}
+body:not(.topo-layers) #layerdock.on{opacity:.2; filter:saturate(.25); pointer-events:none;}
+#layTopoNote{
+  position:absolute; inset:0; z-index:6; pointer-events:none;
+  flex-direction:column; gap:10px; line-height:1.6;
+  /* nudged above centre so it lands over the controls it is talking about
+     rather than in the empty space under them on a tall dock */
+  padding-bottom:min(28%, 90px);
+  background:linear-gradient(180deg, rgba(10,10,14,.55), rgba(10,10,14,.86));
+}
+#layTopoNote > *{pointer-events:auto;}
+body:not(.topo-layers) #dockBody > #layerdock.on ~ #layTopoNote{display:flex;}
+/* every section the hovered bypass would take out with it */
+.sec.stagehover > h3{background:rgba(255,122,24,.16); box-shadow:inset 2px 0 0 var(--amber);}
+.sec.bypassed > h3{opacity:.55;}
+.sec.bypassed .secbody{opacity:.4;}
+#audiodock .sec{flex:1 1 0; min-width:250px; border-bottom:none; padding:0;}
+/* A row of buttons wider than the column it is in used to run straight out of
+   it and draw across its neighbour - LOOP landing on top of BASS HI - because
+   a flex row does not wrap unless it is told to and a flex column does not
+   clip. Telling the rows to wrap fixes it at every width, which widening the
+   columns would not: there is always a window narrow enough to put it back. */
+#audiodock .prow, #outdock .prow, #mixdock .prow, #performdock .prow,
+#audiodock .trow, #outdock .trow, #mixdock .trow, #performdock .trow{
+  flex-wrap:wrap; row-gap:3px;
+}
+/* wrapping is the safety net, not the normal case: the label gives back some
+   width in these columns and the slider asks for little, so a row still fits
+   on one line at the widths these panels actually get */
+#audiodock .prow > label, #outdock .prow > label,
+#mixdock .prow > label, #performdock .prow > label{flex:0 0 74px; width:74px;}
+#audiodock .prow > .sldwrap, #outdock .prow > .sldwrap,
+#mixdock .prow > .sldwrap, #performdock .prow > .sldwrap{flex:1 1 60px; min-width:44px;}
+#audiodock .sec h3{padding-top:0;}
+#performdock .sec{border-bottom:none; padding:0;}
+#btnHelpTop{padding:3px 9px; font-size:11px; line-height:1; margin-left:2px;}
+/* the logo and the version are links now; neither should look like one */
+#logo, #ver{text-decoration:none;}
+#logo:hover b{color:var(--amber);}
+#ver:hover{border-color:var(--amber); color:var(--amber);}
+#tempobox{display:flex; align-items:center; gap:5px; margin-left:4px;}
+#tempobox button{padding:4px 9px; font-size:9px; letter-spacing:1.5px;}
+#tempobox #bpmVal{
+  font:inherit; font-size:10px; color:var(--amber); width:44px; letter-spacing:1px;
+  background:transparent; border:1px solid transparent; border-radius:2px;
+  padding:2px 3px; text-align:right; cursor:text; -moz-appearance:textfield;
+  /* the header sets user-select:none so dragging the chrome does not select it;
+     a field you cannot select text in is not a field */
+  user-select:text; -webkit-user-select:text;
+}
+#tempobox #bpmVal:hover{border-color:var(--line);}
+#tempobox #bpmVal:focus{outline:none; border-color:var(--amber); background:rgba(255,176,46,.08); color:var(--amber);}
+#tempobox #bpmVal::-webkit-outer-spin-button,
+#tempobox #bpmVal::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
+#tempobox #bpmExt{font-size:8px; letter-spacing:1px; color:var(--cyan); min-width:20px;}
+#beatLed{
+  width:7px; height:7px; border-radius:50%; background:#2a2a34;
+  box-shadow:inset 0 0 0 1px var(--line); flex:0 0 auto;
+}
+#beatLed.hit{animation:beatflash .18s ease-out;}
+#beatLed.bar{animation:beatflashbar .26s ease-out;}
+@keyframes beatflash{ from{background:var(--cyan); box-shadow:0 0 7px var(--cyan);} to{background:#2a2a34; box-shadow:inset 0 0 0 1px var(--line);} }
+@keyframes beatflashbar{ from{background:var(--amber); box-shadow:0 0 10px var(--amber);} to{background:#2a2a34; box-shadow:inset 0 0 0 1px var(--line);} }
+.racbtn{padding:2px 5px; font-size:7.5px; letter-spacing:1px; min-height:20px;}
+.racbtn.on{background:rgba(46,230,214,.2); border-color:var(--cyan); color:var(--cyan);}
+.mmaprow{display:flex; align-items:center; gap:7px; padding:3px 0; font-size:9px;}
+.mmapcc{color:var(--cyan); letter-spacing:1px; min-width:96px;}
+.mmapdst{flex:1; color:var(--txt); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.chanbtn canvas{
+  display:block; width:100%; height:26px; margin:3px 0 2px;
+  background:#000; border-radius:2px; image-rendering:pixelated;
+}
+
+#mixdock .sec{flex:1 1 0; min-width:230px; border-bottom:none; padding:0;}
+/* Sections in the dock do not collapse. They sit side by side in a fixed
+   layout, a collapsed one looks identical to one that is simply empty, and
+   there is nothing to gain: the dock as a whole already folds. */
+#mixdock .sec > h3, #outdock .sec > h3, #performdock .sec > h3{cursor:default;}
+#mixdock .sec > h3 .caret, #outdock .sec > h3 .caret, #performdock .sec > h3 .caret{display:none;}
+#mixdock .sec.collapsed .secbody, #outdock .sec.collapsed .secbody,
+#performdock .sec.collapsed .secbody{display:block;}
+#mixdock .sec h3{padding-top:0;}
+/* the same rule for the section headers: the title, the eye, the ? and RESET
+   are a flex row too, and at a narrow enough dock RESET was hanging off the end
+   of it. Let the header wrap rather than spill. */
+#dockBody .sec > h3{flex-wrap:wrap; row-gap:2px;}
+.pfcol{flex:0 0 auto; display:flex; flex-direction:column; gap:6px;}
+.pfcol .trow{width:100%;}
+.pfcol h4{font-size:8px; letter-spacing:2px; color:var(--dim); padding-bottom:3px;}
+.snapgrid{display:grid; grid-template-columns:repeat(4,54px); gap:6px;}
+.pfnote{color:var(--dim); font-size:8.5px; line-height:1.5; max-width:340px; flex:1 1 260px;}
+/* GRADE: the palette row */
+.gradepal{display:flex; flex-direction:column; gap:4px; padding:2px 0 6px;}
+.palsw{display:flex; flex-wrap:wrap; gap:3px; min-height:22px; align-items:center;}
+.palcell{width:22px; height:20px; padding:0; border:1px solid var(--line); background:none; cursor:pointer;}
+.paldim{color:var(--dim); font-size:8.5px; letter-spacing:1.5px;}
+/* FRAME GUARD: the switches */
+.guardbox{display:flex; flex-direction:column; gap:5px; padding:2px 0 4px;}
+.guardgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:3px;}
+.guardcell{font-size:8.5px; letter-spacing:1px; text-align:left; padding:3px 6px; min-height:22px;}
+.guardcell.held{color:var(--mag); border-color:var(--mag);}
+.guardcell.manual{text-decoration:underline;}
+.guardcell:disabled{opacity:.45;}
+.guardnote{color:var(--dim); font-size:8.5px; line-height:1.5;}
+/* a control the take is not moving because you have taken it over */
+.prow.held > label{color:var(--amber);}
+.prow.held > label::after{content:" \25cf"; color:var(--amber);}
+/* the media bin */
+.mediapanel{display:flex; flex-direction:column; gap:2px; max-height:120px; overflow:auto; min-width:260px;}
+.mediarow{font-size:8.5px; letter-spacing:.5px; white-space:nowrap; color:var(--txt);}
+.mediarow.missing{color:var(--red);}
+#textdock .edrow{display:flex; align-items:center; gap:8px; padding:5px 0; flex-wrap:wrap;}
+#textdock label{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); white-space:nowrap;}
+#textdock input[type=range]{flex:1 1 80px; min-width:60px;}
+#textdock input[type=color]{width:34px; height:22px; padding:0; border:1px solid var(--line); background:none; cursor:pointer;}
+#textdock textarea{
+  width:100%; background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+  border-radius:4px; padding:8px; font-family:var(--font); font-size:13px; letter-spacing:1px;
+  resize:vertical; outline:none;
+}
+#textdock textarea:focus{border-color:var(--mag);}
+#textdock h4{font-size:9px; letter-spacing:2px; color:var(--dim); padding:10px 0 2px;}
+/* sidebar section drag-reorder */
+.sec.secdrag{opacity:.4;}
+.sec.secover{box-shadow:inset 0 3px 0 var(--cyan);}
+.sec h3 .grab{color:#3a3a46; font-size:9px; cursor:grab; letter-spacing:-1px;}
+#performdock{padding:12px 14px;}
+#performdock h4, #matrix h4{font-size:8.5px; letter-spacing:2px; color:var(--dim); padding-bottom:2px;}
+.bendbtns{display:grid; grid-template-columns:repeat(3,1fr); gap:6px;}
+.bend{
+  padding:10px 6px; font-size:9.5px; font-weight:700; letter-spacing:1px; text-align:center;
+  background:var(--panel2); border:1px solid #3a2a1a; color:var(--amber); border-radius:4px; cursor:pointer;
+}
+.bend:active, .bend.held{background:var(--amber); color:#000; box-shadow:0 0 12px rgba(255,122,24,.7);}
+.bend small{display:block; font-size:7.5px; color:var(--dim); font-weight:400; letter-spacing:0;}
+.bend:active small, .bend.held small{color:#402000;}
+#matrix{flex:1; padding:10px; overflow-y:auto; min-width:0;}
+#matrix::-webkit-scrollbar{width:8px;} #matrix::-webkit-scrollbar-thumb{background:#2a2a34;}
+.mrow{display:flex; align-items:center; gap:6px; padding:2px 0;}
+.mrow select{font-size:9px; padding:3px 14px 3px 5px;}
+.mrow .src{width:86px;} .mrow .dst{width:120px;}
+.mrow input[type=range]{flex:1;}
+.mrow .mamt{width:30px; text-align:right; color:var(--cyan); font-size:9px;}
+.mrow .rm{padding:2px 6px; color:var(--dim);}
+.mrow .rm:hover{color:var(--red); border-color:var(--red);}

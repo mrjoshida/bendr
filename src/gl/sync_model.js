@@ -1,0 +1,148 @@
+/* CPU-side per-scanline physical PLL sync model -> RGBA32F dispTex. */
+import { CHANNELS } from "../core/params.js";
+import { state, getCur } from "../core/state.js";
+import { getGL } from "./context.js";
+import { SROWS, SCHAN, targets } from "./targets.js";
+
+const SNC = 25;
+export const syncState = {};
+export const dispData = new Float32Array(SROWS * SCHAN * 4);
+
+function newSyncState() {
+  return {
+    ou: new Float32Array(SNC),
+    ouf: new Float32Array(SNC),
+    ev: [],
+    trackC: 0.65,
+    trackV: 0,
+    hunt: 0,
+    huntPh: Math.random() * 6.28,
+    clogC: 0.5 + (Math.random() - 0.5) * 0.5,
+    clogV: 0,
+    creaseJ: 0,
+  };
+}
+
+function gaussR() {
+  return (Math.random() + Math.random() + Math.random() - 1.5) * 1.633;
+}
+
+export function resetSyncState(ch) {
+  if (ch) delete syncState[ch];
+  else for (const k in syncState) delete syncState[k];
+}
+
+export function updateSyncChannel(ch, ci, dt, t) {
+  if (!syncState[ch]) syncState[ch] = newSyncState();
+  const S = syncState[ch];
+  const g = (id) => getCur(id, ch);
+  const jit = g("jitter"), tear = g("tear"), tsz = g("tearSize"), wob = g("hWobble"), wfq = g("wobbleFreq"),
+        wow = g("tapeWow"), wowR = g("wowRate"), flut = g("flutter"), trk = g("tracking"),
+        tph = g("trackPhase"), hunt = g("trackHunt"), hsw = g("headSwitch"), sp = g("tapeSpeed"),
+        stre = g("tapeStretch"), crs = g("crease"), crsP = g("creasePos"), clog = g("headClog"), azi = g("azimuth");
+  const sdt = Math.min(dt, 0.05), rq = Math.sqrt(sdt);
+  for (let i = 0; i < SNC; i++) {
+    S.ou[i] += -6 * S.ou[i] * sdt + 2.4 * rq * gaussR();
+    S.ouf[i] += -45 * S.ouf[i] * sdt + 10 * rq * gaussR();
+  }
+  const rate = tear * tear * 15 + trk * 1.1 + sp * 0.6;
+  if (Math.random() < rate * sdt && S.ev.length < 10) {
+    const whole = Math.random() < 0.18;
+    S.ev.push({
+      t0: t,
+      r0: whole ? SROWS - 1 : Math.floor(Math.random() * SROWS),
+      A: (0.05 + 0.45 * Math.random() * Math.random()) * (Math.random() < 0.5 ? -1 : 1) * (0.35 + 0.65 * tear),
+      L: (10 + tsz * 90) * (0.5 + Math.random()) * (whole ? 6 : 1),
+      rel: 0.08 + Math.random() * 0.5,
+      env: 0,
+    });
+  }
+  const syncLatch = state.switches.syncLatch;
+  for (const ev of S.ev) {
+    const age = t - ev.t0;
+    ev.env = syncLatch
+      ? Math.min(age / 0.03, 1)
+      : Math.min(age / 0.03, 1) * Math.exp(-Math.max(0, age - 0.03) / ev.rel);
+  }
+  if (syncLatch) {
+    while (S.ev.length > 10) S.ev.shift();
+  } else {
+    S.ev = S.ev.filter((ev) => ev.env > 0.012);
+  }
+  S.trackV += -0.6 * S.trackV * sdt + 0.35 * rq * gaussR();
+  S.trackC += S.trackV * sdt * 0.25;
+  if (S.trackC < 0.08) { S.trackC = 0.08; S.trackV = Math.abs(S.trackV); }
+  if (S.trackC > 0.92) { S.trackC = 0.92; S.trackV = -Math.abs(S.trackV); }
+  S.huntPh += sdt * (0.35 + hunt * 2.4);
+  const huntTri = Math.abs(((S.huntPh * 0.5) % 1) * 2 - 1);
+  S.hunt = hunt * (huntTri - 0.5) * 0.55 + hunt * 0.10 * Math.sin(S.huntPh * 9.3);
+  const bandC = Math.min(0.97, Math.max(0.03, S.trackC + tph * 0.45 + S.hunt));
+  S.clogV += -0.25 * S.clogV * sdt + 0.10 * rq * gaussR();
+  S.clogC += S.clogV * sdt * 0.2;
+  if (S.clogC < 0.05) { S.clogC = 0.05; S.clogV = Math.abs(S.clogV); }
+  if (S.clogC > 0.95) { S.clogC = 0.95; S.clogV = -Math.abs(S.clogV); }
+  S.creaseJ += (gaussR() * 0.5 - S.creaseJ) * Math.min(1, sdt * 22);
+  const hsRows = Math.max(0, Math.floor(SROWS * 0.05 * hsw * (1.0 + sp)));
+  const bw = 0.035 + 0.05 * trk + hunt * 0.02;
+  const wowF1 = 5.2 * (0.25 + wowR * 3.0), wowF2 = 17.0 * (0.25 + wowR * 3.0);
+  const wowT1 = t * 0.9 * (0.3 + wowR * 2.6), wowT2 = t * 1.4 * (0.3 + wowR * 2.6);
+  const clogW = 0.012 + clog * 0.075, creaseW = 0.006 + crs * 0.03;
+  const off = ci * SROWS * 4;
+  for (let r = 0; r < SROWS; r++) {
+    const fy = r / SROWS;
+    let d = (Math.sin(fy * wowF1 + wowT1) + 0.6 * Math.sin(fy * wowF2 - wowT2)) * 0.006 * wow
+          + Math.sin(fy * (6.0 + wfq * 80.0) + t * 4.2) * 0.013 * wob;
+    if (flut > 0.003) d += Math.sin(fy * (120.0 + flut * 420.0) + t * 37.0) * 0.004 * flut
+                        + Math.sin(fy * (311.0) - t * 61.0) * 0.0022 * flut;
+    if (stre > 0.003) { const k = 1.0 - fy; d += k * k * 0.06 * stre; }
+    const xc = fy * (SNC - 1), ic = Math.min(SNC - 2, Math.floor(xc)), fc = xc - ic;
+    const sm = fc * fc * (3 - 2 * fc);
+    const ouv = S.ou[ic] * (1 - sm) + S.ou[ic + 1] * sm;
+    const oufv = S.ouf[ic] * (1 - sm) + S.ouf[ic + 1] * sm;
+    d += ouv * 0.004 * (0.12 + jit);
+    const g0 = (fy - bandC) / bw;
+    const bp = Math.exp(-g0 * g0);
+    d += bp * trk * oufv * 0.02;
+    let ng = bp * trk * (0.3 + 0.4 * Math.abs(oufv));
+    let hf = bp * trk * 0.35 + sp * 0.12;
+    for (const ev of S.ev) {
+      if (r <= ev.r0) d += ev.A * ev.env * Math.exp(-(ev.r0 - r) / ev.L);
+    }
+    if (r < hsRows) {
+      const k = (hsRows - r) / hsRows;
+      d += (0.045 * k * k + 0.02 * k * oufv) * hsw;
+      ng += hsw * 0.9 * k * k;
+      hf += hsw * 0.5 * k;
+    }
+    if (clog > 0.003) {
+      const gc = (fy - S.clogC) / clogW;
+      const cb = Math.exp(-gc * gc);
+      ng += cb * clog * 1.5;
+      hf += cb * clog;
+    }
+    if (crs > 0.003) {
+      const gk = (fy - crsP) / creaseW;
+      const cb = Math.exp(-gk * gk);
+      d += cb * crs * (0.09 + 0.05 * S.creaseJ);
+      ng += cb * crs * 0.8;
+      hf += cb * crs * 0.7;
+    }
+    if (azi > 0.003) hf += azi * 0.75 * (r % 2);
+    const gn = 1 - Math.min(0.38, Math.abs(d) * 2.0) - Math.min(0.5, ng * 0.18);
+    const o = off + r * 4;
+    dispData[o] = d;
+    dispData[o + 1] = gn;
+    dispData[o + 2] = ng;
+    dispData[o + 3] = Math.min(1, hf);
+  }
+}
+
+export function updateSyncModel(dt, t, live) {
+  for (let ci = 0; ci < CHANNELS.length && ci < SCHAN; ci++) {
+    if (live && !live[CHANNELS[ci]]) continue;
+    updateSyncChannel(CHANNELS[ci], ci, dt, t);
+  }
+  const gl = getGL();
+  gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SROWS, SCHAN, gl.RGBA, gl.FLOAT, dispData);
+}
