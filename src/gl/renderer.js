@@ -74,6 +74,8 @@ export function resetRendererChannel(ch) {
   stillHeld[ch] = false;
   shakeOff[ch] = { x: 0, y: 0 };
   shakeT[ch] = 0;
+  state.vrollpos[ch] = 0;
+  state.humpos[ch] = 0;
   resetSyncState(ch);
 }
 

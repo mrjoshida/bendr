@@ -1,5 +1,6 @@
 /* CPU-side per-scanline physical PLL sync model -> RGBA32F dispTex. */
 import { CHANNELS } from "../core/params.js";
+import { createPrng } from "../core/prng.js";
 import { state, getCur } from "../core/state.js";
 import { getGL } from "./context.js";
 import { SROWS, SCHAN, targets } from "./targets.js";
@@ -7,24 +8,48 @@ import { SROWS, SCHAN, targets } from "./targets.js";
 const SNC = 25;
 export const syncState = {};
 export const dispData = new Float32Array(SROWS * SCHAN * 4);
+let syncSeed = null;
 
-function newSyncState() {
+function makeChannelRng(ci) {
+  if (syncSeed === null) return Math.random;
+  // Derive an independent deterministic stream per channel from (syncSeed, ci)
+  return createPrng((syncSeed + Math.imul(ci + 1, 0x9E3779B1)) >>> 0);
+}
+
+function newSyncState(ci) {
+  const rng = makeChannelRng(ci);
   return {
+    rng,
     ou: new Float32Array(SNC),
     ouf: new Float32Array(SNC),
     ev: [],
     trackC: 0.65,
     trackV: 0,
     hunt: 0,
-    huntPh: Math.random() * 6.28,
-    clogC: 0.5 + (Math.random() - 0.5) * 0.5,
+    huntPh: rng() * 6.28,
+    clogC: 0.5 + (rng() - 0.5) * 0.5,
     clogV: 0,
     creaseJ: 0,
   };
 }
 
-function gaussR() {
-  return (Math.random() + Math.random() + Math.random() - 1.5) * 1.633;
+function gaussR(rng) {
+  return (rng() + rng() + rng() - 1.5) * 1.633;
+}
+
+export function setSyncSeed(seed) {
+  if (seed === null || seed === undefined) {
+    syncSeed = null;
+  } else {
+    const n = Number(seed);
+    if (!Number.isFinite(n)) throw new Error("Invalid sync seed: " + seed);
+    syncSeed = n >>> 0;
+  }
+  resetSyncState();
+}
+
+export function getSyncSeed() {
+  return syncSeed;
 }
 
 export function resetSyncState(ch) {
@@ -33,8 +58,9 @@ export function resetSyncState(ch) {
 }
 
 export function updateSyncChannel(ch, ci, dt, t) {
-  if (!syncState[ch]) syncState[ch] = newSyncState();
+  if (!syncState[ch]) syncState[ch] = newSyncState(ci);
   const S = syncState[ch];
+  const rng = S.rng || Math.random;
   const g = (id) => getCur(id, ch);
   const jit = g("jitter"), tear = g("tear"), tsz = g("tearSize"), wob = g("hWobble"), wfq = g("wobbleFreq"),
         wow = g("tapeWow"), wowR = g("wowRate"), flut = g("flutter"), trk = g("tracking"),
@@ -42,18 +68,18 @@ export function updateSyncChannel(ch, ci, dt, t) {
         stre = g("tapeStretch"), crs = g("crease"), crsP = g("creasePos"), clog = g("headClog"), azi = g("azimuth");
   const sdt = Math.min(dt, 0.05), rq = Math.sqrt(sdt);
   for (let i = 0; i < SNC; i++) {
-    S.ou[i] += -6 * S.ou[i] * sdt + 2.4 * rq * gaussR();
-    S.ouf[i] += -45 * S.ouf[i] * sdt + 10 * rq * gaussR();
+    S.ou[i] += -6 * S.ou[i] * sdt + 2.4 * rq * gaussR(rng);
+    S.ouf[i] += -45 * S.ouf[i] * sdt + 10 * rq * gaussR(rng);
   }
   const rate = tear * tear * 15 + trk * 1.1 + sp * 0.6;
-  if (Math.random() < rate * sdt && S.ev.length < 10) {
-    const whole = Math.random() < 0.18;
+  if (rng() < rate * sdt && S.ev.length < 10) {
+    const whole = rng() < 0.18;
     S.ev.push({
       t0: t,
-      r0: whole ? SROWS - 1 : Math.floor(Math.random() * SROWS),
-      A: (0.05 + 0.45 * Math.random() * Math.random()) * (Math.random() < 0.5 ? -1 : 1) * (0.35 + 0.65 * tear),
-      L: (10 + tsz * 90) * (0.5 + Math.random()) * (whole ? 6 : 1),
-      rel: 0.08 + Math.random() * 0.5,
+      r0: whole ? SROWS - 1 : Math.floor(rng() * SROWS),
+      A: (0.05 + 0.45 * rng() * rng()) * (rng() < 0.5 ? -1 : 1) * (0.35 + 0.65 * tear),
+      L: (10 + tsz * 90) * (0.5 + rng()) * (whole ? 6 : 1),
+      rel: 0.08 + rng() * 0.5,
       env: 0,
     });
   }
@@ -69,7 +95,7 @@ export function updateSyncChannel(ch, ci, dt, t) {
   } else {
     S.ev = S.ev.filter((ev) => ev.env > 0.012);
   }
-  S.trackV += -0.6 * S.trackV * sdt + 0.35 * rq * gaussR();
+  S.trackV += -0.6 * S.trackV * sdt + 0.35 * rq * gaussR(rng);
   S.trackC += S.trackV * sdt * 0.25;
   if (S.trackC < 0.08) { S.trackC = 0.08; S.trackV = Math.abs(S.trackV); }
   if (S.trackC > 0.92) { S.trackC = 0.92; S.trackV = -Math.abs(S.trackV); }
@@ -77,11 +103,11 @@ export function updateSyncChannel(ch, ci, dt, t) {
   const huntTri = Math.abs(((S.huntPh * 0.5) % 1) * 2 - 1);
   S.hunt = hunt * (huntTri - 0.5) * 0.55 + hunt * 0.10 * Math.sin(S.huntPh * 9.3);
   const bandC = Math.min(0.97, Math.max(0.03, S.trackC + tph * 0.45 + S.hunt));
-  S.clogV += -0.25 * S.clogV * sdt + 0.10 * rq * gaussR();
+  S.clogV += -0.25 * S.clogV * sdt + 0.10 * rq * gaussR(rng);
   S.clogC += S.clogV * sdt * 0.2;
   if (S.clogC < 0.05) { S.clogC = 0.05; S.clogV = Math.abs(S.clogV); }
   if (S.clogC > 0.95) { S.clogC = 0.95; S.clogV = -Math.abs(S.clogV); }
-  S.creaseJ += (gaussR() * 0.5 - S.creaseJ) * Math.min(1, sdt * 22);
+  S.creaseJ += (gaussR(rng) * 0.5 - S.creaseJ) * Math.min(1, sdt * 22);
   const hsRows = Math.max(0, Math.floor(SROWS * 0.05 * hsw * (1.0 + sp)));
   const bw = 0.035 + 0.05 * trk + hunt * 0.02;
   const wowF1 = 5.2 * (0.25 + wowR * 3.0), wowF2 = 17.0 * (0.25 + wowR * 3.0);

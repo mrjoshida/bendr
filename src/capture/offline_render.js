@@ -1,9 +1,11 @@
 /* Offline WebCodecs MP4 renderer (deterministic stepping, multi-channel seek lock, take preroll, automation). */
 import { CHANNELS } from "../core/params.js";
+import { createPrng } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, getDiscreteSwitch, setDiscreteSwitch } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas } from "../gl/context.js";
+import { getSyncSeed, setSyncSeed } from "../gl/sync_model.js";
 import { renderFrame, resetFrameClock, srcReady } from "../gl/renderer.js";
 import { audioState } from "../audio/engine.js";
 import { SRC } from "../sources/manager.js";
@@ -274,18 +276,16 @@ export async function offlineRender(opts) {
   const aBuf = AU.buf;
   const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
   const nativeRandom = Math.random;
-  if (clock.take) {
-    perfReleaseAll(true);
-    perfRec.loop = false;
-    perfRec.mode = "play";
-    let sd = (opts.seed === undefined ? 1 : opts.seed) >>> 0;
-    Math.random = () => {
-      sd = (sd + 0x6D2B79F5) >>> 0;
-      let t = sd;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+  const prevSyncSeed = getSyncSeed();
+  const renderSeed = opts.seed !== undefined ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
+  setSyncSeed(renderSeed);
+  if (clock.take || opts.seed !== undefined) {
+    if (clock.take) {
+      perfReleaseAll(true);
+      perfRec.loop = false;
+      perfRec.mode = "play";
+    }
+    Math.random = createPrng(renderSeed);
   }
 
   const oldW = canvas.width, oldH = canvas.height;
@@ -588,6 +588,7 @@ export async function offlineRender(opts) {
     state.offline = false;
     resetFrameClock();
     Math.random = nativeRandom;
+    setSyncSeed(prevSyncSeed);
     if (takeWas) {
       perfRec.loop = takeWas.loop;
       perfRec.mode = "off";

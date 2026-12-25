@@ -44,11 +44,12 @@ const frames = (page, n) => page.evaluate((count) => {
 let browser;
 test.before(async () => {
   if (chromium) {
+    const glArgs = process.platform === "darwin"
+      ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
+      : ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
     browser = await chromium.launch({
       args: [
-        "--use-gl=swiftshader",
-        "--enable-unsafe-swiftshader",
-        "--ignore-gpu-blocklist",
+        ...glArgs,
         "--autoplay-policy=no-user-gesture-required",
       ],
     });
@@ -836,4 +837,46 @@ test("CLI scripts/bendr-render.js end-to-end smoke test (--text-size, --automate
       try { fs.unlinkSync(f); } catch (_) {}
     }
   }
+});
+
+test("seeded sync PRNG makes sig-stage tear/jitter bit-identical across runs", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(() => {
+    const B = window.__bendr;
+    const T = B._test;
+    const gl = T.getGL(), canvas = T.getCanvas();
+    B.setSize(320, 180);
+    B.setSource("A", "pattern", { pattern: "bars" });
+    B.setParam("tear", 0.75, "A");
+    B.setParam("jitter", 0.85, "A");
+    B.setParam("tracking", 0.6, "A");
+    B.setParam("headSwitch", 0.5, "A");
+    B.setParam("tapeWow", 0.4, "A");
+
+    const runWithSeed = (seed) => {
+      B.setSeed(seed);
+      B.resetEngine();
+      for (let i = 0; i < 12; i++) B.renderAt(10 + i / 30, 1 / 30);
+      const px = new Uint8Array(canvas.width * canvas.height * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return Array.from(px);
+    };
+    const a1 = runWithSeed(42);
+    const a2 = runWithSeed(42);
+    const b1 = runWithSeed(99);
+    B.setSeed(null);
+    let diffSame = 0, diffOther = 0;
+    for (let i = 0; i < a1.length; i++) {
+      if (a1[i] !== a2[i]) diffSame++;
+      if (a1[i] !== b1[i]) diffOther++;
+    }
+    return { diffSame, diffOther, len: a1.length, tear: T.state.chanCur.A.tear, ctxLost: T.state.ctxLost };
+  });
+  assert.ok(res.len > 1000);
+  assert.equal(res.ctxLost, false);
+  assert.equal(res.diffSame, 0, "same seed must produce bit-identical sig-stage frames");
+  assert.ok(res.diffOther > 100, `different seeds must produce distinct sig-stage trajectories (got diffOther=${res.diffOther}, tear=${res.tear})`);
+  assert.deepEqual(errors, []);
+  await page.close();
 });

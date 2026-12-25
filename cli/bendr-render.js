@@ -41,6 +41,7 @@ export function usage() {
     "  --fps <num>           Frame rate (default: 30)",
     "  --duration <sec>      Render duration in seconds (default: 4)",
     "  --warmup <frames>     Warmup frames before capture (default: 24)",
+    "  --seed <int>          Deterministic PRNG seed for sync/offline renders",
     "  --strict              Fail with non-zero exit if any frame seek misses its frame",
     "  --timeout <sec>       Render timeout in seconds (default: scaled from frame count, min 240s)",
     "  --png <out.png>       Save single still frame PNG",
@@ -131,7 +132,7 @@ export function parseArgs(argv) {
   const valueFlags = new Set([
     "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--audio-channel", "--source", "--text", "--font",
     "--text-size", "--ink", "--bg", "--param", "--automate", "--width", "--height",
-    "--fps", "--duration", "--warmup", "--timeout", "--out", "--png",
+    "--fps", "--duration", "--warmup", "--seed", "--timeout", "--out", "--png",
   ]);
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
@@ -190,6 +191,7 @@ export function parseArgs(argv) {
     else if (k === "--fps") args.fps = parseInt(v, 10);
     else if (k === "--duration") args.duration = parseFloat(v);
     else if (k === "--warmup") args.warmup = parseInt(v, 10);
+    else if (k === "--seed") args.seed = parseInt(v, 10);
     else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
@@ -201,6 +203,9 @@ export function parseArgs(argv) {
     if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && numKey !== "timeout" && args[numKey] <= 0) || args[numKey] < 0) {
       throw new Error(`Invalid numeric value for --${numKey}: ${args[numKey]}`);
     }
+  }
+  if (args.seed !== undefined && (!Number.isInteger(args.seed) || !Number.isFinite(args.seed))) {
+    throw new Error(`Invalid integer value for --seed: ${args.seed}`);
   }
   if (args.audioChannel && !args.channels[args.audioChannel]) {
     throw new Error(`--audio-channel ${args.audioChannel} has no video file loaded`);
@@ -323,6 +328,7 @@ export async function runCli(argv = process.argv) {
         if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
       }
       if (cfg.automate) B.validateAutomate(cfg.automate);
+      if (cfg.seed !== undefined) B.setSeed(cfg.seed);
       B.setSize(cfg.width, cfg.height);
       B.flush();
       for (let i = 0; i < cfg.warmup; i++) {
@@ -337,6 +343,7 @@ export async function runCli(argv = process.argv) {
           height: cfg.height,
           automate: cfg.automate,
           audioChannel: cfg.audioChannel || null,
+          seed: cfg.seed,
           strict: cfg.strict,
           throwErrors: true,
           skipPicker: true,
@@ -357,6 +364,7 @@ export async function runCli(argv = process.argv) {
       duration: args.duration,
       automate: autoObj,
       audioChannel: args.audioChannel || null,
+      seed: args.seed,
       strict: args.strict,
       warmup: args.warmup,
       wantPng: Boolean(args.png),

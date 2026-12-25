@@ -408,3 +408,38 @@ test("zero eval() calls anywhere in src/ (excluding vendor)", () => {
     assert.equal(/\beval\s*\(/.test(noComments), false, `forbidden eval() in ${path.relative(ROOT, f)}`);
   }
 });
+
+test("src/core/prng.js & src/gl/sync_model.js deterministic seeding", async () => {
+  const { createPrng } = await import("../src/core/prng.js");
+  const { setSyncSeed, getSyncSeed, updateSyncChannel, dispData } = await import("../src/gl/sync_model.js");
+  const { state } = await import("../src/core/state.js");
+
+  const r1 = createPrng(12345), r2 = createPrng(12345), r3 = createPrng(99999);
+  const seq1 = Array.from({ length: 16 }, () => r1());
+  const seq2 = Array.from({ length: 16 }, () => r2());
+  const seq3 = Array.from({ length: 16 }, () => r3());
+  assert.deepEqual(seq1, seq2);
+  assert.notDeepEqual(seq1, seq3);
+
+  state.chanCur.A.tear = 0.7;
+  state.chanCur.A.jitter = 0.8;
+  state.chanCur.A.tracking = 0.5;
+
+  setSyncSeed(77);
+  assert.equal(getSyncSeed(), 77);
+  for (let i = 0; i < 10; i++) updateSyncChannel("A", 0, 1 / 30, i / 30);
+  const snap1 = dispData.slice(0, 576 * 4);
+
+  setSyncSeed(77);
+  for (let i = 0; i < 10; i++) updateSyncChannel("A", 0, 1 / 30, i / 30);
+  const snap2 = dispData.slice(0, 576 * 4);
+
+  setSyncSeed(88);
+  for (let i = 0; i < 10; i++) updateSyncChannel("A", 0, 1 / 30, i / 30);
+  const snap3 = dispData.slice(0, 576 * 4);
+
+  assert.deepEqual(Array.from(snap1), Array.from(snap2));
+  assert.notDeepEqual(Array.from(snap1), Array.from(snap3));
+  setSyncSeed(null);
+  assert.equal(getSyncSeed(), null);
+});

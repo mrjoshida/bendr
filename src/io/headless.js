@@ -6,6 +6,7 @@ import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
 import { getCanvas, getGL } from "../gl/context.js";
 import { targets, allocRTs, clearRT, flushBuffers, setProcRes } from "../gl/targets.js";
+import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
 import { renderFrame } from "../gl/renderer.js";
 import { stemsState } from "../audio/stems.js";
@@ -125,7 +126,14 @@ export function createHeadlessBridge() {
       flushBuffers();
       if (targets.fieldPrev) clearRT(targets.fieldPrev);
       if (targets.fieldOut) clearRT(targets.fieldOut);
+      if (getSyncSeed() !== null) resetSyncState();
       state.frameNo = 0;
+    },
+    resetEngine: () => {
+      hooks.engineReset();
+    },
+    setSeed: (seed) => {
+      setSyncSeed(seed);
     },
     renderAt: (t, dt) => {
       state.offline = true;
