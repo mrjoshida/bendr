@@ -522,6 +522,8 @@ function applyParams(dt){
       else chanCur[ch][id] = Math.min(p.max, Math.max(p.min, chanCur[ch][id]));
     }
   }
+  /* FRAME GUARD last of all, on the values everything else has written */
+  if(!secBypass.guard) guardApplyParams();
 }
 
 /* ---------------- audio ---------------- */
@@ -1062,6 +1064,14 @@ const panel = document.getElementById("panel");
 const uiRefs = {};   // id -> {slider, val, tick, row, label}
 let midiLearnMode = false, midiLearnTarget = null;
 const midiMap = {};  // "ch:cc" -> paramId
+/* after a patch is loaded the labels know nothing about what is mapped */
+function markMappedLabels(){
+  const mapped = new Set(Object.values(midiMap));
+  for(const id in uiRefs){
+    const r = uiRefs[id];
+    if(r && r.label) r.label.classList.toggle("mapped", mapped.has(id));
+  }
+}
 
 /* ── Auto-Map state ──────────────────────────────────────────────── */
 let autoMapMode = false;
@@ -1095,6 +1105,85 @@ function buildAutoPool(){
 }
 /* Mapping worked; knowing what you had mapped did not. The only trace was a
    dot appended to a label somewhere in a seven-screen column. */
+/* ---- the map as a file ----
+   A patch carries everything: the look, the sources, the levels. That is the
+   right default and it is the wrong thing to move between patches. What you
+   built with your hands - which controller moves what, and which modulator
+   drives what - is worth hours and belongs to you rather than to one look, so
+   it saves and loads on its own and drops onto any patch without touching a
+   single picture setting. */
+function mapPayload(){
+  return {
+    kind: "bendr-map", version: BENDR_VERSION, saved: new Date().toISOString(),
+    midiMap: {...midiMap},
+    routes: routes.map(r=>({...r})),
+    /* the modulators the routes point at, or half the routes would land on
+       sources that do not exist in the patch it is dropped onto */
+    mods: JSON.parse(JSON.stringify(mods)),
+    audioTaps: audioTaps.map(t=>({id:t.id, name:t.name, chan:t.chan, lo:t.lo, hi:t.hi, gain:t.gain, resp:t.resp})),
+    stems: stems.map(x=>({id:x.id, name:x.name, level:x.level})),
+  };
+}
+function saveMapFile(){
+  const n = Object.keys(midiMap).length, r = routes.length;
+  if(!n && !r){ toast("Nothing mapped or patched yet", true); return; }
+  const blob = new Blob([JSON.stringify(mapPayload(), null, 1)], {type:"application/json"});
+  dl(URL.createObjectURL(blob), "bendr-map-" + stamp() + ".json");
+  toast("Saved " + n + " MIDI mapping" + (n===1?"":"s") + " and " + r + " route" + (r===1?"":"s"));
+}
+function applyMapPayload(m, mode){
+  if(!m || m.kind !== "bendr-map"){ toast("That is not a BENDR map file", true); return false; }
+  pushHistory();
+  const add = mode === "merge";
+  if(!add){ for(const k in midiMap) delete midiMap[k]; }
+  Object.assign(midiMap, m.midiMap || {});
+  /* the sources first, so the routes have something to point at */
+  if(m.mods){
+    const have = new Set(mods.map(x=>x.id));
+    for(const x of m.mods) if(!add || !have.has(x.id)) {
+      const i = mods.findIndex(y=>y.id===x.id);
+      if(i >= 0) mods[i] = JSON.parse(JSON.stringify(x)); else mods.push(JSON.parse(JSON.stringify(x)));
+    }
+  }
+  if(m.audioTaps){
+    for(const t of m.audioTaps) if(!audioTaps.some(x=>x.id===t.id)) audioTaps.push(mkAudTap({...t}));
+    if(typeof wireTaps === "function") wireTaps();
+  }
+  if(m.stems){
+    for(const x of m.stems) if(!stems.some(y=>y.id===x.id))
+      stems.push({id:x.id, name:x.name, level:(x.level===undefined?1:x.level), buf:null, missing:true,
+                  val:0, raw:0, peak:0.05, avg:0.02, hit:0, src:null, lv:null, an:null, data:null});
+  }
+  if(m.routes){
+    if(!add) routes = [];
+    /* merging the same file twice should leave you where you were, not with
+       every route in it a second time */
+    const seen = new Set(routes.map(r=>r.src+">"+r.dst+">"+(r.ch||"A")));
+    for(const r of m.routes){
+      const k = r.src+">"+r.dst+">"+(r.ch||"A");
+      if(add && seen.has(k)) continue;
+      seen.add(k); routes.push({...r});
+    }
+  }
+  rebuildMODSRC(); renderRoutes(); renderMidiMap(); markMappedLabels();
+  if(typeof buildModPage === "function") buildModPage();
+  if(typeof buildAudTapList === "function") buildAudTapList();
+  if(typeof buildStemList === "function"){ buildStemList(); refreshStemUI(); }
+  toast((add ? "Merged " : "Loaded ") + Object.keys(m.midiMap||{}).length + " mapping" +
+        (Object.keys(m.midiMap||{}).length===1?"":"s") + " and " + (m.routes||[]).length + " route" +
+        ((m.routes||[]).length===1?"":"s") + (m.version ? "  \u00b7  saved from " + m.version : ""));
+  return true;
+}
+function loadMapFile(f, mode){
+  if(!f) return;
+  const fr = new FileReader();
+  fr.onload = ()=>{
+    let m = null;
+    try{ m = JSON.parse(fr.result); }catch(e){ toast("That file will not parse as JSON", true); return; }
+    applyMapPayload(m, mode);
+  };
+  fr.readAsText(f);
+}
 function renderMidiMap(){
   const host = document.getElementById("midimap");
   if(!host) return;
@@ -1413,7 +1502,7 @@ const STRIP_PARAMS = new Set(["abMix","cdMix","busMix"]);
    and PRESET MORPH is a tool that moves other controls rather than a thing in
    the signal path. */
 const BYPASS_SECS = new Set(["mixer","mixer2","mixerM","layers","frame","time","feedback",
-                             "keyer","field","codec","crt","overlay"]);
+                             "keyer","field","codec","crt","overlay","grade","guard"]);
 /* For most sections the default IS the neutral, because an effect defaults to
    an amount of zero and everything else in it is only a shape. The display is
    the exception: it ships with a tube already on, so its defaults are a look
@@ -1832,6 +1921,14 @@ function buildPanel(){
     attachTip(hb, "SECTION REFERENCE", "Opens the manual at this section, with every control in it and what each one does.");
     hb.onclick = e=>{ e.stopPropagation(); openSectionHelp(sec.id); };
     h.appendChild(hb);
+    const rl = document.createElement("button");
+    /* a glyph rather than "ROLL": the header row is already CH tag, bypass
+       eye, "?" and RESET wide, and a text label here is what pushed RESET
+       off the edge of a narrow sidebar */
+    rl.className = "secroll"; rl.textContent = "\u2684";
+    attachTip(rl, "RANDOMIZE SECTION", "Rolls every control in this section only, on the channels the big RANDOMIZE button is currently set to touch \u2014 leaving every other section exactly as it is.", "Z undoes it, same as RANDOMIZE.");
+    rl.onclick = e=>{ e.stopPropagation(); randomizeSection(sec.id); };
+    h.appendChild(rl);
     const rb = document.createElement("button");
     rb.className = "secreset"; rb.textContent = "RESET";
     attachTip(rb, "RESET SECTION", "Returns every control in this section to its default, on the channel you are editing.", "Individual controls reset with a double-click, or the \u21ba that appears when you hover the row.");
@@ -1847,7 +1944,7 @@ function buildPanel(){
     if(sec.zone === "chain") makeSectionDraggable(d, h, sec.id);
     if(SECHELP[sec.id]) attachTip(h, sec.name, SECHELP[sec.id],
       (sec.zone === "chain" ? "Click to collapse \u00b7 drag the handle to reorder \u00b7 " : "Click to collapse \u00b7 ")
-      + "RESET returns the whole section to defaults");
+      + "ROLL randomizes just this section \u00b7 RESET returns the whole section to defaults");
     const body = document.createElement("div"); body.className = "secbody";
     d.appendChild(body);
     secEls[sec.id] = d;
@@ -2431,6 +2528,7 @@ function openModMenu(ev, p){
     };
     m.appendChild(b);
   }
+  takeMenuItems(m, p);
   document.body.appendChild(m);
   /* measure it rather than assuming: the menu grows with however many
      modulators and taps exist, and it must not open off the bottom */
@@ -2755,6 +2853,8 @@ function resetSection(id){
   if(id==="mixer"){ mixMode=0; wipeInv=false; const sm=document.getElementById("selMixMode"); if(sm) sm.value=0; }
   if(id==="frame"){ edgeMode=0; }
   if(id==="keyer"){ keyChroma=false; showKeyMatte=false; }
+  if(id==="grade"){ gradePalette = []; gradeHuePhase = 0; refreshGradeUI(); }
+  if(id==="guard"){ frameGuard = BI.guardDefault("free"); for(const c of CHANNELS) delete frameGuardCh[c]; bumpParams(); refreshGuardUI(); }
   refreshUI(); refreshToggles();
 }
 
@@ -2914,6 +3014,54 @@ function buildPerformDock(){
   cb.onclick = ()=>{ perfClear(); toast("Take cleared"); };
   rowB.appendChild(rb); rowB.appendChild(pb); rowB.appendChild(lb); rowB.appendChild(cb);
   colB.appendChild(rowB);
+  /* editing a take without erasing it */
+  const rowE = document.createElement("div"); rowE.className = "trow"; rowE.style.minWidth = "300px";
+  const db = document.createElement("button"); db.id = "perfDubBtn"; db.textContent = "OVERDUB";
+  attachTip(db, "OVERDUB",
+    "While a take plays, any control you touch is taken over: playback stops moving it and leaves everything else running. With OVERDUB on, what you do with it is written into the take when you let go of it with RELEASE, over the stretch you held it, and the take carries on from there exactly as it was.",
+    "With OVERDUB off, taking over is a rehearsal: RELEASE hands the control back and the take is unchanged.");
+  db.onclick = ()=>{ perfRec.dub = !perfRec.dub; refreshPerfUI(); };
+  const hb = document.createElement("button"); hb.id = "perfRelBtn"; hb.textContent = "RELEASE";
+  attachTip(hb, "RELEASE", "Hands every control you have taken over back to the take. Right-click a single control to release just that one.");
+  hb.onclick = ()=>perfReleaseAll(false);
+  const ib = document.createElement("button"); ib.textContent = "IN";
+  attachTip(ib, "LOOP IN", "Marks the start of a passage at the playhead. With LOOP on, playback goes round just the passage between IN and OUT.");
+  ib.onclick = perfSetIn;
+  const ob = document.createElement("button"); ob.textContent = "OUT";
+  attachTip(ob, "LOOP OUT", "Marks the end of the passage at the playhead.");
+  ob.onclick = perfSetOut;
+  const xb = document.createElement("button"); xb.textContent = "\u2715";
+  attachTip(xb, "WHOLE TAKE", "Forgets the passage: LOOP goes round the whole take again.");
+  xb.onclick = perfClearRange;
+  rowE.appendChild(db); rowE.appendChild(hb); rowE.appendChild(ib); rowE.appendChild(ob); rowE.appendChild(xb);
+  colB.appendChild(rowE);
+  const sc = document.createElement("input"); sc.type = "range"; sc.id = "perfScrub";
+  sc.min = 0; sc.max = 1; sc.step = 1/PERF_HZ; sc.value = 0; sc.style.width = "300px";
+  attachTip(sc, "TAKE POSITION", "Where the take is. Drag to move through it: every control, and the source on every channel, jumps to where the take had them.",
+    "A feedback loop's memory starts again at a jump, because what it held came from frames that were not drawn.");
+  sc.addEventListener("input", ()=>{ if(perfRec.data.length) perfSeek(parseFloat(sc.value)); });
+  colB.appendChild(sc);
+  const mk = document.createElement("select"); mk.id = "perfMarks"; mk.style.maxWidth = "300px";
+  attachTip(mk, "MARKS", "Named places in the take (a take from another app marks its shots here). Pick one to jump to it.",
+    "LOOP MARK sets the passage to the marked stretch the playhead is in.");
+  mk.onchange = ()=>{
+    const i = parseInt(mk.value);
+    if(!isNaN(i) && perfRec.marks[i]){
+      const a = perfRec.marks[i].t, b = perfRec.marks[i+1] ? perfRec.marks[i+1].t : perfRec.len;
+      perfSeek(a);
+    }
+    mk.value = "";
+  };
+  const lm = document.createElement("button"); lm.textContent = "LOOP MARK";
+  attachTip(lm, "LOOP MARK", "Sets the loop passage to the marked stretch the playhead is in, and turns LOOP on.");
+  lm.onclick = ()=>{
+    const ms = perfRec.marks; if(!ms.length) return;
+    let i = 0; for(let j=0;j<ms.length;j++) if(ms[j].t <= perfRec.t + 1e-6) i = j;
+    perfRec.range = [ms[i].t, ms[i+1] ? ms[i+1].t : perfRec.len]; perfRec.loop = true; perfChanged(); refreshPerfUI();
+  };
+  const rowM = document.createElement("div"); rowM.className = "trow";
+  rowM.appendChild(mk); rowM.appendChild(lm);
+  colB.appendChild(rowM);
   const stt = document.createElement("div");
   stt.id = "perfState";
   stt.style.cssText = "color:var(--cyan); font-size:11px; letter-spacing:2px; padding:5px 0 0;";
@@ -2926,6 +3074,7 @@ function buildPerformDock(){
 
   host.appendChild(colA); host.appendChild(colG); host.appendChild(colB); host.appendChild(note);
   refreshSnapUI(); refreshPerfUI();
+  if(typeof buildMediaUI === "function" && typeof mediaBin !== "undefined"){ buildMediaUI(); refreshMarksUI(); }
 }
 
 /* anything that reads better underneath the section's own controls */
@@ -3000,6 +3149,8 @@ function sectionExtrasAfter(id, d){
   }
 }
 function sectionExtras(id, d){
+  if(id==="grade"){ gradeExtras(d); return; }
+  if(id==="guard"){ guardExtras(d); return; }
   if(id==="layers"){
     /* ---- the crosspoint ----
        Four channels down the side, four layers across, and a cell where they
@@ -4184,9 +4335,12 @@ function onMidi(e){
     delete autoMapActivity[key];
     autoMapLocked.delete(key);
     renderMidiMap();
-    uiRefs[midiLearnTarget].label.classList.remove("learn");
-    uiRefs[midiLearnTarget].label.classList.add("mapped");
-    toast("Mapped CC"+d1+" → "+P[midiLearnTarget].name);
+    /* the three bus faders live on the strip and have no row in the panel, so
+       this used to throw on the way to mapping one and leave learn mode stuck */
+    const lr = uiRefs[midiLearnTarget];
+    if(lr && lr.label){ lr.label.classList.remove("learn"); lr.label.classList.add("mapped"); }
+    const lp = P[midiLearnTarget];
+    toast("Mapped CC"+d1+" \u2192 "+(lp ? lp.name : midiLearnTarget));
     midiLearnTarget = null;
     return;
   }
@@ -4201,4 +4355,30 @@ function onMidi(e){
   } else if(autoMapMode){
     autoMapDiscover(st & 0x0f, d1, d2);
   }
+}
+
+/* The take's own entries on a control's menu: hand it back, hold it still for
+   the whole take, or put back the movement it was first recorded with. Only
+   shown when there is a take and it has something to say about this control. */
+function takeMenuItems(m, p){
+  if(!perfRec.data.length) return;
+  const keys = perfKeysFor(p);
+  const held = keys.filter(k=>perfRec.held.has(k));
+  const moves = keys.filter(k=>perfTakeMoves(k));
+  const orig = perfRec.orig ? keys.filter(k=>BI.takeLane(perfRec.orig, k).length > 1 || moves.indexOf(k) >= 0) : [];
+  if(!held.length && !moves.length && !orig.length) return;
+  const sep = document.createElement("div"); sep.className = "mmsep"; sep.textContent = "TAKE";
+  m.appendChild(sep);
+  const item = (label, tip, fn)=>{
+    const b = document.createElement("div"); b.className = "mmrow";
+    b.textContent = label; attachTip(b, label, tip);
+    b.onclick = e=>{ e.stopPropagation(); fn(); closeModMenu(); };
+    m.appendChild(b);
+  };
+  if(held.length) item("RELEASE TO TAKE", "Hands this control back to the take"+(perfRec.dub ? ", writing in what you did with it while you held it." : "."),
+    ()=>{ for(const k of held) perfRelease(k); });
+  if(moves.length) item("CLEAR ITS MOVEMENT", "The take stops moving this control: it holds where it is now for the whole take. Everything else in the take is untouched, and RESTORE puts the movement back.",
+    ()=>{ for(const k of moves) perfClearKey(k); toast("Cleared "+p.name+" from the take"); });
+  if(orig.length) item("RESTORE ORIGINAL MOVEMENT", "Puts back this control's movement as the take was first recorded or imported, undoing any overdub or clear on it.",
+    ()=>{ for(const k of orig) perfRestoreKey(k); toast("Restored "+p.name+"'s original movement"); });
 }

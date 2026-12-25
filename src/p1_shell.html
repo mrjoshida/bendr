@@ -164,7 +164,7 @@ select{appearance:none; -webkit-appearance:none; padding-right:16px;
 .prow .sldwrap{min-height:24px;}
 .prow input[type=range]{height:24px;}
 .prow .prst{min-width:24px; min-height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;}
-.secreset, .sechelp, .secbypass{min-height:22px;}
+.secreset, .secroll, .sechelp, .secbypass{min-height:22px;}
 .copymode{font-size:7.5px; letter-spacing:1px; padding:2px 5px; color:var(--dim); min-width:52px;}
 .copymode:hover{color:var(--amber); border-color:var(--amber);}
 #dockTabs button, .menubtn, .chantools button, .trow button{min-height:24px;}
@@ -319,7 +319,9 @@ body.nomix #mixCollapse i, body.nobend #bendCollapse i, body.nodock #dockFold i{
   padding:4px 9px; border-radius:4px; background:transparent; border:1px dashed var(--line);
   font-size:9px; letter-spacing:1px; color:var(--dim); white-space:nowrap;
 }
-.secreset{margin-left:auto; padding:1px 6px; font-size:8px; color:var(--dim); border-color:var(--line); letter-spacing:1px;}
+.secroll{margin-left:auto; padding:0 6px; font-size:13px; line-height:1.4; color:var(--dim); border-color:var(--line);}
+.secroll:hover{color:var(--cyan); border-color:var(--cyan);}
+.secreset{margin-left:6px; padding:1px 6px; font-size:8px; color:var(--dim); border-color:var(--line); letter-spacing:1px;}
 .secreset:hover{color:var(--red); border-color:var(--red);}
 #spd.hot::-webkit-slider-thumb{background:var(--red); box-shadow:0 0 6px var(--red);}
 /* right-click modulation menu */
@@ -475,7 +477,7 @@ button.patchpick{width:100%; text-align:left;}
 /* The stems section is a list of rows rather than a column of sliders, so it
    wants width the way the others want height. It takes twice the share and
    its transport wraps rather than squeezing the labels down to two letters. */
-#audiodock .sec.stems{flex:2 1 380px; min-width:320px;}
+#audiodock .sec.stems{flex:1 1 420px; min-width:300px;}
 #audiodock .sec.stems .trow{flex-wrap:wrap; row-gap:4px;}
 #audiodock .sec.stems .trow button{flex:0 0 auto;}
 #audiodock .sec.stems #stemPos{flex:0 0 auto;}
@@ -807,6 +809,8 @@ body.nobend #bendCollapse .mixhint{display:inline;}
 }
 .laycell:hover{border-color:var(--cyan); color:#55555f;}
 .laycell.on{background:var(--cyan); border-color:var(--cyan); color:#0b0b0e;}
+/* the recorder's counter turns when what it is holding starts to matter */
+#recTime.warn{color:var(--amber); font-weight:700;}
 /* Only one topology drives the picture, and the one that does not has to say
    so where you are standing. A 42% dim was not enough: a fader that moves and
    changes nothing reads as a broken mixer, not as an inactive one. So the
@@ -864,6 +868,22 @@ body:not(.topo-layers) #dockBody > #layerdock.on ~ #layTopoNote{display:flex;}
 .sec.bypassed > h3{opacity:.55;}
 .sec.bypassed .secbody{opacity:.4;}
 #audiodock .sec{flex:1 1 0; min-width:250px; border-bottom:none; padding:0;}
+/* A row of buttons wider than the column it is in used to run straight out of
+   it and draw across its neighbour - LOOP landing on top of BASS HI - because
+   a flex row does not wrap unless it is told to and a flex column does not
+   clip. Telling the rows to wrap fixes it at every width, which widening the
+   columns would not: there is always a window narrow enough to put it back. */
+#audiodock .prow, #outdock .prow, #mixdock .prow, #performdock .prow,
+#audiodock .trow, #outdock .trow, #mixdock .trow, #performdock .trow{
+  flex-wrap:wrap; row-gap:3px;
+}
+/* wrapping is the safety net, not the normal case: the label gives back some
+   width in these columns and the slider asks for little, so a row still fits
+   on one line at the widths these panels actually get */
+#audiodock .prow > label, #outdock .prow > label,
+#mixdock .prow > label, #performdock .prow > label{flex:0 0 74px; width:74px;}
+#audiodock .prow > .sldwrap, #outdock .prow > .sldwrap,
+#mixdock .prow > .sldwrap, #performdock .prow > .sldwrap{flex:1 1 60px; min-width:44px;}
 #audiodock .sec h3{padding-top:0;}
 #performdock .sec{border-bottom:none; padding:0;}
 #btnHelpTop{padding:3px 9px; font-size:11px; line-height:1; margin-left:2px;}
@@ -913,11 +933,35 @@ body:not(.topo-layers) #dockBody > #layerdock.on ~ #layTopoNote{display:flex;}
 #mixdock .sec.collapsed .secbody, #outdock .sec.collapsed .secbody,
 #performdock .sec.collapsed .secbody{display:block;}
 #mixdock .sec h3{padding-top:0;}
+/* the same rule for the section headers: the title, the eye, the ? and RESET
+   are a flex row too, and at a narrow enough dock RESET was hanging off the end
+   of it. Let the header wrap rather than spill. */
+#dockBody .sec > h3{flex-wrap:wrap; row-gap:2px;}
 .pfcol{flex:0 0 auto; display:flex; flex-direction:column; gap:6px;}
 .pfcol .trow{width:100%;}
 .pfcol h4{font-size:8px; letter-spacing:2px; color:var(--dim); padding-bottom:3px;}
 .snapgrid{display:grid; grid-template-columns:repeat(4,54px); gap:6px;}
 .pfnote{color:var(--dim); font-size:8.5px; line-height:1.5; max-width:340px; flex:1 1 260px;}
+/* GRADE: the palette row */
+.gradepal{display:flex; flex-direction:column; gap:4px; padding:2px 0 6px;}
+.palsw{display:flex; flex-wrap:wrap; gap:3px; min-height:22px; align-items:center;}
+.palcell{width:22px; height:20px; padding:0; border:1px solid var(--line); background:none; cursor:pointer;}
+.paldim{color:var(--dim); font-size:8.5px; letter-spacing:1.5px;}
+/* FRAME GUARD: the switches */
+.guardbox{display:flex; flex-direction:column; gap:5px; padding:2px 0 4px;}
+.guardgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:3px;}
+.guardcell{font-size:8.5px; letter-spacing:1px; text-align:left; padding:3px 6px; min-height:22px;}
+.guardcell.held{color:var(--mag); border-color:var(--mag);}
+.guardcell.manual{text-decoration:underline;}
+.guardcell:disabled{opacity:.45;}
+.guardnote{color:var(--dim); font-size:8.5px; line-height:1.5;}
+/* a control the take is not moving because you have taken it over */
+.prow.held > label{color:var(--amber);}
+.prow.held > label::after{content:" \25cf"; color:var(--amber);}
+/* the media bin */
+.mediapanel{display:flex; flex-direction:column; gap:2px; max-height:120px; overflow:auto; min-width:260px;}
+.mediarow{font-size:8.5px; letter-spacing:.5px; white-space:nowrap; color:var(--txt);}
+.mediarow.missing{color:var(--red);}
 #textdock .edrow{display:flex; align-items:center; gap:8px; padding:5px 0; flex-wrap:wrap;}
 #textdock label{font-size:8.5px; letter-spacing:1.5px; color:var(--dim); white-space:nowrap;}
 #textdock input[type=range]{flex:1 1 80px; min-width:60px;}
@@ -1060,6 +1104,7 @@ audio,video{display:none;}
 .modtick{top:6px; height:18px;}
   .stagepill{padding:9px 10px; font-size:10px;}
   .secreset{padding:5px 9px; font-size:9px;}
+  .secroll{padding:5px 9px; font-size:14px;}
 }
 @media (max-width:900px){
   html,body{overscroll-behavior:none;}
@@ -1252,6 +1297,7 @@ audio,video{display:none;}
         <option value="25">25 fps</option>
         <option value="24">24 fps</option>
       </select>
+      <button id="btnPerfMode" data-tip="Watches the actual frame rate against RESOLUTION and RATE above. If the machine can't keep up it steps things down on its own - engine rate to 30 fps first, then resolution one rung at a time - until it settles, and says so each time. It only ever steps down; put RESOLUTION and RATE back yourself once you want them higher. Meant for troubleshooting a machine that's struggling, not for everyday use.">PERFORMANCE MODE: OFF</button>
       <button id="btnFlush" data-tip="Empties every buffer that feeds itself - the feedback store, the flow stage's frame store, the phosphor persistence and the frame ring - without touching a single parameter. If a bad frame gets caught circulating in one of those it will sit there until you reload; this is the way out.">FLUSH BUFFERS</button>
       <button id="btnMidi" data-tip="MIDI learn. Turn it on, click a parameter name, then move a hardware knob to map it. MIDI clock overrides tap tempo; notes C1-F1 fire the bend pads.">MIDI LEARN</button>
       <button id="btnAutoMap" data-tip="Auto-map mode. Incoming MIDI CC from any device is automatically mapped to visual parameters. New controls are discovered and bound on-the-fly. Mutually exclusive with MIDI Learn.">AUTO MAP</button>
@@ -1429,7 +1475,11 @@ audio,video{display:none;}
       <div id="matrix">
         <h4>MOD MATRIX — PATCH SOURCES INTO ANY PARAMETER <button id="btnAddRoute" style="margin-left:8px; padding:2px 8px;" data-tip="Add a modulation route: pick a source, a channel, a destination parameter and an amount. Right-clicking a parameter does the same thing faster.">+ ROUTE</button></h4>
         <div id="routes"></div>
-        <h4 style="padding-top:12px;">MIDI CONTROL — WHAT IS MAPPED</h4>
+        <h4 style="padding-top:12px;">MIDI CONTROL &mdash; WHAT IS MAPPED
+          <button id="btnMapSave" style="margin-left:8px; padding:2px 8px;" data-tip="Saves the MIDI mapping and the modulation routes as a file of their own, without any of the picture settings. What you built with your hands is worth hours and belongs to you rather than to one look, so it moves between patches.">SAVE MAP</button>
+          <button id="btnMapLoad" style="padding:2px 8px;" data-tip="Loads a map file over what is here now: the mappings and the routes are replaced, and nothing about the picture is touched.">LOAD MAP</button>
+          <button id="btnMapMerge" style="padding:2px 8px;" data-tip="Loads a map file alongside what is here: existing mappings and routes are kept and the ones in the file are added on top. Use it to build one rig out of several.">MERGE</button>
+        </h4>
         <div id="midimap"></div>
       </div>
       <div id="modgrid"></div>
@@ -1684,6 +1734,7 @@ audio,video{display:none;}
 <input type="file" id="fileIn" accept="video/*,image/*,.json" style="display:none">
 <input type="file" id="audioFileIn" accept="audio/*" style="display:none">
 <input type="file" id="stemFileIn" accept="audio/*" multiple style="display:none">
+<input type="file" id="mapFileIn" accept="application/json,.json" style="display:none">
 <script>
 "use strict";
 /* ============================================================

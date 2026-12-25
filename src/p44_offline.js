@@ -6,6 +6,7 @@ let renderCancel = false;
    has already been clicked by the time the next render starts, so releasing
    it then is safe and is the last moment it can be done automatically. */
 let lastRenderUrl = null;
+let renderResult = null;     /* the finished file, when the API asked for it back */
 document.getElementById("btnRenderCancel").onclick = ()=>{ renderCancel = true; };
 document.getElementById("btnRender").onclick = ()=>{ offlineRender().catch(e=>{
   console.error(e); toast("Render failed: "+e.message, true);
@@ -21,7 +22,8 @@ document.getElementById("btnRender").onclick = ()=>{ offlineRender().catch(e=>{
    if one is loaded and AUDIO REACT is listening to it, because that is then the
    piece's soundtrack rather than the clip's. A live input cannot be rendered
    offline at all, and says so instead of quietly producing silence. */
-async function decodeRenderAudio(seconds, clockCh, audioChOpt){
+async function decodeRenderAudio(seconds, clockCh, audioChOpt, startAt){
+  startAt = Math.max(0, startAt || 0);
   if(!("AudioEncoder" in window)) return {buf:null, why:"this browser has no audio encoder"};
   const tryDecode = async (url, label, loopAudio) => {
     try{
@@ -30,11 +32,12 @@ async function decodeRenderAudio(seconds, clockCh, audioChOpt){
       const sr = src.sampleRate, ch = Math.min(2, src.numberOfChannels);
       const n = Math.max(1, Math.round(seconds * sr));
       const out = ac.createBuffer(ch, n, sr);
+      const off = Math.round(startAt * sr);
       for(let c=0; c<ch; c++){
         const from = src.getChannelData(Math.min(c, src.numberOfChannels-1));
         const to = out.getChannelData(c);
         if(!from.length) continue;
-        for(let i=0;i<n;i++) to[i] = loopAudio ? from[i % from.length] : (i < from.length ? from[i] : 0);
+        for(let i=0;i<n;i++){ const j = i + off; to[i] = loopAudio ? from[j % from.length] : (j < from.length ? from[j] : 0); }
       }
       ac.close();
       try{
@@ -76,7 +79,21 @@ async function decodeRenderAudio(seconds, clockCh, audioChOpt){
    a patch running B against D would refuse to render at all. Any channel with a
    timeline will do, and when more than one has one the longest wins, since that
    is the one whose end is the end of the piece. */
-function renderClock(){
+/* A take is a clock too, and when there is one it wins if it is playing or
+   there is no clip: the render is then the performance, start to finish (or
+   the looped passage), with every source change in it. */
+function renderClock(opts){
+  opts = opts || {};
+  const hasTake = perfRec.data.length > 0 && perfRec.len > 0;
+  const clip = renderClipClock();
+  if(hasTake && (opts.take || perfRec.mode === "play" || !clip) && opts.take !== false){
+    const r = opts.range || (perfRec.range && perfRec.loop ? perfRec.range : null);
+    const a = r ? r[0] : 0, b = r ? r[1] : perfRec.len;
+    return {take:true, start:a, dur:Math.max(1/30, b - a), video:null, ch:null};
+  }
+  return clip;
+}
+function renderClipClock(){
   let best = null;
   for(const ch of CHANNELS){
     const S = SRC[ch];
@@ -179,7 +196,7 @@ async function offlineRender(opts){
     const AS = SRC[ac];
     if(!AS || AS.mode !== "file" || AS.still) return fail("Audio channel "+ac+" has no loaded video file");
   }
-  let clock = renderClock();
+  let clock = renderClock(opts);
   if(clock && opts.duration > 0) clock = {...clock, dur:+opts.duration};
   if(!clock){
     const d = opts.duration > 0 ? +opts.duration : (audioMode === "file" && audioFileEl && isFinite(audioFileEl.duration) && audioFileEl.duration > 0 ? audioFileEl.duration : 0);
@@ -257,8 +274,22 @@ async function offlineRender(opts){
   if(!(opts.duration > 0) && clock.ch && effDur[clock.ch]) clock = {...clock, dur: effDur[clock.ch]};
   ovTxt.textContent = "PREPARING AUDIO\u2026";
   await new Promise(r=>setTimeout(r,0));
-  const AU = await decodeRenderAudio(clock.dur, clock.ch, opts.audioChannel ? String(opts.audioChannel).toUpperCase() : null);
+  const AU = await decodeRenderAudio(
+    clock.dur,
+    clock.ch,
+    opts.audioChannel ? String(opts.audioChannel).toUpperCase() : null,
+    clock.take && perfRec.audio ? (perfRec.audio.offset || 0) + clock.start : 0
+  );
   const aBuf = AU.buf;
+  const takeWas = clock.take ? {loop:perfRec.loop, mode:perfRec.mode} : null;
+  const nativeRandom = Math.random;
+  if(clock.take){
+    perfReleaseAll(true);
+    perfRec.loop = false;
+    perfRec.mode = "play";
+    let sd = (opts.seed === undefined ? 1 : opts.seed) >>> 0;
+    Math.random = ()=>{ sd = (sd + 0x6D2B79F5) >>> 0; let t = sd; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W; canvas.height = H;
   /* This used to hold the whole file in one growing ArrayBuffer and then copy
@@ -280,7 +311,7 @@ async function offlineRender(opts){
      that are nobody's fault - a decoder giving up on a frame, the disk filling
      - and it has to put the machine back the way it found it when it does. */
   try{
-  if(!opts.skipPicker && window.showSaveFilePicker){
+  if(!opts.skipPicker && !opts.returnBlob && window.showSaveFilePicker){
     try{
       fileHandle = await window.showSaveFilePicker({suggestedName: suggested,
         types:[{description:"MP4 video", accept:{"video/mp4":[".mp4"]}}]});
@@ -420,29 +451,28 @@ async function offlineRender(opts){
   };
   frameNo = 0;
   const nudge = 0.25 / fps, tol = 0.65 / fps;
-  for(let i=0; i<total && !renderCancel; i++){
-    const t = i/fps;
-    applyAuto(t);
+  const seekChannels = async (t, tTake, frameIdx) => {
     for(const ch of CHANNELS){
       const S = SRC[ch], v = S.video;
       if(S.mode !== "file" || S.still) continue;
       if(v !== video && !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
       const d = effDur[ch] || v.duration, sp = startPts[ch] || 0;
-      let target = t, clampedHold = false;
+      const want = clock.take ? perfVideoTime(ch, tTake) : null;
+      let target = want !== null ? want : t, clampedHold = false;
       if(v.loop && d && isFinite(d)){
-        target = t % d;
+        target = ((target % d) + d) % d;
         if(target > d - 1e-5) target = 0;
-      } else if(d && isFinite(d) && t >= d - 1e-5){
+      } else if(d && isFinite(d) && target >= d - 1e-5){
         clampedHold = true;
       }
       const ms = maxSeek[ch];
       const maxLocal = (ms && isFinite(ms)) ? ms : ((d && isFinite(d)) ? Math.max(0, d - 0.001) : (target + nudge));
-      const localTo = Math.min(target + nudge, maxLocal);
-      const r = await seekRaw(v, sp + localTo, true);
+      const localTo = Math.min(Math.max(0, target) + (clock.take ? 0 : nudge), maxLocal);
+      const r = await seekRaw(v, sp + localTo, !clock.take);
       if(r.late) seekOverruns++;
       if(r.mediaTime !== null) lastMt[ch] = r.mediaTime;
       const st = lockStats[ch];
-      if(st){
+      if(st && frameIdx !== null && !clock.take){
         st.frames++;
         if(r.late) st.seekOverruns++;
         const rawMt = (lastMt[ch] !== null) ? lastMt[ch] : v.currentTime;
@@ -452,14 +482,35 @@ async function offlineRender(opts){
         if(bad){
           st.mismatches++;
           if(st.firstBadFrame < 0){
-            st.firstBadFrame = i;
+            st.firstBadFrame = frameIdx;
             st.firstExpected = +expected.toFixed(4);
             st.firstGot = +presented.toFixed(4);
           }
         }
       }
     }
+  };
+  if(clock.take){
+    /* PRE-ROLL: a feedback loop at the first frame holds what came before it.
+       Running the take for a while first, without recording, fills it the way
+       it was filled when the passage was played in place. */
+    const pre = Math.max(0, Math.min(clock.start, opts.preroll || 0));
+    engineReset();
+    perfSeek(clock.start - pre);
+    const nPre = Math.round(pre*fps);
+    for(let i=0; i<nPre && !renderCancel; i++){
+      const tt = clock.start - pre + i/fps;
+      await seekChannels(tt, tt, null);
+      renderFrame(t0 - pre + i/fps, 1/fps);
+    }
+    if(!nPre) perfSeek(clock.start);
+  }
+  for(let i=0; i<total && !renderCancel; i++){
+    const t = i/fps;
+    applyAuto(t);
+    await seekChannels(t, clock.take ? clock.start + t : t, i);
     renderFrame(t0+t, 1/fps);
+    if(opts.onFrame){ try{ opts.onFrame(i, t, total); }catch(e){ console.error(e); } }
     const vf = new VideoFrame(canvas, {timestamp: Math.round(i*1e6/fps), duration: Math.round(1e6/fps)});
     enc.encode(vf, {keyFrame: i%(fps*2)===0});
     vf.close();
@@ -496,8 +547,11 @@ async function offlineRender(opts){
       } else {
         parts.sort((a,b)=>a.position-b.position);
         const blob = new Blob(parts.map(x=>x.data), {type:"video/mp4"});
+        if(opts.returnBlob){ renderResult = blob; }
+        else {
         lastRenderUrl = URL.createObjectURL(blob);
         dl(lastRenderUrl, suggested);
+        }
         toast("Rendered "+total+" frames \u2192 MP4, "+(blob.size/1048576).toFixed(1)+" MB "+audioNote()+seekNote());
       }
     } else {
@@ -523,6 +577,8 @@ async function offlineRender(opts){
     canvas.width = oldW; canvas.height = oldH;
     ov.style.display = "none";
     offline = false; lastT = performance.now()/1000;
+    Math.random = nativeRandom;
+    if(takeWas){ perfRec.loop = takeWas.loop; perfRec.mode = "off"; refreshPerfUI(); }
     /* play() rejects rather than throws when the browser is not in the mood */
     for(const ch of CHANNELS){
       const S = SRC[ch];
@@ -531,6 +587,8 @@ async function offlineRender(opts){
       }
     }
   }
+  const out = renderResult; renderResult = null;
+  return out;
 }
 
 /* ---------------- init ---------------- */
@@ -706,6 +764,25 @@ if(OUTPUT_MODE){
        handler and nothing anywhere ever turned MIDI on, and the AUDIO REACT
        selector had no onchange — it was a mirror of the one on the AUDIO tab
        and changing it did nothing. */
+    { const pm = document.getElementById("btnPerfMode");
+      if(pm){
+        let perfPref = false;
+        try{ perfPref = localStorage.getItem("bendr.perfmode") === "1"; }catch(e){}
+        pm.classList.toggle("on", perfPref);
+        pm.textContent = "PERFORMANCE MODE: " + (perfPref ? "ON" : "OFF");
+        setPerfMode(perfPref);
+        pm.onclick = ()=>{
+          perfPref = !perfPref;
+          pm.classList.toggle("on", perfPref);
+          pm.textContent = "PERFORMANCE MODE: " + (perfPref ? "ON" : "OFF");
+          try{ localStorage.setItem("bendr.perfmode", perfPref ? "1" : "0"); }catch(e){}
+          setPerfMode(perfPref);
+          toast(perfPref
+            ? "Performance mode on \u2014 resolution and rate will step down on their own if frames fall behind"
+            : "Performance mode off");
+        };
+      }
+    }
     { const fb = document.getElementById("btnFlush");
       if(fb) fb.onclick = ()=>{ flushBuffers(); toast("Buffers flushed \u2014 feedback, flow, persistence and the frame ring"); }; }
     { const mb = document.getElementById("btnMidi");
@@ -900,9 +977,9 @@ if(OUTPUT_MODE){
       const c = ch || activeChan;
       if(k in mBase){
         if(strictPrefix) throw new Error("Master parameter \""+k+"\" is global and cannot take channel prefix \""+ch+":\"");
-        mBase[k] = v; refreshUI(); return true;
+        mBase[k] = v; bumpParams(); refreshUI(); return true;
       }
-      if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; refreshUI(); return true; }
+      if(chanBase[c] && k in chanBase[c]){ chanBase[c][k] = v; bumpParams(); refreshUI(); return true; }
       return false;
     },
     setChannel: (ch) => {
