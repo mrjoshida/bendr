@@ -4,6 +4,9 @@ import { CHANNELS, P, CLIST, MLIST } from "./params.js";
 import { CHAIN_STAGES, CLI_DISCRETE_SPECS, defaultSwitches, parseDiscreteValue } from "./discrete.js";
 import BI from "../interchange/index.js";
 
+export const BUSPAIR = { A: "B", B: "A", C: "D", D: "C" };
+export const SNAP_N = 8;
+
 let _paramsRev = 1;
 export function bumpParams() { _paramsRev++; }
 export function paramsRevision() { return _paramsRev; }
@@ -55,6 +58,7 @@ export function createInitialState() {
     offline: false,
     frameNo: 0,
     osdCounter: 0,
+    osdLast: "",
     vrollpos: { A: 0, B: 0, C: 0, D: 0 },
     humpos: { A: 0, B: 0, C: 0, D: 0 },
     procAR: 16 / 9,
@@ -108,6 +112,16 @@ export function setBase(id, v, ch) {
 export function getCur(id, ch) {
   const p = P[id];
   return p.master ? state.mCur[id] : state.chanCur[ch || state.activeChan][id];
+}
+
+export function snapshotAll() {
+  const st = { chan: {}, master: {} };
+  for (const ch of CHANNELS) {
+    st.chan[ch] = {};
+    for (const p of CLIST) st.chan[ch][p.id] = state.chanBase[ch][p.id];
+  }
+  for (const p of MLIST) st.master[p.id] = state.mBase[p.id];
+  return st;
 }
 
 export function copyChannel(from, to, mode, copySourceFn) {

@@ -153,3 +153,84 @@ test("src/gl/context.js compileShader reports the .glsl filename on failure", as
     (err) => err.message.includes("crt.frag.glsl") && err.message.includes("syntax error")
   );
 });
+
+test("src/presets/serializer.js has zero eval(), restores switches, migrates legacy patches, and preserves ext/_take", async () => {
+  const serSrc = fs.readFileSync(path.join(ROOT, "src/presets/serializer.js"), "utf8");
+  assert.equal(/\beval\s*\(/.test(serSrc), false, "serializer.js must never call eval()");
+
+  const { state } = await import("../src/core/state.js");
+  const { PRESETS } = await import("../src/presets/builtins.js");
+  const {
+    captureState, serializePatch, restoreState, migrateMixMode, resetGlobals, loadPatch,
+  } = await import("../src/presets/serializer.js");
+  const { pushHistory, undo, redo } = await import("../src/presets/undo.js");
+  const { randomizeAll } = await import("../src/presets/randomize.js");
+
+  assert.ok(Array.isArray(PRESETS) && PRESETS.length >= 40, "PRESETS must contain all built-in presets");
+
+  // resetGlobals sets meltMode* = 3
+  resetGlobals();
+  assert.equal(state.switches.meltMode, 3);
+  assert.equal(state.switches.meltMode2, 3);
+  assert.equal(state.switches.meltModeM, 3);
+
+  // restoreState restores switches without eval and defaults legacy pre-melt patches to meltMode = 0
+  const legacyPatch = {
+    chan: { A: { hue: 0.25 } },
+    master: { abMix: 0.6 },
+    fbWrap: 2,
+    scanRevH: true,
+    moshRecycle: true,
+    ilMode: 2,
+    mixMode: 14, // legacy chroma key -> key=3, mode=0, blend=0
+    ext: { customApp: { flag: 42 } },
+  };
+  loadPatch(legacyPatch);
+  assert.equal(state.switches.fbWrap, 2);
+  assert.equal(state.switches.scanRevH, true);
+  assert.equal(state.switches.moshRecycle, true);
+  assert.equal(state.switches.ilMode, 2);
+  assert.equal(state.switches.mixMode, 0);
+  assert.equal(state.switches.mixKey, 3);
+  assert.equal(state.switches.meltMode, 0, "pre-melt patch must default meltMode to 0");
+  assert.equal(state.switches.meltMode2, 0);
+  assert.equal(state.switches.meltModeM, 0);
+  assert.equal(state.chanBase.A.hue, 0.25);
+  assert.equal(state.mBase.abMix, 0.6);
+
+  // migrateMixMode handles blend 15..19
+  const legBlend = { mixMode: 16, mixMode2: 13, mixModeM: 5 };
+  migrateMixMode(legBlend);
+  assert.equal(legBlend.mixMode, 0);
+  assert.equal(legBlend.mixBlend, 3);
+  assert.equal(legBlend.mixKey2, 1);
+  assert.equal(legBlend.mixModeM, 5);
+
+  // captureState _take is non-enumerable; serializePatch preserves ext
+  const cs = captureState();
+  assert.equal(Object.prototype.propertyIsEnumerable.call(cs, "_take"), false);
+  assert.ok("_take" in cs);
+  const ser = serializePatch();
+  assert.equal(ser.app, "bendr");
+  assert.equal(ser.v, 5);
+  assert.deepEqual(ser.ext, { customApp: { flag: 42 } });
+  assert.equal("_take" in ser, false);
+
+  // undo / redo round-trip
+  pushHistory();
+  state.chanBase.A.hue = 0.77;
+  state.switches.fbWrap = 1;
+  undo();
+  assert.equal(state.chanBase.A.hue, 0.25);
+  assert.equal(state.switches.fbWrap, 2);
+  redo();
+  assert.equal(state.chanBase.A.hue, 0.77);
+  assert.equal(state.switches.fbWrap, 1);
+
+  // randomizeAll leaves grade and guard parameters untouched
+  state.mBase.gradeExposure = 0.42;
+  state.mBase.gradeMix = 0.88;
+  randomizeAll();
+  assert.equal(state.mBase.gradeExposure, 0.42);
+  assert.equal(state.mBase.gradeMix, 0.88);
+});

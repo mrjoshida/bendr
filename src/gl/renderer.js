@@ -44,7 +44,7 @@ const anaPrev = new Float32Array(576);
 let mdAvg = 0.02, motionPeak = 0.05, cutV = 0;
 
 let osdCanvas = null, osdCtx = null, osdTex = null;
-let osdLast = "", osdBlink = 0, osdPrevNow = -1;
+let osdBlink = 0, osdPrevNow = -1;
 
 const scopePix = new Uint8Array(SCOPE_W * SCOPE_H * 4);
 let scopeRT = null, scopeAt = 0;
@@ -895,8 +895,8 @@ export function updateOSD(now) {
     : sw.osdDate === 1 ? (p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear())
     : (p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear() + "  " + p2(d.getHours()) + ":" + p2(d.getMinutes()));
   const key = mode + "|" + osdCount(state.osdCounter) + "|" + datestr + "|" + state.mCur.osdSize.toFixed(2) + "|" + osdBlink;
-  if (key === osdLast) return;
-  osdLast = key;
+  if (key === state.osdLast) return;
+  state.osdLast = key;
   const g = osdCtx;
   g.clearRect(0, 0, OSD_W, OSD_H);
   const sc = state.mCur.osdSize;
