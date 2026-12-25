@@ -645,3 +645,70 @@ test("fork features: film grain model, mixAlphaLaw, MIDI Auto-Map, and window.__
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("bendr-desktop synchronous classic-<script> injection contract", { skip }, async () => {
+  const htmlPath = path.resolve(HERE, "..", "index.html");
+  const html = fs.readFileSync(htmlPath, "utf8");
+  assert.equal(/<script[^>]+type\s*=\s*["']module["']/i.test(html), false, "index.html must emit classic IIFE <script>, never type=module");
+  const bodyClose = html.lastIndexOf("</body>");
+  assert.ok(bodyClose > 0, "index.html must contain closing </body> tag");
+
+  const probeScript = `<script id="bendr-desktop-bridge">
+    (function() {
+      const cs = getComputedStyle(document.documentElement);
+      const cssVars = ["--panel2","--line","--dim","--txt","--font","--red"]
+        .map(v => [v, cs.getPropertyValue(v).trim()]);
+      let midiSyncOn = false, midiSyncOff = false;
+      if (typeof window.onMidi === "function" && window.__bendr && window.__bendr._test) {
+        window.onMidi({ data: [0x90, 36, 127], timeStamp: 10 });
+        midiSyncOn = window.__bendr._test.modState.bendHeld.sync === true;
+        window.onMidi({ data: [0x80, 36, 0], timeStamp: 20 });
+        midiSyncOff = window.__bendr._test.modState.bendHeld.sync === false;
+      }
+      window.__desktopProbe = {
+        onMidi: typeof window.onMidi,
+        getOutputStream: typeof window.__getOutputStream,
+        tick: typeof window.__tick,
+        bendr: typeof window.__bendr,
+        api: typeof window.BENDR_API,
+        interchange: typeof window.BENDR_INTERCHANGE,
+        btnPop: Boolean(document.getElementById("btnPop")),
+        cssVars: Object.fromEntries(cssVars),
+        midiSyncOn,
+        midiSyncOff,
+      };
+    })();
+  </script>`;
+
+  const injected = html.slice(0, bodyClose) + probeScript + "\n" + html.slice(bodyClose);
+  const tmpHtml = path.join(os.tmpdir(), `bendr-desktop-contract-${Date.now()}.html`);
+  fs.writeFileSync(tmpHtml, injected, "utf8");
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.addInitScript(() => {
+      try { localStorage.setItem("bendr.seen", "1"); } catch (_) {}
+      window.requestAnimationFrame = () => 0;
+    });
+    await page.goto("file://" + tmpHtml, { waitUntil: "load" });
+    const probe = await page.evaluate(() => window.__desktopProbe);
+    assert.ok(probe, "injected bridge script must execute synchronously before </body>");
+    assert.equal(probe.onMidi, "function");
+    assert.equal(probe.getOutputStream, "function");
+    assert.equal(probe.tick, "function");
+    assert.equal(probe.bendr, "object");
+    assert.equal(probe.api, "object");
+    assert.equal(probe.interchange, "object");
+    assert.equal(probe.btnPop, true);
+    for (const v of ["--panel2", "--line", "--dim", "--txt", "--font", "--red"]) {
+      assert.ok(probe.cssVars[v].length > 0, `CSS var ${v} must be defined`);
+    }
+    assert.equal(probe.midiSyncOn, true);
+    assert.equal(probe.midiSyncOff, true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    try { fs.unlinkSync(tmpHtml); } catch (_) {}
+  }
+});
