@@ -137,3 +137,19 @@ test("src/shell/template.html and modular CSS bundle cleanly with required deskt
     assert.ok(css.includes(v), `bundled CSS missing custom property ${v}`);
   }
 });
+
+test("src/gl/context.js compileShader reports the .glsl filename on failure", async () => {
+  const { compileShader } = await import("../src/gl/context.js");
+  const fakeGl = {
+    COMPILE_STATUS: 0x8B81,
+    createShader: () => ({ id: 1 }),
+    shaderSource: () => {},
+    compileShader: () => {},
+    getShaderParameter: () => false,
+    getShaderInfoLog: () => "ERROR: 0:12: syntax error",
+  };
+  assert.throws(
+    () => compileShader(fakeGl, 0x8B30, "bad glsl", "crt.frag.glsl"),
+    (err) => err.message.includes("crt.frag.glsl") && err.message.includes("syntax error")
+  );
+});
