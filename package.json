@@ -1,0 +1,16 @@
+{
+  "name": "bendr",
+  "version": "39.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Circuit-bent browser and headless WebGL2 video processor",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "test": "node --test tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs tests/golden_parity.test.mjs",
+    "test:unit": "node --test tests/interchange.test.mjs tests/schema.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
