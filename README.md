@@ -261,47 +261,64 @@ The tempo can be typed as well as tapped. Click the number beside TAP and type i
 
 ## Development
 
-Source lives in `src/` as thirteen parts plus a vendored MP4 muxer. They are concatenated, in order, into a single `<script>`, which is what lets a later part use a `const` from an earlier one with no imports, no bundler and no module loader — and is why the file still runs from `file://` with the network off.
+Source lives in `src/` as domain-oriented ES modules plus raw `.glsl` shader files and a vendored MP4 muxer. `scripts/build.mjs` bundles everything via esbuild into the standalone single-file `index.html` (which still runs directly from `file://` with the network off), builds the pure ESM `bendr-interchange.mjs` module, and generates the machine-readable `dist/params_schema.json` registry.
 
-| part | what is in it |
+| directory | what is in it |
 |---|---|
-| `p1_shell.html` | markup, all the CSS, the help overlay |
-| `p19_interchange.js` | `BENDR_INTERCHANGE`: the patch and take formats, the grade maths, the frame guard, media hashing. Pure, no DOM; also built as `bendr-interchange.mjs` for other apps |
-| `p20_shaders.js` | GLSL source strings, nothing else |
-| `p21_params.js` | section table, parameter registry, get/set |
-| `p22_help.js` | per-parameter and per-section help text |
-| `p23_gl.js` | context, programs, render targets, uniforms |
-| `p3_mod_ui.js` | modulation engine, audio, panel and dock construction |
-| `p40_presets.js` | presets, state capture and restore, undo |
-| `p41_sources.js` | file, camera, screen, pattern, text, synth, re-entry |
-| `p42_capture.js` | recording, stills, multiview, snapshots, performance recorder |
-| `p43_render.js` | sync model, render loop, deck display |
-| `p43g_grade.js` | GRADE (the finishing grade) and FRAME GUARD |
-| `p44_offline.js` | offline MP4 render, MIDI, keyboard, init |
-| `p45_api.js` | `BENDR_API`, the live link to other apps, the media panel |
+| `src/interchange/` | `BENDR_INTERCHANGE`: pure patch and take formats, grade math, frame guard, and media hashing (no DOM; also built as `bendr-interchange.mjs`) |
+| `src/core/` | `version.js`, parameter registry (`params.js`), discrete switch specs & `__flush` parser (`discrete.js`), help text (`help.js`), seeded Mulberry32 PRNG (`prng.js`), mutable state (`state.js`), and cross-subsystem `hooks.js` |
+| `src/shell/` | HTML shell (`template.html`) and modular CSS (`styles/`) |
+| `src/gl/` | WebGL2 context, `RGBA8`/`RGBA16F` target pool, seeded PLL sync model, 25 raw `.glsl` shaders (`shaders/`), GRADE + FRAME GUARD pass, and main render loop |
+| `src/audio/` | WebAudio engine, stem splitter, and modulation engine |
+| `src/sources/` | Channel source manager, content-addressed media bin, pattern/text/GLSL generators, and deck transport |
+| `src/presets/` | Built-in presets, v5 patch serializer/migrator, undo/redo, and channel/section randomizer |
+| `src/capture/` | Live recording, stills, pop-out output window, snapshots, performance takes, codec mosh, and offline WebCodecs + raw frame renderer |
+| `src/io/` | MIDI + Auto-Map, keyboard shortcuts, autosave, `BENDR_API` live link, and headless bridge (`window.__bendr`) |
+| `src/ui/` | Panel, chain rail, mix strip, scopes, modulation matrix/page, docks, and help modal |
+| `cli/` | Headless Playwright CLI renderer (`cli/bendr-render.js`, with compatibility shim at `scripts/bendr-render.js`) |
 
-Build the single-file `index.html` with:
+Build `index.html`, `bendr-interchange.mjs`, and `dist/params_schema.json` with:
 
-```
-python3 build.py
+```bash
+npm ci
+npm run build
 ```
 
-The build syntax-checks the concatenated script, prints the version, the gzipped size and a hash, fails on a size budget, and prints where each part landed so a line number in a stack trace can be resolved by eye. The version lives in exactly one place, `BENDR_VERSION` at the top of `p21_params.js`, and is written into the header and the manual at boot; the build fails if it is missing.
+The build syntax-checks the bundled script, prints the version, gzipped size, and content hash, and verifies zero syntax errors. The version lives in `src/core/version.js` (`BENDR_VERSION`) and is written into the header and manual at boot.
 
-Recording and the offline render both work at the **processing resolution**, not the window size, and the bitrate scales with the pixel rate — glitch material is close to the worst case an encoder ever sees.
+Recording and offline renders work at the **processing resolution**, not the window size, and the bitrate scales with the pixel rate (glitch material is close to the worst case an encoder ever sees).
 
-Tests live in `tests/` and run with Node's own runner after a build:
+### Headless CLI
 
+Render deterministic stills, MP4s, 16-bit PNG sequences, or 10-bit Apple ProRes from the terminal:
+
+```bash
+node cli/bendr-render.js \
+  --channel A=input.mp4 \
+  --param A:tear=0.35 --param grainModel=2 \
+  --automate curves.json --seed 42 \
+  --width 1920 --height 1080 --fps 24 --duration 4 \
+  --float16 --out-prores out.mov
 ```
-python3 build.py
-node --test --test-concurrency=1 tests/*.test.mjs
+
+Key CLI options:
+- `--automate <curves.json>`: time-varying continuous curves (`[t, val]`), step-hold discrete mixer keys, and declarative `"__flush": [t1, t2]` cut timestamps that clear feedback, flow, and persistence buffers cleanly on hard edits.
+- `--seed <int>`: seeds the Mulberry32 PRNG for bit-reproducible sync-stage (`sig`) and offline renders.
+- `--float16`: upgrades internal FBOs, time-displace history, CRT, and GRADE passes to `RGBA16F` half-float precision.
+- `--out <file.mp4>`, `--png <file.png>`, `--out-frames <dir>` (16-bit PNG when paired with `--float16`), and `--out-prores <file.mov>` (`--prores-profile hq|4444`, piped directly to `ffmpeg`).
+
+### Tests
+
+Tests live in `tests/` and run via Node's test runner after a build:
+
+```bash
+npm run build
+npm test
 ```
 
-`interchange.test.mjs` needs nothing but Node. `app.test.mjs` drives the built `index.html` in Chromium through Playwright (`npm install --no-save playwright && npx playwright install chromium`) and is skipped when Playwright is not installed. CI runs both on every push and pull request, and fails if `index.html` or `bendr-interchange.mjs` was not rebuilt.
+`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes the unit, integration, and `bendr-desktop` injection contract suites.
 
-Other apps talk to BENDR through `BENDR_API`, the live link, or a patch file: `docs/API.md` is the reference.
-
-`test/e2e-example.js` shows how the app is exercised headlessly with Playwright. Note that the canvas is created without `preserveDrawingBuffer`, so reading a frame back has to happen inside the frame callback: `await page.evaluate(() => window.__grab())` returns a data URL captured at the right moment.
+Other apps talk to BENDR through `BENDR_API`, the live link, `dist/params_schema.json`, or a patch file: `docs/API.md` is the reference.
 
 ## License
 
