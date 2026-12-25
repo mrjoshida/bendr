@@ -4,6 +4,7 @@ import { CHANNELS, P } from "../core/params.js";
 import { state } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas, getGL, getPrograms, U } from "./context.js";
+import { targets, makeRT, freeRT } from "./targets.js";
 import { drawQuad } from "./uniforms.js";
 
 export const GRADE_PAL_MAX = 32;
@@ -93,31 +94,46 @@ export function gradeAdvance(dt) {
   state.gradeHuePhase -= Math.floor(state.gradeHuePhase);
 }
 
-export function gradePass(dt) {
+export function gradePass(dt, srcRT16 = null) {
   gradeAdvance(dt);
   const f = gradeNow();
   state.gradeLast = f;
-  if (!f || state.ctxLost) return;
+  if (!f || state.ctxLost) return srcRT16;
   const gl = getGL();
   const canvas = getCanvas();
-  const w = canvas.width, h = canvas.height;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.activeTexture(gl.TEXTURE0);
-  if (!gradeTex || gradeW !== w || gradeH !== h) {
-    if (gradeTex) gl.deleteTexture(gradeTex);
-    gradeTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, gradeTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gradeW = w;
-    gradeH = h;
+  const w = srcRT16 ? srcRT16.w : canvas.width;
+  const h = srcRT16 ? srcRT16.h : canvas.height;
+  let outRT = null;
+  if (srcRT16) {
+    if (targets.gradeOut16 && (targets.gradeOut16.w !== w || targets.gradeOut16.h !== h)) {
+      freeRT(targets.gradeOut16);
+      targets.gradeOut16 = null;
+    }
+    if (!targets.gradeOut16) targets.gradeOut16 = makeRT(w, h, true);
+    outRT = targets.gradeOut16;
+    if (!outRT) return srcRT16;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outRT.fbo);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcRT16.tex);
   } else {
-    gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    if (!gradeTex || gradeW !== w || gradeH !== h) {
+      if (gradeTex) gl.deleteTexture(gradeTex);
+      gradeTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gradeW = w;
+      gradeH = h;
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+    }
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
   }
-  gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
   const blend = gl.isEnabled(gl.BLEND);
   if (blend) gl.disable(gl.BLEND);
   gl.viewport(0, 0, w, h);
@@ -154,6 +170,7 @@ export function gradePass(dt) {
   gl.uniform3fv(U(pr, "u_pal[0]"), gradePalBuf);
   drawQuad();
   if (blend) gl.enable(gl.BLEND);
+  return outRT;
 }
 
 export function gradeGuardState() {

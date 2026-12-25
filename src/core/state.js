@@ -56,6 +56,7 @@ export function createInitialState() {
     multiView: false,
     bypass: 0,
     offline: false,
+    floatRT: false,
     frameNo: 0,
     osdCounter: 0,
     osdLast: "",

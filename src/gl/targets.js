@@ -44,6 +44,9 @@ export const targets = {
   scanRT: null,
   fieldPrev: null,
   fieldOut: null,
+  out16: null,
+  gradeOut16: null,
+  finalOut16: null,
   srcTex: {},
   blackTex: null,
   dispTex: null,
@@ -69,11 +72,12 @@ export function rasterFor(res, ar) {
     : { w: evenPx(res), h: evenPx(res / ar) };
 }
 
-export function makeRT(w, h, float16 = false) {
+export function makeRT(w, h, float16 = state.floatRT) {
   const gl = getGL();
+  const useFloat = Boolean(float16 && hasFloatRT());
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  if (float16 && hasFloatRT()) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  if (useFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
   else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -91,14 +95,16 @@ export function makeRT(w, h, float16 = false) {
     gl.deleteFramebuffer(fbo);
     return null;
   }
-  return { tex, fbo, w, h };
+  return { tex, fbo, w, h, float16: useFloat };
 }
 
 export function makeHistArray(w, h, n) {
   const gl = getGL();
+  const useFloat = Boolean(state.floatRT && hasFloatRT());
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  if (useFloat) gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA16F, w, h, n, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  else gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -221,6 +227,8 @@ export function flushBuffers() {
   if (targets.busHist1) clearRT(targets.busHist1);
   if (targets.busHist2) clearRT(targets.busHist2);
   if (targets.mixHist) clearRT(targets.mixHist);
+  if (targets.out16) clearRT(targets.out16);
+  if (targets.gradeOut16) clearRT(targets.gradeOut16);
   if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
@@ -245,6 +253,9 @@ export function allocRTs() {
   freeRT(targets.busHist1);
   freeRT(targets.busHist2);
   freeRT(targets.mixHist);
+  freeRT(targets.out16);
+  freeRT(targets.gradeOut16);
+  targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
   rtFailed = false;
   targets.scratch1 = makeRT(state.procW, state.procH);
   targets.scratch2 = makeRT(state.procW, state.procH);

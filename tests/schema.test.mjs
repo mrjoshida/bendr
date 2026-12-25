@@ -459,4 +459,20 @@ test("declarative __flush cut events parse and validate across discrete, offline
   const valid = { "A:hue": [[0, 0], [1, 0.5]], __flush: [0.5, [0.9, 1]] };
   assert.doesNotThrow(() => validateAutomateMap(valid));
   assert.doesNotThrow(() => validateAutomate(valid));
+
+  const { parseArgs } = await import("../cli/bendr-render.js");
+  const parsed = parseArgs([
+    "node", "cli/bendr-render.js",
+    "--seed", "42",
+    "--float16",
+    "--out-frames", "/tmp/f",
+    "--out-prores", "/tmp/out.mov",
+    "--prores-profile", "4444",
+  ]);
+  assert.equal(parsed.seed, 42);
+  assert.equal(parsed.float16, true);
+  assert.equal(parsed.outFrames, "/tmp/f");
+  assert.equal(parsed.outProres, "/tmp/out.mov");
+  assert.equal(parsed.proresProfile, "4444");
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--out-prores", "/tmp/a.mov", "--prores-profile", "bad"]), /Invalid --prores-profile/);
 });

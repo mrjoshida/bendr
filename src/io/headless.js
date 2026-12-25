@@ -4,7 +4,7 @@ import { CHANNELS, P } from "../core/params.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
-import { getCanvas, getGL } from "../gl/context.js";
+import { getCanvas, getGL, hasFloatRT } from "../gl/context.js";
 import { targets, allocRTs, clearRT, flushBuffers, setProcRes } from "../gl/targets.js";
 import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
@@ -22,9 +22,74 @@ import { snapCapture } from "../capture/snapshots.js";
 import {
   perfRec, perfStart, perfStop, perfPlay, perfSeek, perfClear, perfRelease, perfRestoreKey, perfClearKey, updatePerf,
 } from "../capture/perf_take.js";
-import { validateAutomateMap, offlineRender, getLastOfflineStats } from "../capture/offline_render.js";
+import {
+  validateAutomateMap, offlineRender, getLastOfflineStats,
+  beginRawSession, stepRawSession, endRawSession,
+} from "../capture/offline_render.js";
 import { link, refreshLinkUI } from "./api.js";
 import { toggleAutoMap, setAutoMapModeForTest, onMidi } from "./midi.js";
+
+function bytesToBase64(u8) {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < u8.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + CHUNK, u8.length)));
+  }
+  return btoa(bin);
+}
+
+let _readF32 = null;
+let _readU16 = null;
+let _readU8 = null;
+let _readU8Flip = null;
+
+function readFramePixels(want16) {
+  const gl = getGL();
+  const canvas = getCanvas();
+  if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
+  const rt = (state.floatRT && targets.finalOut16) ? targets.finalOut16 : null;
+  const w = rt ? rt.w : canvas.width;
+  const h = rt ? rt.h : canvas.height;
+  const n = w * h * 4;
+  if (want16) {
+    if (!_readU16 || _readU16.length !== n) _readU16 = new Uint16Array(n);
+    const rowLen = w * 4;
+    if (rt) {
+      if (!_readF32 || _readF32.length !== n) _readF32 = new Float32Array(n);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, _readF32);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      for (let y = 0; y < h; y++) {
+        const srcOff = (h - 1 - y) * rowLen;
+        const dstOff = y * rowLen;
+        for (let i = 0; i < rowLen; i++) {
+          const v = _readF32[srcOff + i];
+          _readU16[dstOff + i] = v <= 0 ? 0 : (v >= 1 ? 65535 : ((v * 65535 + 0.5) | 0));
+        }
+      }
+      return { width: w, height: h, float16: true, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+    }
+    if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+    for (let y = 0; y < h; y++) {
+      const srcOff = (h - 1 - y) * rowLen;
+      const dstOff = y * rowLen;
+      for (let i = 0; i < rowLen; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+    }
+    return { width: w, height: h, float16: false, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+  }
+  if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
+  if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+  const rowLen = w * 4;
+  for (let y = 0; y < h; y++) {
+    const srcOff = (h - 1 - y) * rowLen;
+    _readU8Flip.set(_readU8.subarray(srcOff, srcOff + rowLen), y * rowLen);
+  }
+  return { width: w, height: h, float16: false, b64: bytesToBase64(_readU8Flip) };
+}
 
 export function createHeadlessBridge() {
   return {
@@ -135,6 +200,23 @@ export function createHeadlessBridge() {
     setSeed: (seed) => {
       setSyncSeed(seed);
     },
+    setFloat16: (on) => {
+      const next = Boolean(on) && hasFloatRT();
+      if (state.floatRT !== next) {
+        state.floatRT = next;
+        allocRTs();
+      }
+      return state.floatRT;
+    },
+    isFloat16: () => Boolean(state.floatRT && hasFloatRT()),
+    readFrame16: () => readFramePixels(true),
+    readFrame8: () => readFramePixels(false),
+    beginRawRender: (o) => beginRawSession(o || {}),
+    stepRawFrame: async (i, want16) => {
+      await stepRawSession(i);
+      return readFramePixels(Boolean(want16));
+    },
+    endRawRender: () => endRawSession(),
     renderAt: (t, dt) => {
       state.offline = true;
       const canvas = getCanvas();

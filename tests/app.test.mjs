@@ -936,3 +936,95 @@ test("declarative __flush in offlineRender clears feedback trails on cut boundar
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("RGBA16F mode preserves >8-bit precision through CRT + GRADE and CLI exports 16-bit PNG + 10-bit ProRes", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(() => {
+    const B = window.__bendr;
+    const enabled = B.setFloat16(true);
+    B.setSize(320, 180);
+    B.setSource("A", "synth");
+    B.setParam("gradeMix", 1);
+    B.setParam("gradeExposure", 0.25);
+    B.setSeed(11);
+    B.resetEngine();
+    B.renderAt(10, 1 / 30);
+    const frame = B.readFrame16();
+    const bin = atob(frame.b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const u16 = new Uint16Array(bytes.buffer);
+    const unique16 = new Set();
+    let nonMultipleOf257 = 0;
+    for (let i = 0; i < u16.length; i += 4) {
+      unique16.add(u16[i]);
+      if (u16[i] % 257 !== 0) nonMultipleOf257++;
+    }
+    B.setFloat16(false);
+    B.setSeed(null);
+    return {
+      enabled,
+      float16: frame.float16,
+      byteLen: bytes.length,
+      expectedBytes: 320 * 180 * 8,
+      uniqueR: unique16.size,
+      nonMultipleOf257,
+    };
+  });
+  assert.equal(res.enabled, true, "EXT_color_buffer_float should enable RGBA16F mode");
+  assert.equal(res.float16, true, "readFrame16 must report float16=true");
+  assert.equal(res.byteLen, res.expectedBytes);
+  assert.ok(res.nonMultipleOf257 > 1000, `expected genuine >8-bit values (non-multiples of 257), got ${res.nonMultipleOf257}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  // CLI end-to-end check for --float16 --out-frames (16-bit PNG) + --out-prores (10-bit ProRes) when ffmpeg is installed
+  let hasFfmpeg = false;
+  try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); hasFfmpeg = true; } catch (_) {}
+  if (!hasFfmpeg) return;
+
+  const rootDir = path.resolve(HERE, "..");
+  const stamp = Date.now();
+  const framesDir = path.join(os.tmpdir(), `bendr-frames16-${stamp}`);
+  const movOut = path.join(os.tmpdir(), `bendr-prores-${stamp}.mov`);
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(rootDir, "scripts/bendr-render.js"),
+        "--source", "synth",
+        "--param", "gradeMix=1",
+        "--param", "gradeExposure=0.2",
+        "--seed", "42",
+        "--float16",
+        "--width", "160",
+        "--height", "90",
+        "--fps", "10",
+        "--duration", "0.3",
+        "--warmup", "2",
+        "--out-frames", framesDir,
+        "--out-prores", movOut,
+      ],
+      { cwd: rootDir, env: process.env, stdio: "pipe", timeout: 120000 }
+    );
+    const png1 = path.join(framesDir, "frame_000001.png");
+    const png3 = path.join(framesDir, "frame_000003.png");
+    assert.ok(fs.existsSync(png1) && fs.existsSync(png3), "CLI must emit 3 PNG frames");
+    const hdr = fs.readFileSync(png1);
+    // PNG IHDR bit depth is at byte offset 24 (8-byte sig + 4 len + 4 'IHDR' + 4 w + 4 h)
+    assert.equal(hdr[24], 16, `expected 16-bit PNG output (IHDR bit depth=${hdr[24]})`);
+    assert.ok(fs.existsSync(movOut) && fs.statSync(movOut).size > 2000, "CLI must emit ProRes MOV");
+    const probe = execFileSync(
+      "ffprobe",
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,nb_frames", "-of", "json", movOut],
+      { encoding: "utf8" }
+    );
+    const info = JSON.parse(probe).streams[0];
+    assert.equal(info.codec_name, "prores");
+    assert.equal(info.pix_fmt, "yuv422p10le");
+    assert.equal(Number(info.nb_frames), 3);
+  } finally {
+    try { fs.rmSync(framesDir, { recursive: true, force: true }); } catch (_) {}
+    try { fs.unlinkSync(movOut); } catch (_) {}
+  }
+});

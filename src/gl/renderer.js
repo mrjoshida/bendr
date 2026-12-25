@@ -3,7 +3,7 @@ import { CHANNELS } from "../core/params.js";
 import { MIXP, MIXP_EDGE, MIXBUS } from "../core/discrete.js";
 import { state, getCur } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
-import { getCanvas, getGL, getPrograms, U } from "./context.js";
+import { getCanvas, getGL, getPrograms, hasFloatRT, U } from "./context.js";
 import {
   TD_LAYERS, SROWS, targets, makeRT, makeHistArray, freeRT, ensureShared,
   ensureRing, ensureChanRT, clearRT, degradeRes, setProcRes, chanOutTex, feedTex,
@@ -808,7 +808,17 @@ export function renderFrame(now, dt) {
   }
   if (mCur.osdShow > 0.003) updateOSD(now, dt);
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const useOut16 = Boolean(state.floatRT && hasFloatRT());
+  if (useOut16) {
+    if (targets.out16 && (targets.out16.w !== canvas.width || targets.out16.h !== canvas.height)) {
+      freeRT(targets.out16);
+      targets.out16 = null;
+    }
+    if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
+  }
+  const activeOut16 = (useOut16 && targets.out16) ? targets.out16 : null;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, activeOut16 ? activeOut16.fbo : null);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.useProgram(progs.CRT.prog);
   gl.uniform2f(U(progs.CRT, "u_res"), canvas.width, canvas.height);
@@ -871,7 +881,14 @@ export function renderFrame(now, dt) {
     }
   }
 
-  gradePass(dt);
+  if (activeOut16) {
+    const final16 = gradePass(dt, activeOut16) || activeOut16;
+    targets.finalOut16 = final16;
+    runPass(progs.COPY, final16.tex, null, canvas.width, canvas.height, null, "A");
+  } else {
+    targets.finalOut16 = null;
+    gradePass(dt);
+  }
   frameEnd(now, dt);
 }
 

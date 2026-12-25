@@ -6053,6 +6053,7 @@ video {
       multiView: false,
       bypass: 0,
       offline: false,
+      floatRT: false,
       frameNo: 0,
       osdCounter: 0,
       osdLast: "",
@@ -6702,6 +6703,9 @@ ${log}`;
     scanRT: null,
     fieldPrev: null,
     fieldOut: null,
+    out16: null,
+    gradeOut16: null,
+    finalOut16: null,
     srcTex: {},
     blackTex: null,
     dispTex: null,
@@ -6732,11 +6736,12 @@ ${log}`;
   function rasterFor(res, ar) {
     return ar >= 1 ? { w: evenPx(res * ar), h: evenPx(res) } : { w: evenPx(res), h: evenPx(res / ar) };
   }
-  function makeRT(w, h, float16 = false) {
+  function makeRT(w, h, float16 = state.floatRT) {
     const gl = getGL();
+    const useFloat = Boolean(float16 && hasFloatRT());
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    if (float16 && hasFloatRT()) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (useFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -6754,13 +6759,15 @@ ${log}`;
       gl.deleteFramebuffer(fbo);
       return null;
     }
-    return { tex, fbo, w, h };
+    return { tex, fbo, w, h, float16: useFloat };
   }
   function makeHistArray(w, h, n) {
     const gl = getGL();
+    const useFloat = Boolean(state.floatRT && hasFloatRT());
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (useFloat) gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA16F, w, h, n, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -6874,6 +6881,8 @@ ${log}`;
     if (targets.busHist1) clearRT(targets.busHist1);
     if (targets.busHist2) clearRT(targets.busHist2);
     if (targets.mixHist) clearRT(targets.mixHist);
+    if (targets.out16) clearRT(targets.out16);
+    if (targets.gradeOut16) clearRT(targets.gradeOut16);
     if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   function allocRTs() {
@@ -6897,6 +6906,9 @@ ${log}`;
     freeRT(targets.busHist1);
     freeRT(targets.busHist2);
     freeRT(targets.mixHist);
+    freeRT(targets.out16);
+    freeRT(targets.gradeOut16);
+    targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
     rtFailed = false;
     targets.scratch1 = makeRT(state.procW, state.procH);
     targets.scratch2 = makeRT(state.procW, state.procH);
@@ -7262,31 +7274,46 @@ ${log}`;
     state.gradeHuePhase += dt * cyc * Math.max(0, Math.min(1, state.mCur.gradeMix)) * (state.bpm / 60) / 32;
     state.gradeHuePhase -= Math.floor(state.gradeHuePhase);
   }
-  function gradePass(dt) {
+  function gradePass(dt, srcRT16 = null) {
     gradeAdvance(dt);
     const f = gradeNow();
     state.gradeLast = f;
-    if (!f || state.ctxLost) return;
+    if (!f || state.ctxLost) return srcRT16;
     const gl = getGL();
     const canvas = getCanvas();
-    const w = canvas.width, h = canvas.height;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.activeTexture(gl.TEXTURE0);
-    if (!gradeTex || gradeW !== w || gradeH !== h) {
-      if (gradeTex) gl.deleteTexture(gradeTex);
-      gradeTex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, gradeTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gradeW = w;
-      gradeH = h;
+    const w = srcRT16 ? srcRT16.w : canvas.width;
+    const h = srcRT16 ? srcRT16.h : canvas.height;
+    let outRT = null;
+    if (srcRT16) {
+      if (targets.gradeOut16 && (targets.gradeOut16.w !== w || targets.gradeOut16.h !== h)) {
+        freeRT(targets.gradeOut16);
+        targets.gradeOut16 = null;
+      }
+      if (!targets.gradeOut16) targets.gradeOut16 = makeRT(w, h, true);
+      outRT = targets.gradeOut16;
+      if (!outRT) return srcRT16;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, outRT.fbo);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, srcRT16.tex);
     } else {
-      gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      if (!gradeTex || gradeW !== w || gradeH !== h) {
+        if (gradeTex) gl.deleteTexture(gradeTex);
+        gradeTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gradeW = w;
+        gradeH = h;
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, gradeTex);
+      }
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
     }
-    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
     const blend = gl.isEnabled(gl.BLEND);
     if (blend) gl.disable(gl.BLEND);
     gl.viewport(0, 0, w, h);
@@ -7323,6 +7350,7 @@ ${log}`;
     gl.uniform3fv(U(pr, "u_pal[0]"), gradePalBuf);
     drawQuad();
     if (blend) gl.enable(gl.BLEND);
+    return outRT;
   }
   function gradeGuardState() {
     const ch = {};
@@ -8258,7 +8286,16 @@ ${log}`;
       }
     }
     if (mCur.osdShow > 3e-3) updateOSD(now, dt);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const useOut16 = Boolean(state.floatRT && hasFloatRT());
+    if (useOut16) {
+      if (targets.out16 && (targets.out16.w !== canvas.width || targets.out16.h !== canvas.height)) {
+        freeRT(targets.out16);
+        targets.out16 = null;
+      }
+      if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
+    }
+    const activeOut16 = useOut16 && targets.out16 ? targets.out16 : null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, activeOut16 ? activeOut16.fbo : null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(progs.CRT.prog);
     gl.uniform2f(U(progs.CRT, "u_res"), canvas.width, canvas.height);
@@ -8320,7 +8357,14 @@ ${log}`;
         drawQuad();
       }
     }
-    gradePass(dt);
+    if (activeOut16) {
+      const final16 = gradePass(dt, activeOut16) || activeOut16;
+      targets.finalOut16 = final16;
+      runPass(progs.COPY, final16.tex, null, canvas.width, canvas.height, null, "A");
+    } else {
+      targets.finalOut16 = null;
+      gradePass(dt);
+    }
     frameEnd(now, dt);
   }
   function osdCount(t) {
@@ -14946,6 +14990,305 @@ ${log}`;
       };
     }
   }
+  var rawSession = null;
+  async function beginRawSession(opts = {}) {
+    if (rawSession) endRawSession();
+    validateAutomateMap(opts.automate);
+    let clock = renderClock(opts);
+    if (clock && opts.duration > 0) clock = { ...clock, dur: +opts.duration };
+    if (!clock) {
+      const d = opts.duration > 0 ? +opts.duration : 0;
+      if (d > 0) clock = { ch: null, video: null, dur: d };
+      else throw new Error("Raw render requires a positive duration or a loaded clip");
+    }
+    const canvas = getCanvas();
+    const fps = opts.fps > 0 ? +opts.fps : captureFps();
+    const W = opts.width > 0 ? +opts.width : state.procW;
+    const H = opts.height > 0 ? +opts.height : state.procH;
+    const total = Math.max(1, Math.floor(clock.dur * fps));
+    state.offline = true;
+    const oldW = canvas.width, oldH = canvas.height;
+    canvas.width = W;
+    canvas.height = H;
+    const wasPlaying = {};
+    for (const ch of CHANNELS2) {
+      const S = SRC[ch];
+      wasPlaying[ch] = S.mode === "file" && !S.still && S.video && !S.video.paused;
+      try {
+        S.video.pause();
+      } catch (_) {
+      }
+    }
+    const seekRaw = (v, to) => new Promise((res) => {
+      let mt = null;
+      let rDone = typeof v.requestVideoFrameCallback !== "function";
+      let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
+      const fin = () => {
+        if (rDone && sDone) res({ late, mediaTime: mt });
+      };
+      if (!rDone) {
+        vid = v.requestVideoFrameCallback((_, md) => {
+          if (!rDone) {
+            rDone = true;
+            clearTimeout(rTimer);
+            mt = md && isFinite(md.mediaTime) ? md.mediaTime : null;
+            fin();
+          }
+        });
+        rTimer = setTimeout(() => {
+          if (!rDone) {
+            rDone = true;
+            try {
+              v.cancelVideoFrameCallback(vid);
+            } catch (_) {
+            }
+            fin();
+          }
+        }, 200);
+      }
+      if (Math.abs(v.currentTime - to) < 1e-4) {
+        sDone = true;
+        rDone = true;
+        clearTimeout(rTimer);
+        if (vid) try {
+          v.cancelVideoFrameCallback(vid);
+        } catch (_) {
+        }
+        fin();
+        return;
+      }
+      const h = (isLate) => {
+        if (sDone) return;
+        sDone = true;
+        late = !!isLate;
+        clearTimeout(sTimer);
+        v.removeEventListener("seeked", onSeek);
+        fin();
+      };
+      const onSeek = () => h(false);
+      v.addEventListener("seeked", onSeek);
+      sTimer = setTimeout(() => h(true), 8e3);
+      try {
+        v.currentTime = to;
+      } catch (_) {
+        h(false);
+      }
+    });
+    const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
+    for (const ch of CHANNELS2) {
+      const S = SRC[ch], v = S.video;
+      if (S.mode !== "file" || S.still || !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+      const r0 = await seekRaw(v, 1e-4);
+      const mt0 = r0.mediaTime !== null ? r0.mediaTime : v.currentTime;
+      const sp = isFinite(mt0) && mt0 > 5e-3 ? mt0 : 0;
+      startPts[ch] = sp;
+      let dur = sp > 0 && v.duration > sp + 0.01 ? v.duration - sp : v.duration;
+      const ms = Math.max(0, v.duration - sp);
+      if (sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01) {
+        const rEnd = await seekRaw(v, v.duration);
+        if (rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 2e-3) dur += 1 / fps;
+      }
+      effDur[ch] = dur;
+      maxSeek[ch] = ms;
+      lastMt[ch] = mt0;
+      lockStats[ch] = { frames: 0, mismatches: 0, firstBadFrame: -1, firstExpected: 0, firstGot: 0, startPts: +sp.toFixed(6), seekOverruns: 0 };
+    }
+    const nativeRandom = Math.random;
+    const prevSyncSeed = getSyncSeed();
+    const renderSeed = opts.seed !== void 0 ? opts.seed : prevSyncSeed !== null ? prevSyncSeed : 1;
+    setSyncSeed(renderSeed);
+    if (opts.seed !== void 0) Math.random = createPrng(renderSeed);
+    const autoMap = opts.automate;
+    const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+    const savedAuto = [], savedDiscrete = [];
+    const flushTimes = autoMap && autoMap.__flush !== void 0 ? parseFlushEvents(autoMap.__flush) : [];
+    if (autoMap) {
+      for (const k in autoMap) {
+        if (k === "__flush") continue;
+        const pts = autoMap[k];
+        if (!Array.isArray(pts) || !pts.length) continue;
+        if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
+          sortedDiscrete[k] = pts.slice().sort((a, b) => a[0] - b[0]).map((pt) => [pt[0], parseDiscreteValue(k, pt[1], false)]);
+          discreteInit[k] = getDiscreteSwitch(k);
+          savedDiscrete.push({ key: k, val: discreteInit[k] });
+          continue;
+        }
+        const ci = k.indexOf(":");
+        let tgt = null;
+        if (ci >= 0) {
+          const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
+          if (CHANNELS2.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
+        } else if (k in state.mBase) tgt = [state.mBase, k];
+        else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
+        if (!tgt) continue;
+        sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
+        autoTargets[k] = tgt;
+        savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
+      }
+    }
+    const savedFrameNo = state.frameNo;
+    state.frameNo = 0;
+    rawSession = {
+      fps,
+      W,
+      H,
+      total,
+      t0: 1e3,
+      strict: !!opts.strict,
+      oldW,
+      oldH,
+      wasPlaying,
+      nativeRandom,
+      prevSyncSeed,
+      savedFrameNo,
+      sortedAuto,
+      autoTargets,
+      sortedDiscrete,
+      discreteInit,
+      savedAuto,
+      savedDiscrete,
+      flushTimes,
+      flushIdx: 0,
+      flushCount: 0,
+      seekOverruns: 0,
+      startPts,
+      effDur,
+      maxSeek,
+      lastMt,
+      lockStats,
+      seekRaw
+    };
+    return { total, width: W, height: H, fps };
+  }
+  async function stepRawSession(i) {
+    const s = rawSession;
+    if (!s) throw new Error("No active raw render session");
+    const t = i / s.fps;
+    for (const k in s.sortedAuto) {
+      const pts = s.sortedAuto[k];
+      let v = pts[pts.length - 1][1];
+      if (t <= pts[0][0]) v = pts[0][1];
+      else {
+        for (let j = 1; j < pts.length; j++) {
+          if (t <= pts[j][0]) {
+            const a = (t - pts[j - 1][0]) / Math.max(1e-6, pts[j][0] - pts[j - 1][0]);
+            v = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * a;
+            break;
+          }
+        }
+      }
+      const tgt = s.autoTargets[k];
+      tgt[0][tgt[1]] = v;
+    }
+    for (const k in s.sortedDiscrete) {
+      const pts = s.sortedDiscrete[k];
+      let v = s.discreteInit[k];
+      for (let j = 0; j < pts.length; j++) {
+        if (t + 1e-9 >= pts[j][0]) v = pts[j][1];
+        else break;
+      }
+      setDiscreteSwitch(k, v, false);
+    }
+    bumpParams();
+    let didFlush = false;
+    while (s.flushIdx < s.flushTimes.length && t + 1e-6 >= s.flushTimes[s.flushIdx]) {
+      didFlush = true;
+      s.flushIdx++;
+    }
+    if (didFlush) {
+      flushBuffers();
+      if (targets.fieldPrev) clearRT(targets.fieldPrev);
+      if (targets.fieldOut) clearRT(targets.fieldOut);
+      s.flushCount++;
+    }
+    const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
+    for (const ch of CHANNELS2) {
+      const S = SRC[ch], v = S.video;
+      if (S.mode !== "file" || S.still) continue;
+      if (!(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+      const d = s.effDur[ch] || v.duration, sp = s.startPts[ch] || 0;
+      let targetT = t, clampedHold = false;
+      if (v.loop && d && isFinite(d)) {
+        targetT = (targetT % d + d) % d;
+        if (targetT > d - 1e-5) targetT = 0;
+      } else if (d && isFinite(d) && targetT >= d - 1e-5) {
+        clampedHold = true;
+      }
+      const ms = s.maxSeek[ch];
+      const maxLocal = ms && isFinite(ms) ? ms : d && isFinite(d) ? Math.max(0, d - 1e-3) : targetT + nudge;
+      const localTo = Math.min(Math.max(0, targetT) + nudge, maxLocal);
+      const r = await s.seekRaw(v, sp + localTo);
+      if (r.late) s.seekOverruns++;
+      if (r.mediaTime !== null) s.lastMt[ch] = r.mediaTime;
+      const st = s.lockStats[ch];
+      if (st) {
+        st.frames++;
+        if (r.late) st.seekOverruns++;
+        const rawMt = s.lastMt[ch] !== null ? s.lastMt[ch] : v.currentTime;
+        const presented = rawMt - sp;
+        const expected = clampedHold ? Math.max(0, d - 1 / s.fps) : targetT;
+        const bad = r.late || (clampedHold ? presented < expected - tol : Math.abs(presented - expected) > tol);
+        if (bad) {
+          st.mismatches++;
+          if (st.firstBadFrame < 0) {
+            st.firstBadFrame = i;
+            st.firstExpected = +expected.toFixed(4);
+            st.firstGot = +presented.toFixed(4);
+          }
+        }
+      }
+    }
+    renderFrame(s.t0 + t, 1 / s.fps);
+    return { frame: i, t };
+  }
+  function endRawSession() {
+    const s = rawSession;
+    if (!s) return lastOfflineStats;
+    rawSession = null;
+    lastOfflineStats = { frames: s.total, seekOverruns: s.seekOverruns, flushes: s.flushCount, channels: s.lockStats };
+    let strictErr = null;
+    if (s.strict) {
+      for (const ch of CHANNELS2) {
+        const st = s.lockStats[ch];
+        if (st && st.mismatches > 0) {
+          strictErr = new Error(
+            "Strict frame lock failed on channel " + ch + " at frame " + st.firstBadFrame + " (expected " + st.firstExpected + "s, got " + st.firstGot + "s, mismatches=" + st.mismatches + "/" + st.frames + ")"
+          );
+          break;
+        }
+      }
+    }
+    const canvas = getCanvas();
+    for (const [obj, k, v] of s.savedAuto) obj[k] = v;
+    for (const d of s.savedDiscrete) setDiscreteSwitch(d.key, d.val, false);
+    if (s.savedDiscrete.length) {
+      hooks.refreshToggles();
+      hooks.refreshBusUI();
+      hooks.refreshLayerUI();
+    }
+    if (s.savedAuto.length) bumpParams();
+    state.frameNo = s.savedFrameNo;
+    if (canvas) {
+      canvas.width = s.oldW;
+      canvas.height = s.oldH;
+    }
+    state.offline = false;
+    resetFrameClock();
+    Math.random = s.nativeRandom;
+    setSyncSeed(s.prevSyncSeed);
+    for (const ch of CHANNELS2) {
+      const S = SRC[ch];
+      if (s.wasPlaying[ch] && S.mode === "file" && !S.still) {
+        try {
+          S.video.play().catch(() => {
+          });
+        } catch (_) {
+        }
+      }
+    }
+    if (strictErr) throw strictErr;
+    return lastOfflineStats;
+  }
 
   // src/io/midi.js
   var midiReady = false;
@@ -16338,6 +16681,65 @@ ${log}`;
   }
 
   // src/io/headless.js
+  function bytesToBase64(u8) {
+    let bin = "";
+    const CHUNK = 32768;
+    for (let i = 0; i < u8.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + CHUNK, u8.length)));
+    }
+    return btoa(bin);
+  }
+  var _readF32 = null;
+  var _readU16 = null;
+  var _readU8 = null;
+  var _readU8Flip = null;
+  function readFramePixels(want16) {
+    const gl = getGL();
+    const canvas = getCanvas();
+    if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
+    const rt = state.floatRT && targets.finalOut16 ? targets.finalOut16 : null;
+    const w = rt ? rt.w : canvas.width;
+    const h = rt ? rt.h : canvas.height;
+    const n = w * h * 4;
+    if (want16) {
+      if (!_readU16 || _readU16.length !== n) _readU16 = new Uint16Array(n);
+      const rowLen2 = w * 4;
+      if (rt) {
+        if (!_readF32 || _readF32.length !== n) _readF32 = new Float32Array(n);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, _readF32);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        for (let y = 0; y < h; y++) {
+          const srcOff = (h - 1 - y) * rowLen2;
+          const dstOff = y * rowLen2;
+          for (let i = 0; i < rowLen2; i++) {
+            const v = _readF32[srcOff + i];
+            _readU16[dstOff + i] = v <= 0 ? 0 : v >= 1 ? 65535 : v * 65535 + 0.5 | 0;
+          }
+        }
+        return { width: w, height: h, float16: true, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+      }
+      if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+      for (let y = 0; y < h; y++) {
+        const srcOff = (h - 1 - y) * rowLen2;
+        const dstOff = y * rowLen2;
+        for (let i = 0; i < rowLen2; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+      }
+      return { width: w, height: h, float16: false, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+    }
+    if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
+    if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+    const rowLen = w * 4;
+    for (let y = 0; y < h; y++) {
+      const srcOff = (h - 1 - y) * rowLen;
+      _readU8Flip.set(_readU8.subarray(srcOff, srcOff + rowLen), y * rowLen);
+    }
+    return { width: w, height: h, float16: false, b64: bytesToBase64(_readU8Flip) };
+  }
   function createHeadlessBridge() {
     return {
       presets: () => PRESETS.map((p, i) => ({ i, name: p[0] })),
@@ -16461,6 +16863,23 @@ ${log}`;
       setSeed: (seed) => {
         setSyncSeed(seed);
       },
+      setFloat16: (on) => {
+        const next = Boolean(on) && hasFloatRT();
+        if (state.floatRT !== next) {
+          state.floatRT = next;
+          allocRTs();
+        }
+        return state.floatRT;
+      },
+      isFloat16: () => Boolean(state.floatRT && hasFloatRT()),
+      readFrame16: () => readFramePixels(true),
+      readFrame8: () => readFramePixels(false),
+      beginRawRender: (o) => beginRawSession(o || {}),
+      stepRawFrame: async (i, want16) => {
+        await stepRawSession(i);
+        return readFramePixels(Boolean(want16));
+      },
+      endRawRender: () => endRawSession(),
       renderAt: (t, dt) => {
         state.offline = true;
         const canvas = getCanvas();

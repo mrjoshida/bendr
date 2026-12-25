@@ -10,6 +10,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../src/core/discrete.js";
@@ -42,10 +44,14 @@ export function usage() {
     "  --duration <sec>      Render duration in seconds (default: 4)",
     "  --warmup <frames>     Warmup frames before capture (default: 24)",
     "  --seed <int>          Deterministic PRNG seed for sync/offline renders",
+    "  --float16             Render internal targets and readback in RGBA16F half-float precision",
     "  --strict              Fail with non-zero exit if any frame seek misses its frame",
     "  --timeout <sec>       Render timeout in seconds (default: scaled from frame count, min 240s)",
     "  --png <out.png>       Save single still frame PNG",
-    "  --out <out.mp4>       Render offline MP4",
+    "  --out <out.mp4>       Render offline MP4 (WebCodecs)",
+    "  --out-frames <dir>    Export lossless PNG sequence (16-bit RGBA PNG with --float16, 8-bit otherwise)",
+    "  --out-prores <mov>    Pipe RGBA16F frames to ffmpeg Apple ProRes (10-bit 422 HQ or 4444)",
+    "  --prores-profile <p>  ProRes profile: hq (default, 422 HQ) or 4444 (4444 with alpha)",
     "  --help                Show this message",
     "",
     "Note: Every channel starts at t=0 (per-channel time offsets are not supported;",
@@ -132,11 +138,16 @@ export function parseParamSpec(kv) {
 }
 
 export function parseArgs(argv) {
-  const args = { channels: {}, loops: new Set(), params: [], width: 1280, height: 960, fps: 30, duration: 4, warmup: 24, strict: false, timeout: 0 };
+  const args = {
+    channels: {}, loops: new Set(), params: [],
+    width: 1280, height: 960, fps: 30, duration: 4, warmup: 24,
+    strict: false, float16: false, proresProfile: "hq", timeout: 0,
+  };
   const valueFlags = new Set([
     "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--audio-channel", "--source", "--text", "--font",
     "--text-size", "--ink", "--bg", "--param", "--automate", "--width", "--height",
     "--fps", "--duration", "--warmup", "--seed", "--timeout", "--out", "--png",
+    "--out-frames", "--out-prores", "--prores-profile",
   ]);
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
@@ -146,6 +157,10 @@ export function parseArgs(argv) {
     }
     if (k === "--strict") {
       args.strict = true;
+      continue;
+    }
+    if (k === "--float16") {
+      args.float16 = true;
       continue;
     }
     if (!valueFlags.has(k)) {
@@ -199,9 +214,17 @@ export function parseArgs(argv) {
     else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
+    else if (k === "--out-frames") args.outFrames = v;
+    else if (k === "--out-prores") args.outProres = v;
+    else if (k === "--prores-profile") {
+      const p = v.toLowerCase();
+      if (p !== "hq" && p !== "4444") throw new Error(`Invalid --prores-profile "${v}" (expected hq or 4444)`);
+      args.proresProfile = p;
+    }
   }
-  if (!args.png && !args.out) {
-    throw new Error("Specify at least one output: --png <file> and/or --out <file>");
+  if (args.outProres) args.float16 = true;
+  if (!args.png && !args.out && !args.outFrames && !args.outProres) {
+    throw new Error("Specify at least one output: --png, --out, --out-frames, and/or --out-prores");
   }
   for (const numKey of ["width", "height", "fps", "duration", "warmup", "timeout"]) {
     if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && numKey !== "timeout" && args[numKey] <= 0) || args[numKey] < 0) {
@@ -333,6 +356,7 @@ export async function runCli(argv = process.argv) {
       }
       if (cfg.automate) B.validateAutomate(cfg.automate);
       if (cfg.seed !== undefined) B.setSeed(cfg.seed);
+      const float16Active = cfg.float16 ? B.setFloat16(true) : false;
       B.setSize(cfg.width, cfg.height);
       B.flush();
       for (let i = 0; i < cfg.warmup; i++) {
@@ -353,7 +377,7 @@ export async function runCli(argv = process.argv) {
           skipPicker: true,
         });
       }
-      return { png };
+      return { png, float16Active };
     }, {
       source: args.source,
       text: args.text,
@@ -369,11 +393,16 @@ export async function runCli(argv = process.argv) {
       automate: autoObj,
       audioChannel: args.audioChannel || null,
       seed: args.seed,
+      float16: args.float16,
       strict: args.strict,
       warmup: args.warmup,
       wantPng: Boolean(args.png),
       wantOut: Boolean(args.out),
     });
+
+    if (args.float16 && !info.float16Active) {
+      console.warn("WARNING: WebGL EXT_color_buffer_float unavailable; falling back to promoted 8-bit readback");
+    }
 
     if (args.png && info.png) {
       const outPng = path.resolve(args.png);
@@ -409,6 +438,96 @@ export async function runCli(argv = process.argv) {
           }
         }
       }
+    }
+
+    if (args.outFrames || args.outProres) {
+      const want16 = Boolean(args.float16);
+      const pixFmt = want16 ? "rgba64le" : "rgba";
+      const sess = await page.evaluate((cfg) => window.__bendr.beginRawRender(cfg), {
+        duration: args.duration,
+        fps: args.fps,
+        width: args.width,
+        height: args.height,
+        automate: autoObj,
+        seed: args.seed,
+        strict: args.strict,
+      });
+
+      const writers = [];
+      const spawnWriter = (label, ffArgs) => {
+        const proc = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
+        let stderr = "";
+        proc.stderr.on("data", (d) => { stderr += d.toString(); });
+        const done = new Promise((resolve, reject) => {
+          proc.on("error", (err) => reject(new Error(`ffmpeg (${label}) failed to start: ${err.message}`)));
+          proc.on("close", (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`ffmpeg (${label}) exited with code ${code}:\n${stderr.slice(-1200)}`));
+          });
+        });
+        writers.push({ label, proc, done });
+      };
+
+      if (args.outFrames) {
+        const outDir = path.resolve(args.outFrames);
+        fs.mkdirSync(outDir, { recursive: true });
+        const outPattern = path.join(outDir, "frame_%06d.png");
+        spawnWriter("frames", [
+          "-y", "-hide_banner", "-loglevel", "error",
+          "-f", "rawvideo", "-pix_fmt", pixFmt,
+          "-s", `${sess.width}x${sess.height}`,
+          "-r", String(sess.fps),
+          "-i", "pipe:0",
+          "-pix_fmt", want16 ? "rgba64be" : "rgba",
+          outPattern,
+        ]);
+      }
+
+      if (args.outProres) {
+        const outMov = path.resolve(args.outProres);
+        fs.mkdirSync(path.dirname(outMov), { recursive: true });
+        const audioSrc = args.audio
+          ? path.resolve(args.audio)
+          : (args.audioChannel && args.channels[args.audioChannel] ? path.resolve(args.channels[args.audioChannel]) : null);
+        const profileNum = args.proresProfile === "4444" ? "4" : "3";
+        const outPix = args.proresProfile === "4444" ? "yuva444p10le" : "yuv422p10le";
+        const ffArgs = [
+          "-y", "-hide_banner", "-loglevel", "error",
+          "-f", "rawvideo", "-pix_fmt", pixFmt,
+          "-s", `${sess.width}x${sess.height}`,
+          "-r", String(sess.fps),
+          "-i", "pipe:0",
+        ];
+        if (audioSrc) ffArgs.push("-i", audioSrc, "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "pcm_s16le", "-shortest");
+        ffArgs.push(
+          "-c:v", "prores_ks",
+          "-profile:v", profileNum,
+          "-vendor", "apl0",
+          "-pix_fmt", outPix,
+          outMov,
+        );
+        spawnWriter("prores", ffArgs);
+      }
+
+      try {
+        for (let i = 0; i < sess.total; i++) {
+          const frame = await page.evaluate(({ idx, w16 }) => window.__bendr.stepRawFrame(idx, w16), { idx: i, w16: want16 });
+          const buf = Buffer.from(frame.b64, "base64");
+          for (const w of writers) {
+            if (!w.proc.stdin.write(buf)) await once(w.proc.stdin, "drain");
+          }
+        }
+        for (const w of writers) w.proc.stdin.end();
+        await Promise.all(writers.map((w) => w.done));
+      } catch (err) {
+        for (const w of writers) { try { w.proc.kill("SIGKILL"); } catch (_) {} }
+        throw err;
+      } finally {
+        await page.evaluate(() => window.__bendr.endRawRender());
+      }
+
+      if (args.outFrames) console.log(`Frames saved (${want16 ? "16-bit" : "8-bit"} PNG x${sess.total}):`, path.resolve(args.outFrames));
+      if (args.outProres) console.log(`ProRes saved (${args.proresProfile}, RGBA16F=${info.float16Active}):`, path.resolve(args.outProres));
     }
 
     if (errors.length) {
