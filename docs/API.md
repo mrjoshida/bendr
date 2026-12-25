@@ -8,7 +8,7 @@ BENDR can be driven by other programs in three ways, all speaking the same forma
 | **`BENDR_API`** | a JavaScript object on BENDR's `window` | code in the same page: tests, scripts in the console, an app that embeds BENDR |
 | **Live link** | `postMessage` between two windows | another app opens BENDR in its own window and the two pass patches and footage back and forth |
 
-The formats and the maths are defined once, in `BENDR_INTERCHANGE` (`src/p19_interchange.js`). BENDR uses it internally, and the build also writes it out as **`bendr-interchange.mjs`**, an ES module with no dependencies and no DOM, so another app reads and writes patches, takes, grades and frame-guard settings with exactly the code BENDR does.
+The formats and the maths are defined once, in `BENDR_INTERCHANGE` (`src/interchange/index.js`). BENDR uses it internally, and the build also writes it out as **`bendr-interchange.mjs`**, an ES module with no dependencies and no DOM, so another app reads and writes patches, takes, grades and frame-guard settings with exactly the code BENDR does.
 
 ```js
 import BI from "https://bendr.allmyfriendsaresynths.com/bendr-interchange.mjs"; // or a vendored copy
@@ -277,3 +277,58 @@ addEventListener("message", e => {
   if (d.type === "patch-return") useTheEdit(d.patch);
 });
 ```
+
+## Fork Extensions (Schema, Headless Bridge & CLI)
+
+In addition to upstream `BENDR_API` and `BENDR_INTERCHANGE`, this fork exposes a machine-readable schema file, additional finishing/compositing parameters, and a headless automation bridge used by `cli/bendr-render.js` and external studio pipelines.
+
+### Machine-readable parameter schema (`dist/params_schema.json`)
+
+Every `npm run build` emits `dist/params_schema.json` containing the build `version`, `sections`, all 493 `params` (`id`, `name`, `sec`, `min`, `max`, `def`, `master`), default `discrete` switches, and the 32 `cliDiscrete` mixer/routing specs. External scripts and Python orchestrators can import this JSON directly instead of parsing JS source.
+
+### Fork parameters & migration
+
+| id | scope | range (default) | purpose |
+|---|---|---|---|
+| `grainModel` | master | `0..1` (`0`) | `0` = hash grain, `1` = photochemical organic grain model |
+| `grainSize` | master | `0.25..4` (`1`) | Grain clump size for the photochemical model |
+| `grainChroma` | master | `0..1` (`0.26`) | Chroma vs. luma grain balance |
+| `grainStage` | master | `0..1` (`0`) | Grain placement in the display/channel chain |
+| `mixAlphaLaw` | master | `0..1` (`0`) | Opt-in alpha compositing law for mixer buses |
+| `codecRate` | master | `0..1` (`0.5`) | Codec mosh event rate (deduplicated from per-channel flow `moshRate`; legacy `master.moshRate`, snapshot `master.moshRate`, and take `"M:moshRate"` migrate automatically) |
+
+### Headless automation bridge (`window.__bendr`)
+
+Exposed on `window` alongside `BENDR_API` for Playwright and headless studio rendering:
+
+| call | what it does |
+|---|---|
+| `presets()`, `loadPreset(q)` | list or load a built-in preset by index or substring |
+| `loadPatch(st)`, `savePatch()` | load or capture a full v5 patch object |
+| `setParam(k, v, ch, strictPrefix)` | set any continuous param or CLI discrete switch (rejects channel prefixes on master/discrete keys when `strictPrefix` is true) |
+| `setChannel(ch)`, `setSource(ch, mode, opts)`, `setLoop(ch, on)` | switch channel, configure generated/text/pattern/synth sources (including numeric text params), and toggle video looping |
+| `setSize(w, h)` | resize processing FBOs and canvas |
+| `setSeed(seed)` | seed the Mulberry32 PRNG across sync model, LFOs, `shake`, `stutter`, and `renderAt()` (`null` returns to live `Math.random()`) |
+| `setFloat16(on)`, `isFloat16()` | toggle `RGBA16F` half-float precision across channel FBOs, time-displace history, CRT, and GRADE |
+| `flush()`, `resetEngine()` | clear feedback/flow/time-displace/phosphor/field buffers (`resetEngine()` also resets modulators, clocks, and PRNG state) |
+| `renderAt(t, dt)`, `grabPNG()` | render a deterministic frame and capture an 8-bit PNG data URL |
+| `readFrame16()`, `readFrame8()` | read back top-down pixels (`rgba64le` 16-bit from `RGBA16F` or 8-bit `rgba` as base64) |
+| `validateAutomate(obj)` | validate an automation JSON map (curves, 32 discrete keys, and `"__flush"`) |
+| `offlineRender(opts)` | run offline WebCodecs MP4 render (`duration`, `fps`, `width`, `height`, `automate`, `audioChannel`, `seed`, `strict`, `resetEngine`, `returnBlob`, `onFrame`) |
+| `beginRawRender(opts)`, `stepRawFrame(i, want16)`, `endRawRender()` | frame-stepped raw render session used by `cli/bendr-render.js` for 16-bit PNG (`--out-frames`) and 10-bit BT.709 ProRes (`--out-prores`) piping |
+| `lastRenderStats()` | returns `{frames, seekOverruns, flushes, channels}` from the last offline or raw render |
+
+### `--automate` JSON format
+
+```json
+{
+  "A:tear": [[0.0, 0.0], [1.5, 0.45], [3.0, 0.0]],
+  "mixMode": [[0.0, 0], [1.5, 4]],
+  "__flush": [1.5, 3.0]
+}
+```
+
+- **Continuous keys** (`[CH:]paramId`): linearly interpolated `[t, value]` keyframes.
+- **Discrete mixer/routing keys** (`mixTopo`, `mixMode/2/M`, `wipeInv/2/M`, `mixBlend/2/M`, `mixKey/2/M`, `meltMode/2/M`, `busSrc1A..2B`, `laySrc1..4`, `layBlend1..4`, `layKeyMode1..4`): step-held `[t, value]` pairs with `1e-6` frame-boundary tolerance.
+- **`__flush`**: array of timestamps (`[1.5, 3.0]`) or `[t, val]` pairs (`[[1.5, 1]]`); flushes feedback, flow, time-displace, phosphor persistence, and field buffers right before rendering the frame at each cut timestamp.
+
