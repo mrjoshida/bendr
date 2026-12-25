@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../src/core/discrete.js";
+import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../src/core/discrete.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,7 +35,7 @@ export function usage() {
     "  --ink <hex>           Text foreground color",
     "  --bg <hex>            Text background color",
     "  --param <[CH:]k=val>  Override parameter or discrete mixer key (repeatable)",
-    "  --automate <file.json> Time-varying curves {key: [[t, val], ...]} (step hold for discrete keys)",
+    "  --automate <file.json> Time-varying curves {key: [[t, val], ...]} + optional \"__flush\": [t1, ...]",
     "  --width <px>          Output width (default: 1280)",
     "  --height <px>         Output height (default: 960)",
     "  --fps <num>           Frame rate (default: 30)",
@@ -79,6 +79,10 @@ export function validateAutomate(autoObj) {
     throw new Error("Automation file must be a JSON object {key: [[t, val], ...]}");
   }
   for (const [k, pts] of Object.entries(autoObj)) {
+    if (k === "__flush") {
+      parseFlushEvents(pts);
+      continue;
+    }
     if (!Array.isArray(pts) || pts.length === 0) {
       throw new Error(`Automation key "${k}" must be a non-empty array of [t, val] pairs`);
     }

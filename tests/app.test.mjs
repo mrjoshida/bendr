@@ -880,3 +880,59 @@ test("seeded sync PRNG makes sig-stage tear/jitter bit-identical across runs", {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("declarative __flush in offlineRender clears feedback trails on cut boundary", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(async () => {
+    const B = window.__bendr;
+    const T = B._test;
+    const gl = T.getGL(), canvas = T.getCanvas();
+    B.setSize(160, 90);
+    B.setSource("A", "synth");
+    B.setParam("fbAmount", 0.95, "A");
+    B.setParam("fbZoom", 0.1, "A");
+    B.setParam("phosphor", 0.9);
+
+    const sampleMean = async (withFlush) => {
+      B.setSeed(7);
+      B.resetEngine();
+      let cutMean = -1;
+      const auto = {
+        "A:genBright": [[0, 1], [0.29, 1], [0.3, 0], [0.6, 0]],
+        ...(withFlush ? { __flush: [0.3] } : {}),
+      };
+      await B.offlineRender({
+        duration: 0.5,
+        fps: 10,
+        width: 160,
+        height: 90,
+        seed: 7,
+        automate: auto,
+        returnBlob: true,
+        throwErrors: true,
+        onFrame: (i) => {
+          if (i === 3) {
+            const px = new Uint8Array(canvas.width * canvas.height * 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            let sum = 0;
+            for (let p = 0; p < px.length; p += 4) sum += px[p] + px[p + 1] + px[p + 2];
+            cutMean = sum / (canvas.width * canvas.height * 3);
+          }
+        },
+      });
+      return { cutMean, stats: B.lastRenderStats() };
+    };
+
+    const noFlush = await sampleMean(false);
+    const withFlush = await sampleMean(true);
+    B.setSeed(null);
+    return { noFlush, withFlush };
+  });
+  assert.equal(res.noFlush.stats.flushes, 0);
+  assert.equal(res.withFlush.stats.flushes, 1);
+  assert.ok(res.noFlush.cutMean > 5, `expected feedback ghosting without __flush (got ${res.noFlush.cutMean})`);
+  assert.ok(res.withFlush.cutMean < res.noFlush.cutMean * 0.15, `expected __flush to clear feedback trail at cut (got ${res.withFlush.cutMean} vs ${res.noFlush.cutMean})`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

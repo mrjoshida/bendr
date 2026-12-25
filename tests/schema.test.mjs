@@ -443,3 +443,20 @@ test("src/core/prng.js & src/gl/sync_model.js deterministic seeding", async () =
   setSyncSeed(null);
   assert.equal(getSyncSeed(), null);
 });
+
+test("declarative __flush cut events parse and validate across discrete, offline_render, and CLI", async () => {
+  const { parseFlushEvents } = await import("../src/core/discrete.js");
+  const { validateAutomateMap } = await import("../src/capture/offline_render.js");
+  const { validateAutomate } = await import("../cli/bendr-render.js");
+
+  assert.deepEqual(parseFlushEvents([2.5, 0.5, 1.0]), [0.5, 1.0, 2.5]);
+  assert.deepEqual(parseFlushEvents([[2.0, 1], [0.5, 0], [1.2, 1]]), [1.2, 2.0]);
+  assert.deepEqual(parseFlushEvents([]), []);
+  assert.throws(() => parseFlushEvents("bad"), /__flush/);
+  assert.throws(() => parseFlushEvents([-1]), /Invalid "__flush"/);
+  assert.throws(() => parseFlushEvents([[1, "yes"]]), /Invalid "__flush"/);
+
+  const valid = { "A:hue": [[0, 0], [1, 0.5]], __flush: [0.5, [0.9, 1]] };
+  assert.doesNotThrow(() => validateAutomateMap(valid));
+  assert.doesNotThrow(() => validateAutomate(valid));
+});

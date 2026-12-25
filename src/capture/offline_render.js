@@ -1,10 +1,11 @@
 /* Offline WebCodecs MP4 renderer (deterministic stepping, multi-channel seek lock, take preroll, automation). */
 import { CHANNELS } from "../core/params.js";
 import { createPrng } from "../core/prng.js";
-import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
+import { CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../core/discrete.js";
 import { state, bumpParams, getDiscreteSwitch, setDiscreteSwitch } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas } from "../gl/context.js";
+import { targets, clearRT, flushBuffers } from "../gl/targets.js";
 import { getSyncSeed, setSyncSeed } from "../gl/sync_model.js";
 import { renderFrame, resetFrameClock, srcReady } from "../gl/renderer.js";
 import { audioState } from "../audio/engine.js";
@@ -29,6 +30,10 @@ export function validateAutomateMap(autoMapIn) {
   }
   for (const k in autoMapIn) {
     const pts = autoMapIn[k];
+    if (k === "__flush") {
+      parseFlushEvents(pts);
+      continue;
+    }
     if (!Array.isArray(pts) || !pts.length) {
       throw new Error('Automation key "' + k + '" must be a non-empty array of [t, val] pairs');
     }
@@ -389,6 +394,9 @@ export async function offlineRender(opts) {
     const autoTargets = {};
     const sortedDiscrete = {};
     const discreteInit = {};
+    const flushTimes = (autoMap && autoMap.__flush !== undefined) ? parseFlushEvents(autoMap.__flush) : [];
+    let flushIdx = 0;
+    let flushCount = 0;
 
     const resolveAutoTarget = (k) => {
       const ci = k.indexOf(":");
@@ -404,6 +412,7 @@ export async function offlineRender(opts) {
 
     if (autoMap) {
       for (const k in autoMap) {
+        if (k === "__flush") continue;
         const pts = autoMap[k];
         if (!Array.isArray(pts) || !pts.length) continue;
         if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
@@ -507,6 +516,17 @@ export async function offlineRender(opts) {
     for (let i = 0; i < total && !renderCancel; i++) {
       const t = i / fps;
       applyAuto(t);
+      let didFlush = false;
+      while (flushIdx < flushTimes.length && t + 1e-6 >= flushTimes[flushIdx]) {
+        didFlush = true;
+        flushIdx++;
+      }
+      if (didFlush) {
+        flushBuffers();
+        if (targets.fieldPrev) clearRT(targets.fieldPrev);
+        if (targets.fieldOut) clearRT(targets.fieldOut);
+        flushCount++;
+      }
       await seekChannels(t, clock.take ? clock.start + t : t, i);
       renderFrame(t0 + t, 1 / fps);
       if (opts.onFrame) { try { opts.onFrame(i, t, total); } catch (e) { console.error(e); } }
@@ -527,7 +547,7 @@ export async function offlineRender(opts) {
       }
     }
 
-    lastOfflineStats = { frames: total, seekOverruns, channels: lockStats };
+    lastOfflineStats = { frames: total, seekOverruns, flushes: flushCount, channels: lockStats };
     if (opts.strict && !renderCancel) {
       for (const ch of CHANNELS) {
         const st = lockStats[ch];

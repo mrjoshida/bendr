@@ -180,3 +180,28 @@ export function parseDiscreteValue(key, rawVal, fromCliString = false) {
   }
   return n;
 }
+
+export function parseFlushEvents(raw) {
+  if (!Array.isArray(raw)) {
+    throw new Error('Automation key "__flush" must be an array of timestamps [t1, t2] or [[t, 1], ...]');
+  }
+  const times = [];
+  for (const item of raw) {
+    if (typeof item === "number") {
+      if (!Number.isFinite(item) || item < 0) {
+        throw new Error(`Invalid "__flush" timestamp: ${JSON.stringify(item)}`);
+      }
+      times.push(item);
+    } else if (
+      Array.isArray(item) && item.length === 2
+      && typeof item[0] === "number" && Number.isFinite(item[0]) && item[0] >= 0
+      && typeof item[1] === "number" && Number.isFinite(item[1])
+    ) {
+      if (item[1] > 0) times.push(item[0]);
+    } else {
+      throw new Error(`Invalid "__flush" entry (expected timestamp or [t, val]): ${JSON.stringify(item)}`);
+    }
+  }
+  times.sort((a, b) => a - b);
+  return times;
+}
