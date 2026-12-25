@@ -3850,7 +3850,7 @@
       "default": 0
     },
     {
-      "id": "moshRate",
+      "id": "codecRate",
       "label": "EVENT RATE",
       "section": "codec",
       "scope": "master",

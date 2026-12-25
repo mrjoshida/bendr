@@ -379,7 +379,7 @@ export const PHELP = {
   moshHold:"Re-sends the same difference several times over. The movement applies again and again to a picture it was never measured from, so shapes stretch and smear along their own motion.",
   moshSkip:"Throws differences away instead of repeating them, so the picture stalls and then jumps.",
   moshShuffle:"Re-injects a difference from a couple of seconds ago, out of order. Old movement arrives on top of the current picture.",
-  moshRate:"Scales how often all of the above actually fire. Low is an occasional fault; high is a stream that never recovers.",
+  codecRate:"Scales how often all of the above actually fire. Low is an occasional fault; high is a stream that never recovers.",
   moshQ:"Starves the encoder of bitrate, so it spends what it has on movement and lets detail go. This is where the blocking and the mud come from, and it is a real quantiser, not a block filter.",
   moshResync:"Lets a keyframe through every so often, so the picture snaps back to reality and starts falling apart again. At zero it never recovers.",
   phosR:"How long the red phosphor holds, relative to the persistence control.",

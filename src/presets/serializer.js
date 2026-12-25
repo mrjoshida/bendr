@@ -456,6 +456,9 @@ export function restoreState(st) {
       for (const p of MLIST) {
         if (st.master[p.id] !== undefined) state.mBase[p.id] = st.master[p.id];
       }
+      if (st.master.codecRate === undefined && st.master.moshRate !== undefined) {
+        state.mBase.codecRate = st.master.moshRate;
+      }
     }
     modState.routes = (st.routes || []).map((r) => ({ ch: "A", ...r }));
     if (st.mods || st.lfo1 || st.audioCfg || st.audioTaps || st.stems || st.midiMap || st.procAR !== undefined || st.procRes !== undefined) applyExtras(st);

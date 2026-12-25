@@ -16,11 +16,13 @@ test("src/core/params.js & dist/params_schema.json expose valid schema", async (
   assert.ok(SECTIONS.length >= 25);
   assert.equal(PLIST.length, PDEF.length);
   assert.equal(CLIST.length + MLIST.length, PLIST.length);
-  // Enforce zero unexpected duplicate parameter IDs (only legacy upstream "moshRate" is allowlisted)
+  // Enforce zero duplicate parameter IDs across channel and master sections
   const seenIds = new Map();
   for (const p of PLIST) seenIds.set(p.id, (seenIds.get(p.id) || 0) + 1);
   const dupIds = [...seenIds.entries()].filter(([, n]) => n > 1).map(([id]) => id);
-  assert.deepEqual(dupIds, ["moshRate"], `unexpected duplicate parameter IDs: ${dupIds.join(", ")}`);
+  assert.deepEqual(dupIds, [], `unexpected duplicate parameter IDs: ${dupIds.join(", ")}`);
+  assert.equal(P.moshRate.master, false, "flow moshRate must be per-channel");
+  assert.equal(P.codecRate.master, true, "codec codecRate must be master");
   for (const p of PLIST) {
     assert.ok(P[p.id], `missing P[${p.id}]`);
     assert.equal(P[p.id].id, p.id);

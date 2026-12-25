@@ -5879,7 +5879,7 @@ video {
     ["moshHold", "DELTA HOLD", "codec", 0, 1, 0.25],
     ["moshSkip", "DELTA DROP", "codec", 0, 1, 0],
     ["moshShuffle", "CHUNK SHUFFLE", "codec", 0, 1, 0],
-    ["moshRate", "EVENT RATE", "codec", 0, 1, 0.5],
+    ["codecRate", "EVENT RATE", "codec", 0, 1, 0.5],
     ["moshQ", "BITRATE STARVE", "codec", 0, 1, 0.35],
     ["moshResync", "RESYNC", "codec", 0, 1, 0],
     ["scanlines", "SCANLINES", "crt", 0, 1, 0.18],
@@ -11994,27 +11994,27 @@ ${log}`;
     ],
     [
       "CODEC \xB7 KEYFRAME REMOVED",
-      { moshAmt: 1, moshKey: 1, moshHold: 0.2, moshSkip: 0, moshShuffle: 0, moshRate: 0.5, moshQ: 0.3, moshResync: 0, scanlines: 0.08, curvature: 0.2, vignette: 0.34 },
+      { moshAmt: 1, moshKey: 1, moshHold: 0.2, moshSkip: 0, moshShuffle: 0, codecRate: 0.5, moshQ: 0.3, moshResync: 0, scanlines: 0.08, curvature: 0.2, vignette: 0.34 },
       { recycle: false }
     ],
     [
       "CODEC \xB7 BLOOM",
-      { moshAmt: 1, moshKey: 1, moshHold: 0.7, moshSkip: 0, moshShuffle: 0.15, moshRate: 0.8, moshQ: 0.45, moshResync: 0, scanlines: 0.06, curvature: 0.18, vignette: 0.3 },
+      { moshAmt: 1, moshKey: 1, moshHold: 0.7, moshSkip: 0, moshShuffle: 0.15, codecRate: 0.8, moshQ: 0.45, moshResync: 0, scanlines: 0.06, curvature: 0.18, vignette: 0.3 },
       { recycle: false }
     ],
     [
       "CODEC \xB7 BITRATE STARVED",
-      { moshAmt: 1, moshKey: 0.4, moshHold: 0.15, moshSkip: 0.1, moshShuffle: 0, moshRate: 0.5, moshQ: 0.9, moshResync: 0.6, scanlines: 0.05, curvature: 0.16, vignette: 0.28 },
+      { moshAmt: 1, moshKey: 0.4, moshHold: 0.15, moshSkip: 0.1, moshShuffle: 0, codecRate: 0.5, moshQ: 0.9, moshResync: 0.6, scanlines: 0.05, curvature: 0.16, vignette: 0.28 },
       { recycle: false }
     ],
     [
       "CODEC \xB7 OUT OF ORDER",
-      { moshAmt: 0.85, moshKey: 0.9, moshHold: 0.2, moshSkip: 0.25, moshShuffle: 0.8, moshRate: 0.9, moshQ: 0.5, moshResync: 0.25, scanlines: 0.06, curvature: 0.18, vignette: 0.3 },
+      { moshAmt: 0.85, moshKey: 0.9, moshHold: 0.2, moshSkip: 0.25, moshShuffle: 0.8, codecRate: 0.9, moshQ: 0.5, moshResync: 0.25, scanlines: 0.06, curvature: 0.18, vignette: 0.3 },
       { recycle: false }
     ],
     [
       "CODEC \xB7 NEVER RECOVERS",
-      { moshAmt: 1, moshKey: 1, moshHold: 0.5, moshSkip: 0.1, moshShuffle: 0.3, moshRate: 0.7, moshQ: 0.7, moshResync: 0, curvature: 0.16, vignette: 0.3 },
+      { moshAmt: 1, moshKey: 1, moshHold: 0.5, moshSkip: 0.1, moshShuffle: 0.3, codecRate: 0.7, moshQ: 0.7, moshResync: 0, curvature: 0.16, vignette: 0.3 },
       { recycle: true }
     ]
   ];
@@ -12522,6 +12522,9 @@ ${log}`;
       if (st.master) {
         for (const p of MLIST) {
           if (st.master[p.id] !== void 0) state.mBase[p.id] = st.master[p.id];
+        }
+        if (st.master.codecRate === void 0 && st.master.moshRate !== void 0) {
+          state.mBase.codecRate = st.master.moshRate;
         }
       }
       modState.routes = (st.routes || []).map((r) => ({ ch: "A", ...r }));
@@ -14080,7 +14083,7 @@ ${log}`;
   function moshChunk(chunk) {
     if (!moshDec) return;
     const rec = moshCopy(chunk);
-    const rate = state.mCur.moshRate;
+    const rate = state.mCur.codecRate;
     if (rec.type === "key") {
       if (!moshSeen || moshNeedKey) {
         moshSeen = true;
@@ -17145,7 +17148,7 @@ ${log}`;
     moshHold: "Re-sends the same difference several times over. The movement applies again and again to a picture it was never measured from, so shapes stretch and smear along their own motion.",
     moshSkip: "Throws differences away instead of repeating them, so the picture stalls and then jumps.",
     moshShuffle: "Re-injects a difference from a couple of seconds ago, out of order. Old movement arrives on top of the current picture.",
-    moshRate: "Scales how often all of the above actually fire. Low is an occasional fault; high is a stream that never recovers.",
+    codecRate: "Scales how often all of the above actually fire. Low is an occasional fault; high is a stream that never recovers.",
     moshQ: "Starves the encoder of bitrate, so it spends what it has on movement and lets detail go. This is where the blocking and the mud come from, and it is a real quantiser, not a block filter.",
     moshResync: "Lets a keyframe through every so often, so the picture snaps back to reality and starts falling apart again. At zero it never recovers.",
     phosR: "How long the red phosphor holds, relative to the persistence control.",

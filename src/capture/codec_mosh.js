@@ -145,7 +145,7 @@ function moshEmit(rec) {
 function moshChunk(chunk) {
   if (!moshDec) return;
   const rec = moshCopy(chunk);
-  const rate = state.mCur.moshRate;
+  const rate = state.mCur.codecRate;
   if (rec.type === "key") {
     if (!moshSeen || moshNeedKey) {
       moshSeen = true;

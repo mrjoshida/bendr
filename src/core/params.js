@@ -491,7 +491,7 @@ export const PDEF = [
   ["moshHold","DELTA HOLD","codec",0,1,0.25],
   ["moshSkip","DELTA DROP","codec",0,1,0],
   ["moshShuffle","CHUNK SHUFFLE","codec",0,1,0],
-  ["moshRate","EVENT RATE","codec",0,1,0.5],
+  ["codecRate","EVENT RATE","codec",0,1,0.5],
   ["moshQ","BITRATE STARVE","codec",0,1,0.35],
   ["moshResync","RESYNC","codec",0,1,0],
 
