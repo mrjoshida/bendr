@@ -291,3 +291,46 @@ test("src/capture/ modules have zero eval(), validate automate maps via shared d
   perfApply("#mix", 4);
   assert.equal(state.switches.mixMode, 4);
 });
+
+test("Task 11: src/io/* and ESM cli/bendr-render.js share discrete schema, enforce prefix rules, and support MIDI Auto-Map", async () => {
+  const cliSrc = fs.readFileSync(path.join(ROOT, "cli/bendr-render.js"), "utf8");
+  assert.equal(cliSrc.includes("const DISCRETE_SPECS"), false, "cli/bendr-render.js must import CLI_DISCRETE_SPECS instead of duplicating it");
+  assert.ok(cliSrc.includes("../src/core/discrete.js"), "cli/bendr-render.js must import from ../src/core/discrete.js");
+
+  const { parseParamSpec, validateAutomate } = await import("../cli/bendr-render.js");
+  assert.deepEqual(parseParamSpec("mixMode=5"), { ch: "A", key: "mixMode", val: 5, raw: "mixMode" });
+  assert.deepEqual(parseParamSpec("busSrc1A=c"), { ch: "A", key: "busSrc1A", val: "C", raw: "busSrc1A" });
+  assert.deepEqual(parseParamSpec("wipeInv=true"), { ch: "A", key: "wipeInv", val: 1, raw: "wipeInv" });
+  assert.deepEqual(parseParamSpec("B:saturation=1.4"), { ch: "B", key: "saturation", val: 1.4, hasPrefix: true, raw: "B:saturation" });
+  assert.throws(() => parseParamSpec("A:mixMode=5"), /global/);
+  assert.throws(() => parseParamSpec("Z:hue=0.2"), /Unknown channel/);
+  assert.throws(() => parseParamSpec("mixMode=99"));
+  assert.throws(() => parseParamSpec("mixMode=1.5"));
+  assert.throws(() => validateAutomate({ mixMode: [[0, 1.5]] }));
+
+  const { state } = await import("../src/core/state.js");
+  const { createHeadlessBridge } = await import("../src/io/headless.js");
+  const B = createHeadlessBridge();
+  assert.equal(B.setParam("mixMode", 3, "A", false), true);
+  assert.equal(state.switches.mixMode, 3);
+  assert.throws(() => B.setParam("mixMode", 3, "A", true), /global/);
+  assert.throws(() => B.setParam("abMix", 0.5, "A", true), /global/);
+  assert.equal(B.setParam("saturation", 1.33, "B", true), true);
+  assert.equal(state.chanBase.B.saturation, 1.33);
+  assert.equal(B.setParam("noSuchParamXYZ", 1, "A", false), false);
+
+  const { onMidi, setAutoMapModeForTest, resetMidiForTest } = await import("../src/io/midi.js");
+  resetMidiForTest();
+  setAutoMapModeForTest(true);
+  // 3 CC messages on ch0 CC 74 with changing values -> auto-maps to a param in state.midiMap
+  onMidi({ data: [0xB0, 74, 10], timeStamp: 100 });
+  onMidi({ data: [0xB0, 74, 40], timeStamp: 120 });
+  onMidi({ data: [0xB0, 74, 90], timeStamp: 140 });
+  assert.ok(state.midiMap["0:74"], "MIDI Auto-Map should bind 0:74 after 3 distinct values");
+  resetMidiForTest();
+
+  const { BENDR_API } = await import("../src/io/api.js");
+  assert.equal(BENDR_API.version, 1);
+  assert.equal(BENDR_API.app, "bendr");
+  assert.ok(BENDR_API.describe().params.length > 400);
+});

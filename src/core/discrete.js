@@ -166,8 +166,13 @@ export function parseDiscreteValue(key, rawVal, fromCliString = false) {
     if (typeof rawVal === "number" && (rawVal === 0 || rawVal === 1)) return rawVal;
     throw new Error(`Illegal boolean ${JSON.stringify(rawVal)} for "${key}" (expected 0, 1, false, or true)`);
   }
-  const n = fromCliString ? Number(rawVal) : rawVal;
-  if (typeof n !== "number" || !Number.isFinite(n) || !Number.isInteger(n)) {
+  let n = rawVal;
+  if (fromCliString) {
+    if (typeof rawVal !== "string" || !/^-?\d+$/.test(rawVal)) {
+      throw new Error(`Discrete key "${key}" requires integer in [${sp.min}..${sp.max}] (got ${JSON.stringify(rawVal)})`);
+    }
+    n = parseInt(rawVal, 10);
+  } else if (typeof n !== "number" || !Number.isFinite(n) || !Number.isInteger(n)) {
     throw new Error(`Discrete key "${key}" requires integer step in [${sp.min}..${sp.max}] (got ${JSON.stringify(rawVal)})`);
   }
   if (n < sp.min || n > sp.max) {
