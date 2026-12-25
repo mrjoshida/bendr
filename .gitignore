@@ -1,10 +1,14 @@
 *.png
 !docs/*.png
 !tests/fixtures/*.png
+!tests/golden/*.png
 *.webm
 *.mp4
 *.json
 !package.json
+!package-lock.json
+!tests/golden/manifest.json
+!dist/params_schema.json
 node_modules/
 _to_delete/
 .DS_Store
