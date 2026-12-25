@@ -1,6 +1,7 @@
 /* Headless automation bridge (window.__bendr) and structured test inspection surface (_test). */
 import BI from "../interchange/index.js";
 import { CHANNELS, P } from "../core/params.js";
+import { createPrng } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
@@ -42,12 +43,13 @@ let _readF32 = null;
 let _readU16 = null;
 let _readU8 = null;
 let _readU8Flip = null;
+let _seededRng = null;
 
 function readFramePixels(want16) {
   const gl = getGL();
   const canvas = getCanvas();
   if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
-  const rt = (state.floatRT && targets.finalOut16) ? targets.finalOut16 : null;
+  const rt = (want16 && state.floatRT && targets.finalOut16) ? targets.finalOut16 : null;
   const w = rt ? rt.w : canvas.width;
   const h = rt ? rt.h : canvas.height;
   const n = w * h * 4;
@@ -189,16 +191,22 @@ export function createHeadlessBridge() {
     },
     flush: () => {
       flushBuffers();
-      if (targets.fieldPrev) clearRT(targets.fieldPrev);
-      if (targets.fieldOut) clearRT(targets.fieldOut);
-      if (getSyncSeed() !== null) resetSyncState();
+      if (getSyncSeed() !== null) {
+        resetSyncState();
+        _seededRng = createPrng(getSyncSeed());
+      }
       state.frameNo = 0;
     },
     resetEngine: () => {
       hooks.engineReset();
+      if (getSyncSeed() !== null) {
+        resetSyncState();
+        _seededRng = createPrng(getSyncSeed());
+      }
     },
     setSeed: (seed) => {
       setSyncSeed(seed);
+      _seededRng = (getSyncSeed() !== null) ? createPrng(getSyncSeed()) : null;
     },
     setFloat16: (on) => {
       const next = Boolean(on) && hasFloatRT();
@@ -221,8 +229,14 @@ export function createHeadlessBridge() {
       state.offline = true;
       const canvas = getCanvas();
       if (canvas) { canvas.width = state.procW; canvas.height = state.procH; }
-      renderFrame(t, dt || 1 / 30);
-      state.offline = false;
+      const nativeRandom = Math.random;
+      if (_seededRng) Math.random = _seededRng;
+      try {
+        renderFrame(t, dt || 1 / 30);
+      } finally {
+        Math.random = nativeRandom;
+        state.offline = false;
+      }
     },
     grabPNG: () => {
       const canvas = getCanvas();

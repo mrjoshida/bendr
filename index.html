@@ -6764,6 +6764,8 @@ ${log}`;
   function makeHistArray(w, h, n) {
     const gl = getGL();
     const useFloat = Boolean(state.floatRT && hasFloatRT());
+    while (gl.getError() !== gl.NO_ERROR) {
+    }
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
     if (useFloat) gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA16F, w, h, n, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -6778,7 +6780,15 @@ ${log}`;
       hooks.toast("Out of graphics memory for TIME DISPLACE at " + w + "\xD7" + h, true);
       return null;
     }
-    return { tex, fbo: gl.createFramebuffer(), w, h, n, head: 0 };
+    return { tex, fbo: gl.createFramebuffer(), w, h, n, head: 0, float16: useFloat };
+  }
+  function freeHist(c) {
+    const gl = getGL();
+    if (c && c.hist && gl) {
+      gl.deleteTexture(c.hist.tex);
+      gl.deleteFramebuffer(c.hist.fbo);
+    }
+    if (c) c.hist = null;
   }
   function freeRT(rt) {
     const gl = getGL();
@@ -6836,6 +6846,7 @@ ${log}`;
     const c = targets.chanRT[ch];
     for (const k of CH_RTS) freeRT(c[k]);
     clearRing(c);
+    freeHist(c);
     freeRT(c.glslPrev);
     c.glslPrev = null;
     rtFailed = false;
@@ -6861,6 +6872,7 @@ ${log}`;
     const gl = getGL();
     for (const ch of CHANNELS2) {
       const c = targets.chanRT[ch];
+      freeHist(c);
       if (!c.allocated) continue;
       for (const k of CH_RTS) clearRT(c[k]);
       if (c.glslPrev) clearRT(c.glslPrev);
@@ -6881,6 +6893,8 @@ ${log}`;
     if (targets.busHist1) clearRT(targets.busHist1);
     if (targets.busHist2) clearRT(targets.busHist2);
     if (targets.mixHist) clearRT(targets.mixHist);
+    if (targets.fieldPrev) clearRT(targets.fieldPrev);
+    if (targets.fieldOut) clearRT(targets.fieldOut);
     if (targets.out16) clearRT(targets.out16);
     if (targets.gradeOut16) clearRT(targets.gradeOut16);
     if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -6894,6 +6908,7 @@ ${log}`;
         freeRT(c.glslPrev);
         c.glslPrev = null;
         clearRing(c);
+        freeHist(c);
       }
     }
     freeRT(targets.scratch1);
@@ -6906,8 +6921,12 @@ ${log}`;
     freeRT(targets.busHist1);
     freeRT(targets.busHist2);
     freeRT(targets.mixHist);
+    freeRT(targets.scanRT);
+    freeRT(targets.fieldPrev);
+    freeRT(targets.fieldOut);
     freeRT(targets.out16);
     freeRT(targets.gradeOut16);
+    targets.scanRT = targets.fieldPrev = targets.fieldOut = null;
     targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
     rtFailed = false;
     targets.scratch1 = makeRT(state.procW, state.procH);
@@ -7741,7 +7760,8 @@ ${log}`;
     const C = targets.chanRT[ch];
     if (id === "scan") return runScan(inTex, dstRT, now, ch);
     if (id === "tdisp") {
-      if (!C.hist || C.hist.w !== state.procW || C.hist.h !== state.procH) {
+      const wantF16 = Boolean(state.floatRT && hasFloatRT());
+      if (!C.hist || C.hist.w !== state.procW || C.hist.h !== state.procH || C.hist.float16 !== wantF16) {
         if (C.hist) {
           gl.deleteTexture(C.hist.tex);
           gl.deleteFramebuffer(C.hist.fbo);
@@ -8229,6 +8249,7 @@ ${log}`;
       mixPass(targets.mixOut, chanOutTex(b1[0]), chanOutTex(b1[1]), live[b1[1]], MIXBUS.b1, mMode1, sw.wipeInv, mBl1, mKy1, p1, mMl1);
     }
     if (state.multiView) {
+      targets.finalOut16 = null;
       for (const ch of CHANNELS2) ensureChanRT(ch);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -8254,11 +8275,12 @@ ${log}`;
     }
     let outTex = targets.mixOut.tex;
     if (mCur.ilAmt > 3e-3) {
-      if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH)) {
+      const wantF16 = Boolean(state.floatRT && hasFloatRT());
+      if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH || targets.fieldPrev.float16 !== wantF16)) {
         freeRT(targets.fieldPrev);
         targets.fieldPrev = null;
       }
-      if (targets.fieldOut && (targets.fieldOut.w !== state.procW || targets.fieldOut.h !== state.procH)) {
+      if (targets.fieldOut && (targets.fieldOut.w !== state.procW || targets.fieldOut.h !== state.procH || targets.fieldOut.float16 !== wantF16)) {
         freeRT(targets.fieldOut);
         targets.fieldOut = null;
       }
@@ -8325,9 +8347,16 @@ ${log}`;
     gl.uniform1f(U(progs.CRT, "u_hasPersist"), wantPersist ? 1 : 0);
     setParamUniforms(progs.CRT, "A");
     drawQuad();
-    if (!sw.moshRecycle) hooks.moshPush();
-    hooks.moshDraw();
-    if (sw.moshRecycle) hooks.moshPush();
+    const moshActive = mCur.moshAmt >= 3e-3;
+    if (!sw.moshRecycle) {
+      if (activeOut16 && moshActive) runPass(progs.COPY, activeOut16.tex, null, canvas.width, canvas.height, null, "A");
+      hooks.moshPush();
+    }
+    hooks.moshDraw(activeOut16);
+    if (sw.moshRecycle) {
+      if (activeOut16 && moshActive) runPass(progs.COPY, activeOut16.tex, null, canvas.width, canvas.height, null, "A");
+      hooks.moshPush();
+    }
     if (wantPersist) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
       gl.viewport(0, 0, state.procW, state.procH);
@@ -8460,7 +8489,7 @@ ${log}`;
     scopeAt = now;
     const wc = document.getElementById("scopeWave"), vc = document.getElementById("scopeVec");
     if (!wc || !vc) return;
-    if (!scopeRT) scopeRT = makeRT(SCOPE_W, SCOPE_H);
+    if (!scopeRT) scopeRT = makeRT(SCOPE_W, SCOPE_H, false);
     if (!scopeRT) return;
     const gl = getGL();
     runPass(getPrograms().COPY, targets.mixOut.tex, scopeRT.fbo, SCOPE_W, SCOPE_H, null, "A");
@@ -8665,7 +8694,7 @@ ${log}`;
     thumbAt = now;
     const chanThumbs2 = hooks.getChanThumbs();
     if (!chanThumbs2) return;
-    if (!thumbRT) thumbRT = makeRT(ATLAS_W, ATLAS_H);
+    if (!thumbRT) thumbRT = makeRT(ATLAS_W, ATLAS_H, false);
     if (!thumbRT) return;
     const SRC2 = hooks.getSources();
     const idleTex = {};
@@ -8713,9 +8742,9 @@ ${log}`;
   }
   function frameEnd(now, dt) {
     hooks.serviceGrabs();
+    if (state.offline) return;
     updateThumbs(now);
     updateScopes(now);
-    if (state.offline) return;
     const S = hooks.getCurSource();
     const { seek, tcode, seeking, fmtT: fmtT2 } = hooks.getSeekUi();
     if (S && seek && tcode) {
@@ -11529,6 +11558,7 @@ ${log}`;
   function flushChannelState(ch) {
     const c = targets.chanRT[ch];
     const gl = getGL();
+    freeHist(c);
     if (c && c.allocated) {
       for (const k in c) {
         const rt = c[k];
@@ -12231,6 +12261,9 @@ ${log}`;
     for (const p of MLIST) {
       if (!extra || !extra.keepMaster) state.mBase[p.id] = bases[p.id] !== void 0 ? bases[p.id] : p.def;
     }
+    if ((!extra || !extra.keepMaster) && bases.codecRate === void 0 && bases.moshRate !== void 0 && bases.moshAmt !== void 0) {
+      state.mBase.codecRate = bases.moshRate;
+    }
     modState.routes = (rts || []).map((r) => ({ ch: state.activeChan, ...r }));
     if (extra) {
       for (const k of LFOKEYS) {
@@ -12680,7 +12713,14 @@ ${log}`;
     }
     hooks.syncChanInputUI();
     if (st.snapSlots) {
-      for (let i = 0; i < SNAP_N; i++) state.snapSlots[i] = st.snapSlots[i] || null;
+      for (let i = 0; i < SNAP_N; i++) {
+        const slot = st.snapSlots[i] || null;
+        if (slot && slot.master && slot.master.codecRate === void 0 && slot.master.moshRate !== void 0) {
+          slot.master.codecRate = slot.master.moshRate;
+          delete slot.master.moshRate;
+        }
+        state.snapSlots[i] = slot;
+      }
     }
     if (st.snapGlide !== void 0) state.snapGlide = st.snapGlide;
     const perfRec2 = hooks.getPerf();
@@ -13411,9 +13451,14 @@ ${log}`;
     }
     if (to.master) {
       for (const p of MLIST) {
-        if (to.master[p.id] === void 0) continue;
-        const a = from && from.master && from.master[p.id] !== void 0 ? from.master[p.id] : state.mBase[p.id];
-        state.mBase[p.id] = a + (to.master[p.id] - a) * m;
+        let tv = to.master[p.id];
+        if (tv === void 0 && p.id === "codecRate" && to.master.moshRate !== void 0) tv = to.master.moshRate;
+        if (tv === void 0) continue;
+        const fm = from && from.master;
+        let fv = fm ? fm[p.id] : void 0;
+        if (fv === void 0 && p.id === "codecRate" && fm && fm.moshRate !== void 0) fv = fm.moshRate;
+        const a = fv !== void 0 ? fv : state.mBase[p.id];
+        state.mBase[p.id] = a + (tv - a) * m;
       }
     }
     bumpParams();
@@ -13626,10 +13671,16 @@ ${log}`;
     }
     const i = k.indexOf(":");
     if (i < 0) return;
-    const ch = k.slice(0, i), id = k.slice(i + 1);
+    const ch = k.slice(0, i);
+    let id = k.slice(i + 1);
+    if (ch === "M" && id === "moshRate") id = "codecRate";
     if (!P[id]) return;
-    if (ch === "M") state.mBase[id] = v;
-    else if (state.chanBase[ch]) state.chanBase[ch][id] = v;
+    if (ch === "M") {
+      if (!P[id].master) return;
+      state.mBase[id] = v;
+    } else if (state.chanBase[ch]) {
+      state.chanBase[ch][id] = v;
+    }
     bumpParams();
   }
   function perfFrameExtras(f) {
@@ -14306,19 +14357,21 @@ ${log}`;
     } catch (_) {
     }
   }
-  function moshDraw() {
+  function moshDraw(dstRT = null) {
     if (!moshHasFrame || !moshTex || state.mCur.moshAmt < 3e-3) return;
     const gl = getGL();
     const canvas = getCanvas();
     const progCOPY = getPrograms().COPY;
     const a = Math.min(1, state.mCur.moshAmt);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    const w = dstRT ? dstRT.w : canvas.width;
+    const h = dstRT ? dstRT.h : canvas.height;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT ? dstRT.fbo : null);
+    gl.viewport(0, 0, w, h);
     gl.enable(gl.BLEND);
     gl.blendColor(0, 0, 0, a);
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
     gl.useProgram(progCOPY.prog);
-    gl.uniform2f(U(progCOPY, "u_res"), canvas.width, canvas.height);
+    gl.uniform2f(U(progCOPY, "u_res"), w, h);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, moshTex);
     gl.uniform1i(U(progCOPY, "u_tex"), 0);
@@ -14613,16 +14666,16 @@ ${log}`;
     const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
     const nativeRandom = Math.random;
     const prevSyncSeed = getSyncSeed();
-    const renderSeed = opts.seed !== void 0 ? opts.seed : prevSyncSeed !== null ? prevSyncSeed : 1;
+    const explicitSeed = opts.seed !== void 0 && opts.seed !== null;
+    const hasSeed = explicitSeed || prevSyncSeed !== null || Boolean(clock.take);
+    const renderSeed = explicitSeed ? opts.seed : prevSyncSeed !== null ? prevSyncSeed : 1;
     setSyncSeed(renderSeed);
-    if (clock.take || opts.seed !== void 0) {
-      if (clock.take) {
-        perfReleaseAll(true);
-        perfRec.loop = false;
-        perfRec.mode = "play";
-      }
-      Math.random = createPrng(renderSeed);
+    if (clock.take) {
+      perfReleaseAll(true);
+      perfRec.loop = false;
+      perfRec.mode = "play";
     }
+    if (hasSeed) Math.random = createPrng(renderSeed);
     const oldW = canvas.width, oldH = canvas.height;
     canvas.width = W;
     canvas.height = H;
@@ -14780,7 +14833,7 @@ ${log}`;
           const pts = sortedDiscrete[k];
           let v = discreteInit[k];
           for (let j = 0; j < pts.length; j++) {
-            if (t + 1e-9 >= pts[j][0]) v = pts[j][1];
+            if (t + 1e-6 >= pts[j][0]) v = pts[j][1];
             else break;
           }
           setDiscreteSwitch(k, v, false);
@@ -14831,6 +14884,8 @@ ${log}`;
       if (clock.take) {
         const pre = Math.max(0, Math.min(clock.start, opts.preroll || 0));
         engineReset();
+        setSyncSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
         perfSeek(clock.start - pre);
         const nPre = Math.round(pre * fps);
         for (let i = 0; i < nPre && !renderCancel; i++) {
@@ -14839,6 +14894,10 @@ ${log}`;
           renderFrame(t0 - pre + i / fps, 1 / fps);
         }
         if (!nPre) perfSeek(clock.start);
+      } else if (opts.resetEngine || explicitSeed) {
+        engineReset();
+        setSyncSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
       }
       for (let i = 0; i < total && !renderCancel; i++) {
         const t = i / fps;
@@ -14850,8 +14909,6 @@ ${log}`;
         }
         if (didFlush) {
           flushBuffers();
-          if (targets.fieldPrev) clearRT(targets.fieldPrev);
-          if (targets.fieldOut) clearRT(targets.fieldOut);
           flushCount++;
         }
         await seekChannels(t, clock.take ? clock.start + t : t, i);
@@ -14997,7 +15054,8 @@ ${log}`;
     let clock = renderClock(opts);
     if (clock && opts.duration > 0) clock = { ...clock, dur: +opts.duration };
     if (!clock) {
-      const d = opts.duration > 0 ? +opts.duration : 0;
+      const afe = audioState.audioFileEl;
+      const d = opts.duration > 0 ? +opts.duration : state.audioMode === "file" && afe && isFinite(afe.duration) && afe.duration > 0 ? afe.duration : 0;
       if (d > 0) clock = { ch: null, video: null, dur: d };
       else throw new Error("Raw render requires a positive duration or a loaded clip");
     }
@@ -15005,160 +15063,271 @@ ${log}`;
     const fps = opts.fps > 0 ? +opts.fps : captureFps();
     const W = opts.width > 0 ? +opts.width : state.procW;
     const H = opts.height > 0 ? +opts.height : state.procH;
-    const total = Math.max(1, Math.floor(clock.dur * fps));
-    state.offline = true;
     const oldW = canvas.width, oldH = canvas.height;
-    canvas.width = W;
-    canvas.height = H;
-    const wasPlaying = {};
-    for (const ch of CHANNELS2) {
-      const S = SRC[ch];
-      wasPlaying[ch] = S.mode === "file" && !S.still && S.video && !S.video.paused;
-      try {
-        S.video.pause();
-      } catch (_) {
-      }
-    }
-    const seekRaw = (v, to) => new Promise((res) => {
-      let mt = null;
-      let rDone = typeof v.requestVideoFrameCallback !== "function";
-      let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
-      const fin = () => {
-        if (rDone && sDone) res({ late, mediaTime: mt });
-      };
-      if (!rDone) {
-        vid = v.requestVideoFrameCallback((_, md) => {
-          if (!rDone) {
-            rDone = true;
-            clearTimeout(rTimer);
-            mt = md && isFinite(md.mediaTime) ? md.mediaTime : null;
-            fin();
-          }
-        });
-        rTimer = setTimeout(() => {
-          if (!rDone) {
-            rDone = true;
-            try {
-              v.cancelVideoFrameCallback(vid);
-            } catch (_) {
-            }
-            fin();
-          }
-        }, 200);
-      }
-      if (Math.abs(v.currentTime - to) < 1e-4) {
-        sDone = true;
-        rDone = true;
-        clearTimeout(rTimer);
-        if (vid) try {
-          v.cancelVideoFrameCallback(vid);
-        } catch (_) {
-        }
-        fin();
-        return;
-      }
-      const h = (isLate) => {
-        if (sDone) return;
-        sDone = true;
-        late = !!isLate;
-        clearTimeout(sTimer);
-        v.removeEventListener("seeked", onSeek);
-        fin();
-      };
-      const onSeek = () => h(false);
-      v.addEventListener("seeked", onSeek);
-      sTimer = setTimeout(() => h(true), 8e3);
-      try {
-        v.currentTime = to;
-      } catch (_) {
-        h(false);
-      }
-    });
-    const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
-    for (const ch of CHANNELS2) {
-      const S = SRC[ch], v = S.video;
-      if (S.mode !== "file" || S.still || !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
-      const r0 = await seekRaw(v, 1e-4);
-      const mt0 = r0.mediaTime !== null ? r0.mediaTime : v.currentTime;
-      const sp = isFinite(mt0) && mt0 > 5e-3 ? mt0 : 0;
-      startPts[ch] = sp;
-      let dur = sp > 0 && v.duration > sp + 0.01 ? v.duration - sp : v.duration;
-      const ms = Math.max(0, v.duration - sp);
-      if (sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01) {
-        const rEnd = await seekRaw(v, v.duration);
-        if (rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 2e-3) dur += 1 / fps;
-      }
-      effDur[ch] = dur;
-      maxSeek[ch] = ms;
-      lastMt[ch] = mt0;
-      lockStats[ch] = { frames: 0, mismatches: 0, firstBadFrame: -1, firstExpected: 0, firstGot: 0, startPts: +sp.toFixed(6), seekOverruns: 0 };
-    }
+    const savedFrameNo = state.frameNo;
     const nativeRandom = Math.random;
     const prevSyncSeed = getSyncSeed();
-    const renderSeed = opts.seed !== void 0 ? opts.seed : prevSyncSeed !== null ? prevSyncSeed : 1;
-    setSyncSeed(renderSeed);
-    if (opts.seed !== void 0) Math.random = createPrng(renderSeed);
-    const autoMap = opts.automate;
-    const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+    const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
+    const wasPlaying = {};
     const savedAuto = [], savedDiscrete = [];
-    const flushTimes = autoMap && autoMap.__flush !== void 0 ? parseFlushEvents(autoMap.__flush) : [];
-    if (autoMap) {
-      for (const k in autoMap) {
-        if (k === "__flush") continue;
-        const pts = autoMap[k];
-        if (!Array.isArray(pts) || !pts.length) continue;
-        if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
-          sortedDiscrete[k] = pts.slice().sort((a, b) => a[0] - b[0]).map((pt) => [pt[0], parseDiscreteValue(k, pt[1], false)]);
-          discreteInit[k] = getDiscreteSwitch(k);
-          savedDiscrete.push({ key: k, val: discreteInit[k] });
-          continue;
-        }
-        const ci = k.indexOf(":");
-        let tgt = null;
-        if (ci >= 0) {
-          const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
-          if (CHANNELS2.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
-        } else if (k in state.mBase) tgt = [state.mBase, k];
-        else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
-        if (!tgt) continue;
-        sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
-        autoTargets[k] = tgt;
-        savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
+    const rollback = () => {
+      for (const [obj, k, v] of savedAuto) obj[k] = v;
+      for (const d of savedDiscrete) setDiscreteSwitch(d.key, d.val, false);
+      if (savedDiscrete.length) {
+        hooks.refreshToggles();
+        hooks.refreshBusUI();
+        hooks.refreshLayerUI();
       }
-    }
-    const savedFrameNo = state.frameNo;
-    state.frameNo = 0;
-    rawSession = {
-      fps,
-      W,
-      H,
-      total,
-      t0: 1e3,
-      strict: !!opts.strict,
-      oldW,
-      oldH,
-      wasPlaying,
-      nativeRandom,
-      prevSyncSeed,
-      savedFrameNo,
-      sortedAuto,
-      autoTargets,
-      sortedDiscrete,
-      discreteInit,
-      savedAuto,
-      savedDiscrete,
-      flushTimes,
-      flushIdx: 0,
-      flushCount: 0,
-      seekOverruns: 0,
-      startPts,
-      effDur,
-      maxSeek,
-      lastMt,
-      lockStats,
-      seekRaw
+      if (savedAuto.length) bumpParams();
+      state.frameNo = savedFrameNo;
+      if (canvas) {
+        canvas.width = oldW;
+        canvas.height = oldH;
+      }
+      state.offline = false;
+      resetFrameClock();
+      Math.random = nativeRandom;
+      setSyncSeed(prevSyncSeed);
+      if (takeWas) {
+        perfRec.loop = takeWas.loop;
+        perfRec.mode = "off";
+        refreshPerfUI();
+      }
+      for (const ch of CHANNELS2) {
+        const S = SRC[ch];
+        if (wasPlaying[ch] && S.mode === "file" && !S.still) {
+          try {
+            S.video.play().catch(() => {
+            });
+          } catch (_) {
+          }
+        }
+      }
     };
-    return { total, width: W, height: H, fps };
+    try {
+      state.offline = true;
+      canvas.width = W;
+      canvas.height = H;
+      for (const ch of CHANNELS2) {
+        const S = SRC[ch];
+        wasPlaying[ch] = S.mode === "file" && !S.still && S.video && !S.video.paused;
+        try {
+          S.video.pause();
+        } catch (_) {
+        }
+      }
+      const seekRaw = (v, to, wantMt) => new Promise((res) => {
+        let mt = null;
+        let rDone = !wantMt || typeof v.requestVideoFrameCallback !== "function";
+        let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
+        const fin = () => {
+          if (rDone && sDone) res({ late, mediaTime: mt });
+        };
+        if (!rDone) {
+          vid = v.requestVideoFrameCallback((_, md) => {
+            if (!rDone) {
+              rDone = true;
+              clearTimeout(rTimer);
+              mt = md && isFinite(md.mediaTime) ? md.mediaTime : null;
+              fin();
+            }
+          });
+          rTimer = setTimeout(() => {
+            if (!rDone) {
+              rDone = true;
+              try {
+                v.cancelVideoFrameCallback(vid);
+              } catch (_) {
+              }
+              fin();
+            }
+          }, 200);
+        }
+        if (Math.abs(v.currentTime - to) < 1e-4) {
+          sDone = true;
+          rDone = true;
+          clearTimeout(rTimer);
+          if (vid) try {
+            v.cancelVideoFrameCallback(vid);
+          } catch (_) {
+          }
+          fin();
+          return;
+        }
+        const h = (isLate) => {
+          if (sDone) return;
+          sDone = true;
+          late = !!isLate;
+          clearTimeout(sTimer);
+          v.removeEventListener("seeked", onSeek);
+          fin();
+        };
+        const onSeek = () => h(false);
+        v.addEventListener("seeked", onSeek);
+        sTimer = setTimeout(() => h(true), 8e3);
+        try {
+          v.currentTime = to;
+        } catch (_) {
+          h(false);
+        }
+      });
+      const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
+      for (const ch of CHANNELS2) {
+        const S = SRC[ch], v = S.video;
+        if (S.mode !== "file" || S.still || !(v === clock.video || srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+        const r0 = await seekRaw(v, 1e-4, true);
+        const mt0 = r0.mediaTime !== null ? r0.mediaTime : v.currentTime;
+        const sp = isFinite(mt0) && mt0 > 5e-3 ? mt0 : 0;
+        startPts[ch] = sp;
+        let dur = sp > 0 && v.duration > sp + 0.01 ? v.duration - sp : v.duration;
+        const ms = Math.max(0, v.duration - sp);
+        if (sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01) {
+          const rEnd = await seekRaw(v, v.duration, true);
+          if (rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 2e-3) dur += 1 / fps;
+        }
+        effDur[ch] = dur;
+        maxSeek[ch] = ms;
+        lastMt[ch] = mt0;
+        lockStats[ch] = { frames: 0, mismatches: 0, firstBadFrame: -1, firstExpected: 0, firstGot: 0, startPts: +sp.toFixed(6), seekOverruns: 0 };
+      }
+      if (!(opts.duration > 0) && clock.ch && effDur[clock.ch]) clock = { ...clock, dur: effDur[clock.ch] };
+      const total = Math.max(1, Math.floor(clock.dur * fps));
+      const explicitSeed = opts.seed !== void 0 && opts.seed !== null;
+      const hasSeed = explicitSeed || prevSyncSeed !== null || Boolean(clock.take);
+      const renderSeed = explicitSeed ? opts.seed : prevSyncSeed !== null ? prevSyncSeed : 1;
+      setSyncSeed(renderSeed);
+      if (clock.take) {
+        perfReleaseAll(true);
+        perfRec.loop = false;
+        perfRec.mode = "play";
+      }
+      if (hasSeed) Math.random = createPrng(renderSeed);
+      const autoMap = opts.automate;
+      const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+      const flushTimes = autoMap && autoMap.__flush !== void 0 ? parseFlushEvents(autoMap.__flush) : [];
+      if (autoMap) {
+        for (const k in autoMap) {
+          if (k === "__flush") continue;
+          const pts = autoMap[k];
+          if (!Array.isArray(pts) || !pts.length) continue;
+          if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
+            sortedDiscrete[k] = pts.slice().sort((a, b) => a[0] - b[0]).map((pt) => [pt[0], parseDiscreteValue(k, pt[1], false)]);
+            discreteInit[k] = getDiscreteSwitch(k);
+            savedDiscrete.push({ key: k, val: discreteInit[k] });
+            continue;
+          }
+          const ci = k.indexOf(":");
+          let tgt = null;
+          if (ci >= 0) {
+            const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
+            if (CHANNELS2.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
+          } else if (k in state.mBase) tgt = [state.mBase, k];
+          else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
+          if (!tgt) continue;
+          sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
+          autoTargets[k] = tgt;
+          savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
+        }
+      }
+      const s = {
+        clock,
+        fps,
+        W,
+        H,
+        total,
+        t0: 1e3,
+        strict: !!opts.strict,
+        oldW,
+        oldH,
+        wasPlaying,
+        nativeRandom,
+        prevSyncSeed,
+        savedFrameNo,
+        takeWas,
+        rollback,
+        sortedAuto,
+        autoTargets,
+        sortedDiscrete,
+        discreteInit,
+        savedAuto,
+        savedDiscrete,
+        flushTimes,
+        flushIdx: 0,
+        flushCount: 0,
+        seekOverruns: 0,
+        startPts,
+        effDur,
+        maxSeek,
+        lastMt,
+        lockStats,
+        seekRaw
+      };
+      const seekChannels = async (t, tTake, frameIdx) => {
+        const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
+        for (const ch of CHANNELS2) {
+          const S = SRC[ch], v = S.video;
+          if (S.mode !== "file" || S.still) continue;
+          if (v !== s.clock.video && !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+          const d = s.effDur[ch] || v.duration, sp = s.startPts[ch] || 0;
+          const want = s.clock.take ? perfVideoTime(ch, tTake) : null;
+          let targetT = want !== null ? want : t, clampedHold = false;
+          if (v.loop && d && isFinite(d)) {
+            targetT = (targetT % d + d) % d;
+            if (targetT > d - 1e-5) targetT = 0;
+          } else if (d && isFinite(d) && targetT >= d - 1e-5) {
+            clampedHold = true;
+          }
+          const ms = s.maxSeek[ch];
+          const maxLocal = ms && isFinite(ms) ? ms : d && isFinite(d) ? Math.max(0, d - 1e-3) : targetT + nudge;
+          const localTo = Math.min(Math.max(0, targetT) + (s.clock.take ? 0 : nudge), maxLocal);
+          const r = await s.seekRaw(v, sp + localTo, !s.clock.take);
+          if (r.late) s.seekOverruns++;
+          if (r.mediaTime !== null) s.lastMt[ch] = r.mediaTime;
+          const st = s.lockStats[ch];
+          if (st && frameIdx !== null && !s.clock.take) {
+            st.frames++;
+            if (r.late) st.seekOverruns++;
+            const rawMt = s.lastMt[ch] !== null ? s.lastMt[ch] : v.currentTime;
+            const presented = rawMt - sp;
+            const expected = clampedHold ? Math.max(0, d - 1 / s.fps) : targetT;
+            const bad = r.late || (clampedHold ? presented < expected - tol : Math.abs(presented - expected) > tol);
+            if (bad) {
+              st.mismatches++;
+              if (st.firstBadFrame < 0) {
+                st.firstBadFrame = frameIdx;
+                st.firstExpected = +expected.toFixed(4);
+                st.firstGot = +presented.toFixed(4);
+              }
+            }
+          }
+        }
+      };
+      s.seekChannels = seekChannels;
+      state.frameNo = 0;
+      if (clock.take) {
+        const pre = Math.max(0, Math.min(clock.start, opts.preroll || 0));
+        engineReset();
+        setSyncSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
+        perfSeek(clock.start - pre);
+        const nPre = Math.round(pre * fps);
+        for (let i = 0; i < nPre; i++) {
+          const tt = clock.start - pre + i / fps;
+          await seekChannels(tt, tt, null);
+          renderFrame(s.t0 - pre + i / fps, 1 / fps);
+        }
+        if (!nPre) perfSeek(clock.start);
+      } else if (opts.resetEngine || explicitSeed) {
+        engineReset();
+        setSyncSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
+      }
+      rawSession = s;
+      return { total, width: W, height: H, fps };
+    } catch (e) {
+      rollback();
+      throw e;
+    }
   }
   async function stepRawSession(i) {
     const s = rawSession;
@@ -15184,7 +15353,7 @@ ${log}`;
       const pts = s.sortedDiscrete[k];
       let v = s.discreteInit[k];
       for (let j = 0; j < pts.length; j++) {
-        if (t + 1e-9 >= pts[j][0]) v = pts[j][1];
+        if (t + 1e-6 >= pts[j][0]) v = pts[j][1];
         else break;
       }
       setDiscreteSwitch(k, v, false);
@@ -15197,97 +15366,29 @@ ${log}`;
     }
     if (didFlush) {
       flushBuffers();
-      if (targets.fieldPrev) clearRT(targets.fieldPrev);
-      if (targets.fieldOut) clearRT(targets.fieldOut);
       s.flushCount++;
     }
-    const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
-    for (const ch of CHANNELS2) {
-      const S = SRC[ch], v = S.video;
-      if (S.mode !== "file" || S.still) continue;
-      if (!(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
-      const d = s.effDur[ch] || v.duration, sp = s.startPts[ch] || 0;
-      let targetT = t, clampedHold = false;
-      if (v.loop && d && isFinite(d)) {
-        targetT = (targetT % d + d) % d;
-        if (targetT > d - 1e-5) targetT = 0;
-      } else if (d && isFinite(d) && targetT >= d - 1e-5) {
-        clampedHold = true;
-      }
-      const ms = s.maxSeek[ch];
-      const maxLocal = ms && isFinite(ms) ? ms : d && isFinite(d) ? Math.max(0, d - 1e-3) : targetT + nudge;
-      const localTo = Math.min(Math.max(0, targetT) + nudge, maxLocal);
-      const r = await s.seekRaw(v, sp + localTo);
-      if (r.late) s.seekOverruns++;
-      if (r.mediaTime !== null) s.lastMt[ch] = r.mediaTime;
-      const st = s.lockStats[ch];
-      if (st) {
-        st.frames++;
-        if (r.late) st.seekOverruns++;
-        const rawMt = s.lastMt[ch] !== null ? s.lastMt[ch] : v.currentTime;
-        const presented = rawMt - sp;
-        const expected = clampedHold ? Math.max(0, d - 1 / s.fps) : targetT;
-        const bad = r.late || (clampedHold ? presented < expected - tol : Math.abs(presented - expected) > tol);
-        if (bad) {
-          st.mismatches++;
-          if (st.firstBadFrame < 0) {
-            st.firstBadFrame = i;
-            st.firstExpected = +expected.toFixed(4);
-            st.firstGot = +presented.toFixed(4);
-          }
-        }
-      }
-    }
+    await s.seekChannels(t, s.clock.take ? s.clock.start + t : t, i);
     renderFrame(s.t0 + t, 1 / s.fps);
     return { frame: i, t };
   }
   function endRawSession() {
     const s = rawSession;
-    if (!s) return lastOfflineStats;
+    if (!s) return { ...lastOfflineStats, strictError: null };
     rawSession = null;
     lastOfflineStats = { frames: s.total, seekOverruns: s.seekOverruns, flushes: s.flushCount, channels: s.lockStats };
-    let strictErr = null;
+    let strictError = null;
     if (s.strict) {
       for (const ch of CHANNELS2) {
         const st = s.lockStats[ch];
         if (st && st.mismatches > 0) {
-          strictErr = new Error(
-            "Strict frame lock failed on channel " + ch + " at frame " + st.firstBadFrame + " (expected " + st.firstExpected + "s, got " + st.firstGot + "s, mismatches=" + st.mismatches + "/" + st.frames + ")"
-          );
+          strictError = "Strict frame lock failed on channel " + ch + " at frame " + st.firstBadFrame + " (expected " + st.firstExpected + "s, got " + st.firstGot + "s, mismatches=" + st.mismatches + "/" + st.frames + ")";
           break;
         }
       }
     }
-    const canvas = getCanvas();
-    for (const [obj, k, v] of s.savedAuto) obj[k] = v;
-    for (const d of s.savedDiscrete) setDiscreteSwitch(d.key, d.val, false);
-    if (s.savedDiscrete.length) {
-      hooks.refreshToggles();
-      hooks.refreshBusUI();
-      hooks.refreshLayerUI();
-    }
-    if (s.savedAuto.length) bumpParams();
-    state.frameNo = s.savedFrameNo;
-    if (canvas) {
-      canvas.width = s.oldW;
-      canvas.height = s.oldH;
-    }
-    state.offline = false;
-    resetFrameClock();
-    Math.random = s.nativeRandom;
-    setSyncSeed(s.prevSyncSeed);
-    for (const ch of CHANNELS2) {
-      const S = SRC[ch];
-      if (s.wasPlaying[ch] && S.mode === "file" && !S.still) {
-        try {
-          S.video.play().catch(() => {
-          });
-        } catch (_) {
-        }
-      }
-    }
-    if (strictErr) throw strictErr;
-    return lastOfflineStats;
+    s.rollback();
+    return { ...lastOfflineStats, strictError };
   }
 
   // src/io/midi.js
@@ -16693,11 +16794,12 @@ ${log}`;
   var _readU16 = null;
   var _readU8 = null;
   var _readU8Flip = null;
+  var _seededRng = null;
   function readFramePixels(want16) {
     const gl = getGL();
     const canvas = getCanvas();
     if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
-    const rt = state.floatRT && targets.finalOut16 ? targets.finalOut16 : null;
+    const rt = want16 && state.floatRT && targets.finalOut16 ? targets.finalOut16 : null;
     const w = rt ? rt.w : canvas.width;
     const h = rt ? rt.h : canvas.height;
     const n = w * h * 4;
@@ -16852,16 +16954,22 @@ ${log}`;
       },
       flush: () => {
         flushBuffers();
-        if (targets.fieldPrev) clearRT(targets.fieldPrev);
-        if (targets.fieldOut) clearRT(targets.fieldOut);
-        if (getSyncSeed() !== null) resetSyncState();
+        if (getSyncSeed() !== null) {
+          resetSyncState();
+          _seededRng = createPrng(getSyncSeed());
+        }
         state.frameNo = 0;
       },
       resetEngine: () => {
         hooks.engineReset();
+        if (getSyncSeed() !== null) {
+          resetSyncState();
+          _seededRng = createPrng(getSyncSeed());
+        }
       },
       setSeed: (seed) => {
         setSyncSeed(seed);
+        _seededRng = getSyncSeed() !== null ? createPrng(getSyncSeed()) : null;
       },
       setFloat16: (on) => {
         const next = Boolean(on) && hasFloatRT();
@@ -16887,8 +16995,14 @@ ${log}`;
           canvas.width = state.procW;
           canvas.height = state.procH;
         }
-        renderFrame(t, dt || 1 / 30);
-        state.offline = false;
+        const nativeRandom = Math.random;
+        if (_seededRng) Math.random = _seededRng;
+        try {
+          renderFrame(t, dt || 1 / 30);
+        } finally {
+          Math.random = nativeRandom;
+          state.offline = false;
+        }
       },
       grabPNG: () => {
         const canvas = getCanvas();

@@ -282,16 +282,16 @@ export async function offlineRender(opts) {
   const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
   const nativeRandom = Math.random;
   const prevSyncSeed = getSyncSeed();
-  const renderSeed = opts.seed !== undefined ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
+  const explicitSeed = opts.seed !== undefined && opts.seed !== null;
+  const hasSeed = explicitSeed || prevSyncSeed !== null || Boolean(clock.take);
+  const renderSeed = explicitSeed ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
   setSyncSeed(renderSeed);
-  if (clock.take || opts.seed !== undefined) {
-    if (clock.take) {
-      perfReleaseAll(true);
-      perfRec.loop = false;
-      perfRec.mode = "play";
-    }
-    Math.random = createPrng(renderSeed);
+  if (clock.take) {
+    perfReleaseAll(true);
+    perfRec.loop = false;
+    perfRec.mode = "play";
   }
+  if (hasSeed) Math.random = createPrng(renderSeed);
 
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W;
@@ -450,7 +450,7 @@ export async function offlineRender(opts) {
         const pts = sortedDiscrete[k];
         let v = discreteInit[k];
         for (let j = 0; j < pts.length; j++) {
-          if (t + 1e-9 >= pts[j][0]) v = pts[j][1];
+          if (t + 1e-6 >= pts[j][0]) v = pts[j][1];
           else break;
         }
         setDiscreteSwitch(k, v, false);
@@ -503,6 +503,8 @@ export async function offlineRender(opts) {
     if (clock.take) {
       const pre = Math.max(0, Math.min(clock.start, opts.preroll || 0));
       engineReset();
+      setSyncSeed(renderSeed);
+      Math.random = createPrng(renderSeed);
       perfSeek(clock.start - pre);
       const nPre = Math.round(pre * fps);
       for (let i = 0; i < nPre && !renderCancel; i++) {
@@ -511,6 +513,10 @@ export async function offlineRender(opts) {
         renderFrame(t0 - pre + i / fps, 1 / fps);
       }
       if (!nPre) perfSeek(clock.start);
+    } else if (opts.resetEngine || explicitSeed) {
+      engineReset();
+      setSyncSeed(renderSeed);
+      Math.random = createPrng(renderSeed);
     }
 
     for (let i = 0; i < total && !renderCancel; i++) {
@@ -523,8 +529,6 @@ export async function offlineRender(opts) {
       }
       if (didFlush) {
         flushBuffers();
-        if (targets.fieldPrev) clearRT(targets.fieldPrev);
-        if (targets.fieldOut) clearRT(targets.fieldOut);
         flushCount++;
       }
       await seekChannels(t, clock.take ? clock.start + t : t, i);
@@ -643,7 +647,7 @@ export function initOfflineRender() {
   }
 }
 
-/* Frame-stepped raw render session for CLI 16-bit PNG / ProRes piping (shares seek-lock, automate, __flush, and PRNG). */
+/* Frame-stepped raw render session for CLI 16-bit PNG / ProRes piping (shares seek-lock, take, automate, __flush, and PRNG). */
 let rawSession = null;
 
 export async function beginRawSession(opts = {}) {
@@ -652,128 +656,237 @@ export async function beginRawSession(opts = {}) {
   let clock = renderClock(opts);
   if (clock && opts.duration > 0) clock = { ...clock, dur: +opts.duration };
   if (!clock) {
-    const d = opts.duration > 0 ? +opts.duration : 0;
+    const afe = audioState.audioFileEl;
+    const d = opts.duration > 0
+      ? +opts.duration
+      : (state.audioMode === "file" && afe && isFinite(afe.duration) && afe.duration > 0 ? afe.duration : 0);
     if (d > 0) clock = { ch: null, video: null, dur: d };
     else throw new Error("Raw render requires a positive duration or a loaded clip");
   }
+
   const canvas = getCanvas();
   const fps = opts.fps > 0 ? +opts.fps : captureFps();
   const W = opts.width > 0 ? +opts.width : state.procW;
   const H = opts.height > 0 ? +opts.height : state.procH;
-  const total = Math.max(1, Math.floor(clock.dur * fps));
-  state.offline = true;
   const oldW = canvas.width, oldH = canvas.height;
-  canvas.width = W;
-  canvas.height = H;
-
-  const wasPlaying = {};
-  for (const ch of CHANNELS) {
-    const S = SRC[ch];
-    wasPlaying[ch] = (S.mode === "file" && !S.still && S.video && !S.video.paused);
-    try { S.video.pause(); } catch (_) {}
-  }
-
-  const seekRaw = (v, to) => new Promise((res) => {
-    let mt = null;
-    let rDone = typeof v.requestVideoFrameCallback !== "function";
-    let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
-    const fin = () => { if (rDone && sDone) res({ late, mediaTime: mt }); };
-    if (!rDone) {
-      vid = v.requestVideoFrameCallback((_, md) => {
-        if (!rDone) {
-          rDone = true; clearTimeout(rTimer);
-          mt = (md && isFinite(md.mediaTime)) ? md.mediaTime : null;
-          fin();
-        }
-      });
-      rTimer = setTimeout(() => {
-        if (!rDone) {
-          rDone = true;
-          try { v.cancelVideoFrameCallback(vid); } catch (_) {}
-          fin();
-        }
-      }, 200);
-    }
-    if (Math.abs(v.currentTime - to) < 1e-4) {
-      sDone = true; rDone = true; clearTimeout(rTimer);
-      if (vid) try { v.cancelVideoFrameCallback(vid); } catch (_) {}
-      fin(); return;
-    }
-    const h = (isLate) => {
-      if (sDone) return;
-      sDone = true; late = !!isLate; clearTimeout(sTimer);
-      v.removeEventListener("seeked", onSeek); fin();
-    };
-    const onSeek = () => h(false);
-    v.addEventListener("seeked", onSeek);
-    sTimer = setTimeout(() => h(true), 8000);
-    try { v.currentTime = to; } catch (_) { h(false); }
-  });
-
-  const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
-  for (const ch of CHANNELS) {
-    const S = SRC[ch], v = S.video;
-    if (S.mode !== "file" || S.still || !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
-    const r0 = await seekRaw(v, 0.0001);
-    const mt0 = (r0.mediaTime !== null) ? r0.mediaTime : v.currentTime;
-    const sp = (isFinite(mt0) && mt0 > 0.005) ? mt0 : 0;
-    startPts[ch] = sp;
-    let dur = (sp > 0 && v.duration > sp + 0.01) ? (v.duration - sp) : v.duration;
-    const ms = Math.max(0, v.duration - sp);
-    if (sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01) {
-      const rEnd = await seekRaw(v, v.duration);
-      if (rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 0.002) dur += 1 / fps;
-    }
-    effDur[ch] = dur; maxSeek[ch] = ms; lastMt[ch] = mt0;
-    lockStats[ch] = { frames: 0, mismatches: 0, firstBadFrame: -1, firstExpected: 0, firstGot: 0, startPts: +sp.toFixed(6), seekOverruns: 0 };
-  }
-
+  const savedFrameNo = state.frameNo;
   const nativeRandom = Math.random;
   const prevSyncSeed = getSyncSeed();
-  const renderSeed = opts.seed !== undefined ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
-  setSyncSeed(renderSeed);
-  if (opts.seed !== undefined) Math.random = createPrng(renderSeed);
-
-  const autoMap = opts.automate;
-  const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+  const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
+  const wasPlaying = {};
   const savedAuto = [], savedDiscrete = [];
-  const flushTimes = (autoMap && autoMap.__flush !== undefined) ? parseFlushEvents(autoMap.__flush) : [];
-  if (autoMap) {
-    for (const k in autoMap) {
-      if (k === "__flush") continue;
-      const pts = autoMap[k];
-      if (!Array.isArray(pts) || !pts.length) continue;
-      if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
-        sortedDiscrete[k] = pts.slice().sort((a, b) => a[0] - b[0]).map((pt) => [pt[0], parseDiscreteValue(k, pt[1], false)]);
-        discreteInit[k] = getDiscreteSwitch(k);
-        savedDiscrete.push({ key: k, val: discreteInit[k] });
-        continue;
-      }
-      const ci = k.indexOf(":");
-      let tgt = null;
-      if (ci >= 0) {
-        const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
-        if (CHANNELS.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
-      } else if (k in state.mBase) tgt = [state.mBase, k];
-      else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
-      if (!tgt) continue;
-      sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
-      autoTargets[k] = tgt;
-      savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
+
+  const rollback = () => {
+    for (const [obj, k, v] of savedAuto) obj[k] = v;
+    for (const d of savedDiscrete) setDiscreteSwitch(d.key, d.val, false);
+    if (savedDiscrete.length) {
+      hooks.refreshToggles();
+      hooks.refreshBusUI();
+      hooks.refreshLayerUI();
     }
-  }
-
-  const savedFrameNo = state.frameNo;
-  state.frameNo = 0;
-
-  rawSession = {
-    fps, W, H, total, t0: 1000, strict: !!opts.strict,
-    oldW, oldH, wasPlaying, nativeRandom, prevSyncSeed, savedFrameNo,
-    sortedAuto, autoTargets, sortedDiscrete, discreteInit, savedAuto, savedDiscrete,
-    flushTimes, flushIdx: 0, flushCount: 0, seekOverruns: 0,
-    startPts, effDur, maxSeek, lastMt, lockStats, seekRaw,
+    if (savedAuto.length) bumpParams();
+    state.frameNo = savedFrameNo;
+    if (canvas) { canvas.width = oldW; canvas.height = oldH; }
+    state.offline = false;
+    resetFrameClock();
+    Math.random = nativeRandom;
+    setSyncSeed(prevSyncSeed);
+    if (takeWas) {
+      perfRec.loop = takeWas.loop;
+      perfRec.mode = "off";
+      refreshPerfUI();
+    }
+    for (const ch of CHANNELS) {
+      const S = SRC[ch];
+      if (wasPlaying[ch] && S.mode === "file" && !S.still) {
+        try { S.video.play().catch(() => {}); } catch (_) {}
+      }
+    }
   };
-  return { total, width: W, height: H, fps };
+
+  try {
+    state.offline = true;
+    canvas.width = W;
+    canvas.height = H;
+
+    for (const ch of CHANNELS) {
+      const S = SRC[ch];
+      wasPlaying[ch] = (S.mode === "file" && !S.still && S.video && !S.video.paused);
+      try { S.video.pause(); } catch (_) {}
+    }
+
+    const seekRaw = (v, to, wantMt) => new Promise((res) => {
+      let mt = null;
+      let rDone = !wantMt || typeof v.requestVideoFrameCallback !== "function";
+      let sDone = false, vid = 0, rTimer = 0, sTimer = 0, late = false;
+      const fin = () => { if (rDone && sDone) res({ late, mediaTime: mt }); };
+      if (!rDone) {
+        vid = v.requestVideoFrameCallback((_, md) => {
+          if (!rDone) {
+            rDone = true; clearTimeout(rTimer);
+            mt = (md && isFinite(md.mediaTime)) ? md.mediaTime : null;
+            fin();
+          }
+        });
+        rTimer = setTimeout(() => {
+          if (!rDone) {
+            rDone = true;
+            try { v.cancelVideoFrameCallback(vid); } catch (_) {}
+            fin();
+          }
+        }, 200);
+      }
+      if (Math.abs(v.currentTime - to) < 1e-4) {
+        sDone = true; rDone = true; clearTimeout(rTimer);
+        if (vid) try { v.cancelVideoFrameCallback(vid); } catch (_) {}
+        fin(); return;
+      }
+      const h = (isLate) => {
+        if (sDone) return;
+        sDone = true; late = !!isLate; clearTimeout(sTimer);
+        v.removeEventListener("seeked", onSeek); fin();
+      };
+      const onSeek = () => h(false);
+      v.addEventListener("seeked", onSeek);
+      sTimer = setTimeout(() => h(true), 8000);
+      try { v.currentTime = to; } catch (_) { h(false); }
+    });
+
+    const startPts = {}, effDur = {}, maxSeek = {}, lastMt = {}, lockStats = {};
+    for (const ch of CHANNELS) {
+      const S = SRC[ch], v = S.video;
+      if (S.mode !== "file" || S.still || !(v === clock.video || (srcReady(ch) && v.duration && isFinite(v.duration)))) continue;
+      const r0 = await seekRaw(v, 0.0001, true);
+      const mt0 = (r0.mediaTime !== null) ? r0.mediaTime : v.currentTime;
+      const sp = (isFinite(mt0) && mt0 > 0.005) ? mt0 : 0;
+      startPts[ch] = sp;
+      let dur = (sp > 0 && v.duration > sp + 0.01) ? (v.duration - sp) : v.duration;
+      const ms = Math.max(0, v.duration - sp);
+      if (sp > 0 && isFinite(v.duration) && v.duration > sp + 0.01) {
+        const rEnd = await seekRaw(v, v.duration, true);
+        if (rEnd.mediaTime !== null && Math.abs(rEnd.mediaTime - v.duration) < 0.002) dur += 1 / fps;
+      }
+      effDur[ch] = dur; maxSeek[ch] = ms; lastMt[ch] = mt0;
+      lockStats[ch] = { frames: 0, mismatches: 0, firstBadFrame: -1, firstExpected: 0, firstGot: 0, startPts: +sp.toFixed(6), seekOverruns: 0 };
+    }
+    if (!(opts.duration > 0) && clock.ch && effDur[clock.ch]) clock = { ...clock, dur: effDur[clock.ch] };
+    const total = Math.max(1, Math.floor(clock.dur * fps));
+
+    const explicitSeed = opts.seed !== undefined && opts.seed !== null;
+    const hasSeed = explicitSeed || prevSyncSeed !== null || Boolean(clock.take);
+    const renderSeed = explicitSeed ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
+    setSyncSeed(renderSeed);
+    if (clock.take) {
+      perfReleaseAll(true);
+      perfRec.loop = false;
+      perfRec.mode = "play";
+    }
+    if (hasSeed) Math.random = createPrng(renderSeed);
+
+    const autoMap = opts.automate;
+    const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+    const flushTimes = (autoMap && autoMap.__flush !== undefined) ? parseFlushEvents(autoMap.__flush) : [];
+    if (autoMap) {
+      for (const k in autoMap) {
+        if (k === "__flush") continue;
+        const pts = autoMap[k];
+        if (!Array.isArray(pts) || !pts.length) continue;
+        if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, k)) {
+          sortedDiscrete[k] = pts.slice().sort((a, b) => a[0] - b[0]).map((pt) => [pt[0], parseDiscreteValue(k, pt[1], false)]);
+          discreteInit[k] = getDiscreteSwitch(k);
+          savedDiscrete.push({ key: k, val: discreteInit[k] });
+          continue;
+        }
+        const ci = k.indexOf(":");
+        let tgt = null;
+        if (ci >= 0) {
+          const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
+          if (CHANNELS.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
+        } else if (k in state.mBase) tgt = [state.mBase, k];
+        else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
+        if (!tgt) continue;
+        sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
+        autoTargets[k] = tgt;
+        savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
+      }
+    }
+
+    const s = {
+      clock, fps, W, H, total, t0: 1000, strict: !!opts.strict,
+      oldW, oldH, wasPlaying, nativeRandom, prevSyncSeed, savedFrameNo, takeWas, rollback,
+      sortedAuto, autoTargets, sortedDiscrete, discreteInit, savedAuto, savedDiscrete,
+      flushTimes, flushIdx: 0, flushCount: 0, seekOverruns: 0,
+      startPts, effDur, maxSeek, lastMt, lockStats, seekRaw,
+    };
+
+    const seekChannels = async (t, tTake, frameIdx) => {
+      const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
+      for (const ch of CHANNELS) {
+        const S = SRC[ch], v = S.video;
+        if (S.mode !== "file" || S.still) continue;
+        if (v !== s.clock.video && !(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
+        const d = s.effDur[ch] || v.duration, sp = s.startPts[ch] || 0;
+        const want = s.clock.take ? perfVideoTime(ch, tTake) : null;
+        let targetT = want !== null ? want : t, clampedHold = false;
+        if (v.loop && d && isFinite(d)) {
+          targetT = ((targetT % d) + d) % d;
+          if (targetT > d - 1e-5) targetT = 0;
+        } else if (d && isFinite(d) && targetT >= d - 1e-5) {
+          clampedHold = true;
+        }
+        const ms = s.maxSeek[ch];
+        const maxLocal = (ms && isFinite(ms)) ? ms : ((d && isFinite(d)) ? Math.max(0, d - 0.001) : (targetT + nudge));
+        const localTo = Math.min(Math.max(0, targetT) + (s.clock.take ? 0 : nudge), maxLocal);
+        const r = await s.seekRaw(v, sp + localTo, !s.clock.take);
+        if (r.late) s.seekOverruns++;
+        if (r.mediaTime !== null) s.lastMt[ch] = r.mediaTime;
+        const st = s.lockStats[ch];
+        if (st && frameIdx !== null && !s.clock.take) {
+          st.frames++;
+          if (r.late) st.seekOverruns++;
+          const rawMt = (s.lastMt[ch] !== null) ? s.lastMt[ch] : v.currentTime;
+          const presented = rawMt - sp;
+          const expected = clampedHold ? Math.max(0, d - 1 / s.fps) : targetT;
+          const bad = r.late || (clampedHold ? (presented < expected - tol) : (Math.abs(presented - expected) > tol));
+          if (bad) {
+            st.mismatches++;
+            if (st.firstBadFrame < 0) {
+              st.firstBadFrame = frameIdx;
+              st.firstExpected = +expected.toFixed(4);
+              st.firstGot = +presented.toFixed(4);
+            }
+          }
+        }
+      }
+    };
+    s.seekChannels = seekChannels;
+
+    state.frameNo = 0;
+    if (clock.take) {
+      const pre = Math.max(0, Math.min(clock.start, opts.preroll || 0));
+      engineReset();
+      setSyncSeed(renderSeed);
+      Math.random = createPrng(renderSeed);
+      perfSeek(clock.start - pre);
+      const nPre = Math.round(pre * fps);
+      for (let i = 0; i < nPre; i++) {
+        const tt = clock.start - pre + i / fps;
+        await seekChannels(tt, tt, null);
+        renderFrame(s.t0 - pre + i / fps, 1 / fps);
+      }
+      if (!nPre) perfSeek(clock.start);
+    } else if (opts.resetEngine || explicitSeed) {
+      engineReset();
+      setSyncSeed(renderSeed);
+      Math.random = createPrng(renderSeed);
+    }
+
+    rawSession = s;
+    return { total, width: W, height: H, fps };
+  } catch (e) {
+    rollback();
+    throw e;
+  }
 }
 
 export async function stepRawSession(i) {
@@ -800,7 +913,7 @@ export async function stepRawSession(i) {
     const pts = s.sortedDiscrete[k];
     let v = s.discreteInit[k];
     for (let j = 0; j < pts.length; j++) {
-      if (t + 1e-9 >= pts[j][0]) v = pts[j][1];
+      if (t + 1e-6 >= pts[j][0]) v = pts[j][1];
       else break;
     }
     setDiscreteSwitch(k, v, false);
@@ -814,92 +927,31 @@ export async function stepRawSession(i) {
   }
   if (didFlush) {
     flushBuffers();
-    if (targets.fieldPrev) clearRT(targets.fieldPrev);
-    if (targets.fieldOut) clearRT(targets.fieldOut);
     s.flushCount++;
   }
 
-  const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
-  for (const ch of CHANNELS) {
-    const S = SRC[ch], v = S.video;
-    if (S.mode !== "file" || S.still) continue;
-    if (!(srcReady(ch) && v.duration && isFinite(v.duration))) continue;
-    const d = s.effDur[ch] || v.duration, sp = s.startPts[ch] || 0;
-    let targetT = t, clampedHold = false;
-    if (v.loop && d && isFinite(d)) {
-      targetT = ((targetT % d) + d) % d;
-      if (targetT > d - 1e-5) targetT = 0;
-    } else if (d && isFinite(d) && targetT >= d - 1e-5) {
-      clampedHold = true;
-    }
-    const ms = s.maxSeek[ch];
-    const maxLocal = (ms && isFinite(ms)) ? ms : ((d && isFinite(d)) ? Math.max(0, d - 0.001) : (targetT + nudge));
-    const localTo = Math.min(Math.max(0, targetT) + nudge, maxLocal);
-    const r = await s.seekRaw(v, sp + localTo);
-    if (r.late) s.seekOverruns++;
-    if (r.mediaTime !== null) s.lastMt[ch] = r.mediaTime;
-    const st = s.lockStats[ch];
-    if (st) {
-      st.frames++;
-      if (r.late) st.seekOverruns++;
-      const rawMt = (s.lastMt[ch] !== null) ? s.lastMt[ch] : v.currentTime;
-      const presented = rawMt - sp;
-      const expected = clampedHold ? Math.max(0, d - 1 / s.fps) : targetT;
-      const bad = r.late || (clampedHold ? (presented < expected - tol) : (Math.abs(presented - expected) > tol));
-      if (bad) {
-        st.mismatches++;
-        if (st.firstBadFrame < 0) {
-          st.firstBadFrame = i;
-          st.firstExpected = +expected.toFixed(4);
-          st.firstGot = +presented.toFixed(4);
-        }
-      }
-    }
-  }
-
+  await s.seekChannels(t, s.clock.take ? s.clock.start + t : t, i);
   renderFrame(s.t0 + t, 1 / s.fps);
   return { frame: i, t };
 }
 
 export function endRawSession() {
   const s = rawSession;
-  if (!s) return lastOfflineStats;
+  if (!s) return { ...lastOfflineStats, strictError: null };
   rawSession = null;
   lastOfflineStats = { frames: s.total, seekOverruns: s.seekOverruns, flushes: s.flushCount, channels: s.lockStats };
-  let strictErr = null;
+  let strictError = null;
   if (s.strict) {
     for (const ch of CHANNELS) {
       const st = s.lockStats[ch];
       if (st && st.mismatches > 0) {
-        strictErr = new Error(
+        strictError =
           "Strict frame lock failed on channel " + ch + " at frame " + st.firstBadFrame
-          + " (expected " + st.firstExpected + "s, got " + st.firstGot + "s, mismatches=" + st.mismatches + "/" + st.frames + ")"
-        );
+          + " (expected " + st.firstExpected + "s, got " + st.firstGot + "s, mismatches=" + st.mismatches + "/" + st.frames + ")";
         break;
       }
     }
   }
-  const canvas = getCanvas();
-  for (const [obj, k, v] of s.savedAuto) obj[k] = v;
-  for (const d of s.savedDiscrete) setDiscreteSwitch(d.key, d.val, false);
-  if (s.savedDiscrete.length) {
-    hooks.refreshToggles();
-    hooks.refreshBusUI();
-    hooks.refreshLayerUI();
-  }
-  if (s.savedAuto.length) bumpParams();
-  state.frameNo = s.savedFrameNo;
-  if (canvas) { canvas.width = s.oldW; canvas.height = s.oldH; }
-  state.offline = false;
-  resetFrameClock();
-  Math.random = s.nativeRandom;
-  setSyncSeed(s.prevSyncSeed);
-  for (const ch of CHANNELS) {
-    const S = SRC[ch];
-    if (s.wasPlaying[ch] && S.mode === "file" && !S.still) {
-      try { S.video.play().catch(() => {}); } catch (_) {}
-    }
-  }
-  if (strictErr) throw strictErr;
-  return lastOfflineStats;
+  s.rollback();
+  return { ...lastOfflineStats, strictError };
 }

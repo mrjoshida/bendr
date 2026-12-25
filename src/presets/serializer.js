@@ -81,6 +81,9 @@ export function applyState(bases, rts, extra, chOnly) {
   for (const p of MLIST) {
     if (!extra || !extra.keepMaster) state.mBase[p.id] = (bases[p.id] !== undefined) ? bases[p.id] : p.def;
   }
+  if ((!extra || !extra.keepMaster) && bases.codecRate === undefined && bases.moshRate !== undefined && bases.moshAmt !== undefined) {
+    state.mBase.codecRate = bases.moshRate;
+  }
   modState.routes = (rts || []).map((r) => ({ ch: state.activeChan, ...r }));
   if (extra) {
     for (const k of LFOKEYS) {
@@ -518,7 +521,14 @@ export function restoreState(st) {
   hooks.syncChanInputUI();
 
   if (st.snapSlots) {
-    for (let i = 0; i < SNAP_N; i++) state.snapSlots[i] = st.snapSlots[i] || null;
+    for (let i = 0; i < SNAP_N; i++) {
+      const slot = st.snapSlots[i] || null;
+      if (slot && slot.master && slot.master.codecRate === undefined && slot.master.moshRate !== undefined) {
+        slot.master.codecRate = slot.master.moshRate;
+        delete slot.master.moshRate;
+      }
+      state.snapSlots[i] = slot;
+    }
   }
   if (st.snapGlide !== undefined) state.snapGlide = st.snapGlide;
 

@@ -11,7 +11,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../src/core/discrete.js";
@@ -137,6 +136,13 @@ export function parseParamSpec(kv) {
   return { ch, key, val, hasPrefix, raw: lhs };
 }
 
+function parseStrictInt(flag, raw) {
+  if (typeof raw !== "string" || !/^-?\d+$/.test(raw.trim())) {
+    throw new Error(`Invalid integer value for ${flag}: ${raw}`);
+  }
+  return parseInt(raw.trim(), 10);
+}
+
 export function parseArgs(argv) {
   const args = {
     channels: {}, loops: new Set(), params: [],
@@ -205,12 +211,12 @@ export function parseArgs(argv) {
     else if (k === "--bg") args.bg = v;
     else if (k === "--param") args.params.push(parseParamSpec(v));
     else if (k === "--automate") args.automate = v;
-    else if (k === "--width") args.width = parseInt(v, 10);
-    else if (k === "--height") args.height = parseInt(v, 10);
-    else if (k === "--fps") args.fps = parseInt(v, 10);
+    else if (k === "--width") args.width = parseStrictInt(k, v);
+    else if (k === "--height") args.height = parseStrictInt(k, v);
+    else if (k === "--fps") args.fps = parseStrictInt(k, v);
     else if (k === "--duration") args.duration = parseFloat(v);
-    else if (k === "--warmup") args.warmup = parseInt(v, 10);
-    else if (k === "--seed") args.seed = parseInt(v, 10);
+    else if (k === "--warmup") args.warmup = parseStrictInt(k, v);
+    else if (k === "--seed") args.seed = parseStrictInt(k, v);
     else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
@@ -358,7 +364,8 @@ export async function runCli(argv = process.argv) {
       if (cfg.seed !== undefined) B.setSeed(cfg.seed);
       const float16Active = cfg.float16 ? B.setFloat16(true) : false;
       B.setSize(cfg.width, cfg.height);
-      B.flush();
+      if (cfg.seed !== undefined) B.resetEngine();
+      else B.flush();
       for (let i = 0; i < cfg.warmup; i++) {
         B.renderAt(100 + i / cfg.fps, 1 / cfg.fps);
       }
@@ -443,6 +450,12 @@ export async function runCli(argv = process.argv) {
     if (args.outFrames || args.outProres) {
       const want16 = Boolean(args.float16);
       const pixFmt = want16 ? "rgba64le" : "rgba";
+      if (args.out) {
+        await page.evaluate((hasSeed) => {
+          if (hasSeed) window.__bendr.resetEngine();
+          else window.__bendr.flush();
+        }, args.seed !== undefined);
+      }
       const sess = await page.evaluate((cfg) => window.__bendr.beginRawRender(cfg), {
         duration: args.duration,
         fps: args.fps,
@@ -450,6 +463,7 @@ export async function runCli(argv = process.argv) {
         height: args.height,
         automate: autoObj,
         seed: args.seed,
+        resetEngine: Boolean(args.seed !== undefined || args.out),
         strict: args.strict,
       });
 
@@ -457,19 +471,59 @@ export async function runCli(argv = process.argv) {
       const spawnWriter = (label, ffArgs) => {
         const proc = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
         let stderr = "";
-        proc.stderr.on("data", (d) => { stderr += d.toString(); });
-        const done = new Promise((resolve, reject) => {
-          proc.on("error", (err) => reject(new Error(`ffmpeg (${label}) failed to start: ${err.message}`)));
-          proc.on("close", (code) => {
+        const writer = { label, proc, exited: false, exitErr: null, done: null };
+        proc.stderr.on("data", (d) => {
+          stderr += d.toString();
+          if (stderr.length > 16384) stderr = stderr.slice(-8192);
+        });
+        proc.stdin.on("error", (err) => {
+          if (!writer.exitErr) writer.exitErr = new Error(`ffmpeg (${label}) stdin error: ${err.message}`);
+        });
+        writer.done = new Promise((resolve, reject) => {
+          const finishErr = (err) => {
+            writer.exited = true;
+            if (!writer.exitErr) writer.exitErr = err;
+            reject(writer.exitErr);
+          };
+          proc.on("error", (err) => finishErr(new Error(`ffmpeg (${label}) failed to start: ${err.message}`)));
+          proc.on("close", (code, sig) => {
+            writer.exited = true;
             if (code === 0) resolve();
-            else reject(new Error(`ffmpeg (${label}) exited with code ${code}:\n${stderr.slice(-1200)}`));
+            else finishErr(new Error(`ffmpeg (${label}) exited with ${sig ? "signal " + sig : "code " + code}:\n${stderr.slice(-1200)}`));
           });
         });
-        writers.push({ label, proc, done });
+        // Prevent unhandled rejection if ffmpeg exits before the frame loop awaits done
+        writer.done.catch(() => {});
+        writers.push(writer);
       };
 
-      if (args.outFrames) {
-        const outDir = path.resolve(args.outFrames);
+      const writeChunk = async (w, buf) => {
+        if (w.exited || w.exitErr) throw w.exitErr || new Error(`ffmpeg (${w.label}) exited prematurely`);
+        const ok = w.proc.stdin.write(buf);
+        if (ok) return;
+        await new Promise((resolve, reject) => {
+          const onDrain = () => { cleanup(); resolve(); };
+          const onClose = () => { cleanup(); reject(w.exitErr || new Error(`ffmpeg (${w.label}) stdin closed early`)); };
+          const onErr = (err) => { cleanup(); reject(w.exitErr || err); };
+          const cleanup = () => {
+            w.proc.stdin.off("drain", onDrain);
+            w.proc.stdin.off("close", onClose);
+            w.proc.stdin.off("error", onErr);
+          };
+          w.proc.stdin.once("drain", onDrain);
+          w.proc.stdin.once("close", onClose);
+          w.proc.stdin.once("error", onErr);
+          w.done.then(
+            () => { cleanup(); reject(w.exitErr || new Error(`ffmpeg (${w.label}) exited before consuming all frames`)); },
+            (err) => { cleanup(); reject(err); }
+          );
+        });
+      };
+
+      const outDir = args.outFrames ? path.resolve(args.outFrames) : null;
+      const outMov = args.outProres ? path.resolve(args.outProres) : null;
+
+      if (outDir) {
         fs.mkdirSync(outDir, { recursive: true });
         const outPattern = path.join(outDir, "frame_%06d.png");
         spawnWriter("frames", [
@@ -483,14 +537,17 @@ export async function runCli(argv = process.argv) {
         ]);
       }
 
-      if (args.outProres) {
-        const outMov = path.resolve(args.outProres);
+      if (outMov) {
         fs.mkdirSync(path.dirname(outMov), { recursive: true });
         const audioSrc = args.audio
           ? path.resolve(args.audio)
-          : (args.audioChannel && args.channels[args.audioChannel] ? path.resolve(args.channels[args.audioChannel]) : null);
+          : (args.audioChannel && args.channels[args.audioChannel]
+            ? path.resolve(args.channels[args.audioChannel])
+            : (args.channels.A ? path.resolve(args.channels.A) : null));
+        const audioLoops = Boolean(args.audio) || (args.audioChannel ? args.loops.has(args.audioChannel) : args.loops.has("A"));
         const profileNum = args.proresProfile === "4444" ? "4" : "3";
         const outPix = args.proresProfile === "4444" ? "yuva444p10le" : "yuv422p10le";
+        const exactDur = (sess.total / sess.fps).toFixed(6);
         const ffArgs = [
           "-y", "-hide_banner", "-loglevel", "error",
           "-f", "rawvideo", "-pix_fmt", pixFmt,
@@ -498,36 +555,74 @@ export async function runCli(argv = process.argv) {
           "-r", String(sess.fps),
           "-i", "pipe:0",
         ];
-        if (audioSrc) ffArgs.push("-i", audioSrc, "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "pcm_s16le", "-shortest");
+        if (audioSrc) {
+          if (audioLoops) ffArgs.push("-stream_loop", "-1");
+          ffArgs.push("-i", audioSrc, "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "pcm_s16le", "-t", exactDur);
+        }
         ffArgs.push(
+          "-vf", "scale=out_color_matrix=bt709,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
           "-c:v", "prores_ks",
           "-profile:v", profileNum,
           "-vendor", "apl0",
           "-pix_fmt", outPix,
+          "-colorspace", "bt709",
+          "-color_primaries", "bt709",
+          "-color_trc", "bt709",
+          "-movflags", "+write_colr",
           outMov,
         );
         spawnWriter("prores", ffArgs);
       }
 
+      const rawDeadline = Date.now() + timeoutMs;
+      let rawStats = null;
+      let rawErr = null;
       try {
         for (let i = 0; i < sess.total; i++) {
+          if (Date.now() > rawDeadline) {
+            throw new Error(`Raw render timed out after ${(timeoutMs / 1000).toFixed(1)}s at frame ${i}/${sess.total}`);
+          }
           const frame = await page.evaluate(({ idx, w16 }) => window.__bendr.stepRawFrame(idx, w16), { idx: i, w16: want16 });
           const buf = Buffer.from(frame.b64, "base64");
           for (const w of writers) {
-            if (!w.proc.stdin.write(buf)) await once(w.proc.stdin, "drain");
+            await writeChunk(w, buf);
           }
         }
         for (const w of writers) w.proc.stdin.end();
         await Promise.all(writers.map((w) => w.done));
       } catch (err) {
+        rawErr = err;
         for (const w of writers) { try { w.proc.kill("SIGKILL"); } catch (_) {} }
-        throw err;
+        await Promise.allSettled(writers.map((w) => w.done));
       } finally {
-        await page.evaluate(() => window.__bendr.endRawRender());
+        try {
+          rawStats = await page.evaluate(() => window.__bendr.endRawRender());
+        } catch (endErr) {
+          if (!rawErr) rawErr = endErr;
+        }
       }
 
-      if (args.outFrames) console.log(`Frames saved (${want16 ? "16-bit" : "8-bit"} PNG x${sess.total}):`, path.resolve(args.outFrames));
-      if (args.outProres) console.log(`ProRes saved (${args.proresProfile}, RGBA16F=${info.float16Active}):`, path.resolve(args.outProres));
+      if (rawErr) throw rawErr;
+
+      if (rawStats) {
+        const chans = Object.entries(rawStats.channels || {});
+        if (chans.length) {
+          console.log("Frame lock: " + chans.map(([c, s]) => `${c}=${s.mismatches}/${s.frames} mismatches (start=${s.startPts.toFixed(3)}s)`).join(", "));
+          for (const [c, s] of chans) {
+            if (s.mismatches > 0) {
+              console.warn(`WARNING: frame lock mismatch on channel ${c} (${s.mismatches}/${s.frames}, first bad frame ${s.firstBadFrame}: expected ${s.firstExpected}s, got ${s.firstGot}s)`);
+            }
+          }
+        }
+        if (rawStats.strictError) {
+          if (outMov) { try { fs.unlinkSync(outMov); } catch (_) {} }
+          if (outDir) { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch (_) {} }
+          throw new Error(rawStats.strictError);
+        }
+      }
+
+      if (outDir) console.log(`Frames saved (${want16 ? "16-bit" : "8-bit"} PNG x${sess.total}):`, outDir);
+      if (outMov) console.log(`ProRes saved (${args.proresProfile}, RGBA16F=${info.float16Active}):`, outMov);
     }
 
     if (errors.length) {

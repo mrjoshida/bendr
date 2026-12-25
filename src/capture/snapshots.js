@@ -59,9 +59,14 @@ export function applySnapValues(to, m, from) {
   }
   if (to.master) {
     for (const p of MLIST) {
-      if (to.master[p.id] === undefined) continue;
-      const a = (from && from.master && from.master[p.id] !== undefined) ? from.master[p.id] : state.mBase[p.id];
-      state.mBase[p.id] = a + (to.master[p.id] - a) * m;
+      let tv = to.master[p.id];
+      if (tv === undefined && p.id === "codecRate" && to.master.moshRate !== undefined) tv = to.master.moshRate;
+      if (tv === undefined) continue;
+      const fm = from && from.master;
+      let fv = fm ? fm[p.id] : undefined;
+      if (fv === undefined && p.id === "codecRate" && fm && fm.moshRate !== undefined) fv = fm.moshRate;
+      const a = (fv !== undefined) ? fv : state.mBase[p.id];
+      state.mBase[p.id] = a + (tv - a) * m;
     }
   }
   bumpParams();

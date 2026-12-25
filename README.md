@@ -250,7 +250,7 @@ The tempo can be typed as well as tapped. Click the number beside TAP and type i
 - **Capture rate** for REC and for the offline render, from 24 to 60
 - **FLUSH BUFFERS** empties every self-feeding buffer (feedback, flow, persistence, frame ring) without disturbing the patch
 - Live **recording** with source audio, MP4 where the browser supports it and WebM otherwise
-- Frame-accurate **offline MP4 render** via WebCodecs — every frame processed at full quality regardless of realtime performance (video only)
+- Frame-accurate **offline MP4 render** via WebCodecs — every frame processed at full quality regardless of realtime performance (with source or loaded AAC audio)
 - PNG stills, fullscreen, and a clean **pop-out output window** for OBS capture or a second display
 
 ## Keys
@@ -295,7 +295,7 @@ Render deterministic stills, MP4s, 16-bit PNG sequences, or 10-bit Apple ProRes 
 ```bash
 node cli/bendr-render.js \
   --channel A=input.mp4 \
-  --param A:tear=0.35 --param grainModel=2 \
+  --param A:tear=0.35 --param grainModel=1 \
   --automate curves.json --seed 42 \
   --width 1920 --height 1080 --fps 24 --duration 4 \
   --float16 --out-prores out.mov
@@ -316,7 +316,7 @@ npm run build
 npm test
 ```
 
-`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes the unit, integration, and `bendr-desktop` injection contract suites.
+`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes `interchange.test.mjs`, `schema.test.mjs`, and `app.test.mjs` (including the `bendr-desktop` injection contract); `npm test` runs all four suites locally including macOS ANGLE/Metal golden parity.
 
 Other apps talk to BENDR through `BENDR_API`, the live link, `dist/params_schema.json`, or a patch file: `docs/API.md` is the reference.
 

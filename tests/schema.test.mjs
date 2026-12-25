@@ -475,4 +475,29 @@ test("declarative __flush cut events parse and validate across discrete, offline
   assert.equal(parsed.outProres, "/tmp/out.mov");
   assert.equal(parsed.proresProfile, "4444");
   assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--out-prores", "/tmp/a.mov", "--prores-profile", "bad"]), /Invalid --prores-profile/);
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--png", "/tmp/a.png", "--seed", "42abc"]), /Invalid integer/);
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--png", "/tmp/a.png", "--width", "3.5"]), /Invalid integer/);
+
+  // Legacy master.moshRate -> codecRate migration (patch, snapshots, and perfTake) without polluting mBase.moshRate
+  const { state } = await import("../src/core/state.js");
+  const { restoreState } = await import("../src/presets/serializer.js");
+  const { perfSeek } = await import("../src/capture/perf_take.js");
+  restoreState({
+    app: "bendr", v: 5,
+    chan: { A: { moshRate: 0.22 } },
+    master: { moshRate: 0.77 },
+    snapSlots: [{ master: { moshRate: 0.88 }, chan: {} }],
+    perfV: 2,
+    perfTake: [{ t: 0, v: { "M:moshRate": 0.91, "A:moshRate": 0.33 } }],
+    perfLen: 1,
+  });
+  assert.equal(state.chanBase.A.moshRate, 0.22);
+  assert.equal(state.mBase.codecRate, 0.77);
+  assert.equal("moshRate" in state.mBase, false, "state.mBase must never have a moshRate property");
+  assert.equal(state.snapSlots[0].master.codecRate, 0.88);
+  assert.equal("moshRate" in state.snapSlots[0].master, false);
+  perfSeek(0);
+  assert.equal(state.mBase.codecRate, 0.91);
+  assert.equal(state.chanBase.A.moshRate, 0.33);
+  assert.equal("moshRate" in state.mBase, false, "perfApply(M:moshRate) must not pollute state.mBase");
 });

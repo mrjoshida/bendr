@@ -113,10 +113,16 @@ export function perfApply(k, v) {
   }
   const i = k.indexOf(":");
   if (i < 0) return;
-  const ch = k.slice(0, i), id = k.slice(i + 1);
+  const ch = k.slice(0, i);
+  let id = k.slice(i + 1);
+  if (ch === "M" && id === "moshRate") id = "codecRate";
   if (!P[id]) return;
-  if (ch === "M") state.mBase[id] = v;
-  else if (state.chanBase[ch]) state.chanBase[ch][id] = v;
+  if (ch === "M") {
+    if (!P[id].master) return;
+    state.mBase[id] = v;
+  } else if (state.chanBase[ch]) {
+    state.chanBase[ch][id] = v;
+  }
   bumpParams();
 }
 
