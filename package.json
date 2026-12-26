@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "test": "node --test tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs tests/golden_parity.test.mjs",
+    "test": "node --test tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs tests/golden_parity.test.mjs tests/cli_pipeline.test.mjs",
     "test:unit": "node --test tests/interchange.test.mjs tests/schema.test.mjs"
   },
   "devDependencies": {

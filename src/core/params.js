@@ -597,8 +597,8 @@ for (const [id, name, sec, min, max, def] of PDEF) {
   (p.master ? MLIST : CLIST).push(p);
 }
 
-export function buildParamsSchema({ discrete = {}, cliDiscrete = {} } = {}) {
-  return {
+export function buildParamsSchema({ discrete = {}, cliDiscrete = {}, presets = null } = {}) {
+  const out = {
     version: BENDR_VERSION,
     sections: SECTIONS.map((s) => ({
       id: s.id,
@@ -618,4 +618,6 @@ export function buildParamsSchema({ discrete = {}, cliDiscrete = {} } = {}) {
     discrete,
     cliDiscrete,
   };
+  if (Array.isArray(presets)) out.presets = presets;
+  return out;
 }

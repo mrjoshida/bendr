@@ -18,13 +18,14 @@ Works on phones and tablets too: the picture stays pinned at the top, controls /
 
 Built on top of upstream BENDR `v39.0` (including GRADE, FRAME GUARD, take v2, media bin, `BENDR_API`, and modulatable TEXT/SHAPES numeric controls from `f9def68`), this fork adds studio finishing, headless automation, and a modernized codebase:
 
-- **Modular ESM architecture & esbuild pipeline:** Replaces `build.py` and the legacy `src/p1..p45` concatenated scripts with domain-oriented ES modules (`src/core/`, `src/gl/`, `src/audio/`, `src/sources/`, `src/presets/`, `src/capture/`, `src/io/`, `src/ui/`), 25 standalone `.glsl` shader files, zero `eval()` calls, and a generated machine-readable `dist/params_schema.json` registry while still outputting the self-contained single-file `index.html`.
-- **Headless multi-track CLI (`cli/bendr-render.js`):** Playwright-driven frame-locked rendering with 4 synchronized channels (`--channel A..D`, `--loop`, `--audio`, `--audio-channel`, `--strict`), time-varying continuous automation curves plus 32 step-hold discrete mixer/routing keys (`--automate`), and declarative `"__flush"` cut timestamps that clear feedback, flow, time-displace, and phosphor buffers cleanly on hard edits.
-- **`RGBA16F` half-float precision & 16-bit / ProRes export:** Opt-in `--float16` upgrades internal FBOs, time-displace history, CRT, and GRADE passes to `RGBA16F`, paired with `--out-frames <dir>` (16-bit RGBA PNG sequences) and `--out-prores <file.mov>` (10-bit BT.709 Apple ProRes 422 HQ or 4444 with audio muxing via `ffmpeg`).
-- **Deterministic seeded rendering (`--seed`):** Mulberry32 PRNG (`src/core/prng.js`) seeds the per-scanline PLL sync model (`sig`), LFOs, `shake`, `stutter`, and pattern clocks for bit-reproducible offline and CLI renders.
+- **Modular ESM architecture & esbuild pipeline:** Replaces `build.py` and the legacy `src/p1..p45` concatenated scripts with domain-oriented ES modules (`src/core/`, `src/gl/`, `src/audio/`, `src/sources/`, `src/presets/`, `src/capture/`, `src/io/`, `src/ui/`), 26 standalone `.glsl` shader files, zero `eval()` calls, and a generated machine-readable `dist/params_schema.json` registry (493 params, 42 switches, 103 presets) while still outputting the self-contained single-file `index.html`.
+- **Binary-piped headless CLI, warm batch runner & localhost HTTP daemon (`cli/bendr-render.js`):** Serves `index.html` over an ephemeral token-authenticated loopback pipe (`127.0.0.1:0`) and streams raw frames between `ffmpeg` and Chromium WebGL2 with zero base64 CDP overhead. Automatically ingests ProRes 422 HQ / 4444, Long-GOP H.264 / H.265 (no `-g 1` pre-transcode required), EXR / PNG image sequences, and stills at full 8-bit or GPU-unpacked 16-bit `RGBA16F` precision, and encodes MP4, 10-bit BT.709 ProRes, and 16-bit PNG sequences in a single GPU pass.
+- **Agentic introspection, lookdev & FCPXML tooling:** Zero-browser `--describe [filter]` and `--dry-run` validation, `--json` structured output, `--contact-sheet` (timeline strips, `--sweep`, and `--sweep-presets` labeled grids), `--fcpxml-cuts` automatic `"__flush"` extraction from FCPXML v1.9 through v1.11 timelines, warm `--batch <jobs.json>`, and persistent localhost `--serve` HTTP API daemon.
+- **`RGBA16F` half-float precision & 16-bit / ProRes export:** Opt-in `--float16` upgrades internal FBOs, GPU raw inputs (`RGBA16UI` -> `UNPACK16` -> `RGBA16F`), time-displace history, CRT, and GRADE passes to `RGBA16F`, paired with `--out-frames <dir>` (16-bit RGBA PNG sequences) and `--out-prores <file.mov>` (10-bit BT.709 Apple ProRes 422 HQ or 4444 with audio muxing via `ffmpeg`).
+- **Deterministic seeded rendering (`--seed`):** Mulberry32 PRNG (`src/core/prng.js`) seeds the per-scanline PLL sync model (`sig`), LFOs, `shake`, `stutter`, and pattern clocks for bit-reproducible offline, CLI, and warm batch renders.
 - **Photochemical film grain & alpha compositing:** Opt-in film grain model (`grainModel`, `grainSize`, `grainChroma`, `grainStage`) with deterministic offline seeding and per-channel support, plus `mixAlphaLaw` for clean alpha-aware mixing.
 - **MIDI Auto-Map:** Automatically assigns incoming MIDI CCs to free controls on the fly without manual MIDI-learn clicks.
-- **Bug fixes & schema hygiene:** Deduplicated upstream's colliding `moshRate` parameter into per-channel `moshRate` (flow) and master `codecRate` (codec mosh) with automatic migration for legacy patches, snapshots, and takes; fixed `swapSources()` still/media-bin/GLSL handling and automatic TEXT section visibility; and added a 49-test suite covering unit schemas, browser integration, `bendr-desktop` injection, and 0-pixel-diff golden parity.
+- **Bug fixes & schema hygiene:** Deduplicated upstream's colliding `moshRate` parameter into per-channel `moshRate` (flow) and master `codecRate` (codec mosh) with automatic migration for legacy patches, snapshots, and takes; fixed `swapSources()` still/media-bin/GLSL handling and automatic TEXT section visibility; and added a 56-test suite covering unit schemas, browser integration, binary pipe / batch / daemon pipelines, `bendr-desktop` injection, and 0-pixel-diff golden parity.
 
 ## Four channels, three buses
 
@@ -280,14 +281,14 @@ Source lives in `src/` as domain-oriented ES modules plus raw `.glsl` shader fil
 | `src/interchange/` | `BENDR_INTERCHANGE`: pure patch and take formats, grade math, frame guard, and media hashing (no DOM; also built as `bendr-interchange.mjs`) |
 | `src/core/` | `version.js`, parameter registry (`params.js`), discrete switch specs & `__flush` parser (`discrete.js`), help text (`help.js`), seeded Mulberry32 PRNG (`prng.js`), mutable state (`state.js`), and cross-subsystem `hooks.js` |
 | `src/shell/` | HTML shell (`template.html`) and modular CSS (`styles/`) |
-| `src/gl/` | WebGL2 context, `RGBA8`/`RGBA16F` target pool, seeded PLL sync model, 25 raw `.glsl` shaders (`shaders/`), GRADE + FRAME GUARD pass, and main render loop |
+| `src/gl/` | WebGL2 context, `RGBA8`/`RGBA16F` target pool, GPU raw frame uploader (`raw_input.js`), seeded PLL sync model, 26 raw `.glsl` shaders (`shaders/`), GRADE + FRAME GUARD pass, and main render loop |
 | `src/audio/` | WebAudio engine, stem splitter, and modulation engine |
 | `src/sources/` | Channel source manager, content-addressed media bin, pattern/text/GLSL generators, and deck transport |
 | `src/presets/` | Built-in presets, v5 patch serializer/migrator, undo/redo, and channel/section randomizer |
 | `src/capture/` | Live recording, stills, pop-out output window, snapshots, performance takes, codec mosh, and offline WebCodecs + raw frame renderer |
 | `src/io/` | MIDI + Auto-Map, keyboard shortcuts, autosave, `BENDR_API` live link, and headless bridge (`window.__bendr`) |
 | `src/ui/` | Panel, chain rail, mix strip, scopes, modulation matrix/page, docks, and help modal |
-| `cli/` | Headless Playwright CLI renderer (`cli/bendr-render.js`, with compatibility shim at `scripts/bendr-render.js`) |
+| `cli/` | Binary-piped headless CLI (`cli/bendr-render.js`, shim at `scripts/bendr-render.js`), warm worker (`cli/lib/worker.js`), loopback pipe (`cli/lib/pipe_server.js`), `ffmpeg` media pipes (`cli/lib/media_pipe.js`), FCPXML cut parser, schema/dry-run validator, and localhost HTTP daemon (`cli/lib/server.js`) |
 
 Build `index.html`, `bendr-interchange.mjs`, and `dist/params_schema.json` with:
 
@@ -300,24 +301,42 @@ The build syntax-checks the bundled script, prints the version, gzipped size, an
 
 Recording and offline renders work at the **processing resolution**, not the window size, and the bitrate scales with the pixel rate (glitch material is close to the worst case an encoder ever sees).
 
-### Headless CLI
+### Headless CLI, Warm Batch & Local HTTP Daemon
 
-Render deterministic stills, MP4s, 16-bit PNG sequences, or 10-bit Apple ProRes from the terminal:
+Render deterministic stills, MP4s, 16-bit PNG sequences, 10-bit Apple ProRes, or lookdev contact sheets from the terminal:
 
 ```bash
+# Instant schema & preset discovery (no browser)
+node cli/bendr-render.js --describe param=grain
+
+# True 16-bit ProRes/Long-GOP/EXR pipe with FCPXML cut flushes and structured JSON output
 node cli/bendr-render.js \
-  --channel A=input.mp4 \
+  --channel A=plate_10bit.mov \
   --param A:tear=0.35 --param grainModel=1 \
-  --automate curves.json --seed 42 \
-  --width 1920 --height 1080 --fps 24 --duration 4 \
-  --float16 --out-prores out.mov
+  --automate curves.json --fcpxml-cuts edit.fcpxml --seed 42 \
+  --width 1920 --height 1080 --fps 24 --duration auto \
+  --float16 --out-prores out.mov --out preview.mp4 --json
+
+# Parameter sweep contact sheet in one warm call
+node cli/bendr-render.js \
+  --preset "CLEAN FEED" --video plate.mov \
+  --contact-sheet grain_sweep.png --sweep grain=0,0.2,0.5,0.9
+
+# Warm multi-job batch runner (compiles shaders once, resets cleanly between jobs)
+node cli/bendr-render.js --batch jobs.json --json
+
+# Persistent localhost HTTP JSON render API
+node cli/bendr-render.js --serve --port 8765
 ```
 
 Key CLI options:
-- `--automate <curves.json>`: time-varying continuous curves (`[t, val]`), step-hold discrete mixer keys, and declarative `"__flush": [t1, t2]` cut timestamps that clear feedback, flow, and persistence buffers cleanly on hard edits.
-- `--seed <int>`: seeds the Mulberry32 PRNG for bit-reproducible sync-stage (`sig`) and offline renders.
-- `--float16`: upgrades internal FBOs, time-displace history, CRT, and GRADE passes to `RGBA16F` half-float precision.
-- `--out <file.mp4>`, `--png <file.png>`, `--out-frames <dir>` (16-bit PNG when paired with `--float16`), and `--out-prores <file.mov>` (`--prores-profile hq|4444`, piped directly to `ffmpeg`).
+- `--describe [filter]` & `--dry-run`: zero-browser schema/preset introspection and full job/patch/automation/media validation.
+- `--json`: prints structured JSON metrics, input stats, and output paths to stdout (routes logs and warnings to stderr).
+- `--video` / `--channel <A..D>=<file>`: automatically decodes ProRes, Long-GOP H.264/H.265, EXR/PNG image sequences (`shot_%04d.exr` or directory), and stills via `ffmpeg` (`rgba64le` -> GPU `RGBA16F` when `--float16` is set).
+- `--automate <curves.json>` & `--fcpxml-cuts <edit.fcpxml>`: continuous curves, 32 step-hold discrete mixer keys, and declarative `"__flush"` cut timestamps (auto-extracted from FCPXML v1.9 through v1.11 `<spine>` boundaries when `--fcpxml-cuts` is passed).
+- `--contact-sheet <out.png>`: labeled multi-tile grid supporting timeline strips (`--sheet-frames`, `--sheet-times`), parameter sweeps (`--sweep key=v1,v2,...`), and preset grids (`--sweep-presets p1,p2,...`).
+- `--batch <jobs.json>` & `--serve`: amortize Chromium startup and shader compilation across multi-shot pipelines or persistent local agent calls (`GET /health`, `GET /describe`, `POST /dry-run`, `POST /render`, `GET /jobs/:id`, `POST /contact-sheet`, `POST /shutdown`).
+- `--out <file.mp4>`, `--png <file.png>` (`--png-at <sec>`), `--out-frames <dir>`, and `--out-prores <file.mov>` (`--prores-profile hq|4444`): encoded in a single GPU pass via raw loopback piping (pass `--legacy-webcodecs` to fall back to the legacy in-browser WebCodecs download path).
 
 ### Tests
 
@@ -328,7 +347,7 @@ npm run build
 npm test
 ```
 
-`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs` and `golden_parity.test.mjs` drive the built `index.html` and CLI in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes `interchange.test.mjs`, `schema.test.mjs`, and `app.test.mjs` (including the `bendr-desktop` injection contract); `npm test` runs all four suites locally including macOS ANGLE/Metal golden parity.
+`interchange.test.mjs` and `schema.test.mjs` need only Node. `app.test.mjs`, `golden_parity.test.mjs`, and `cli_pipeline.test.mjs` drive the built `index.html`, binary pipe, warm `--batch` runner, and `--serve` daemon in Chromium via Playwright (skipped if Playwright is not installed; set `PLAYWRIGHT_PATH` to use an external install). CI runs `npm ci && npm run build`, checks that committed build artifacts match the build output, and executes all non-golden suites (including `cli_pipeline.test.mjs` and the `bendr-desktop` injection contract); `npm test` runs all five suites locally including macOS ANGLE/Metal golden parity.
 
 Other apps talk to BENDR through `BENDR_API`, the live link, `dist/params_schema.json`, or a patch file: `docs/API.md` is the reference.
 

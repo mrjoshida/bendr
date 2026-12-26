@@ -1,25 +1,28 @@
 /* Headless automation bridge (window.__bendr) and structured test inspection surface (_test). */
 import BI from "../interchange/index.js";
-import { CHANNELS, P } from "../core/params.js";
+import { CHANNELS, P, CLIST, MLIST } from "../core/params.js";
 import { createPrng } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
-import { getCanvas, getGL, hasFloatRT } from "../gl/context.js";
+import { getCanvas, getGL, hasFloatRT, getMaxTex } from "../gl/context.js";
 import { targets, allocRTs, clearRT, flushBuffers, setProcRes } from "../gl/targets.js";
 import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
-import { renderFrame } from "../gl/renderer.js";
+import { renderFrame, setHeadlessPaused, resetOsdState } from "../gl/renderer.js";
+import { uploadRawFrame, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
+import { audioCfg, audioState } from "../audio/engine.js";
 import { stemsState } from "../audio/stems.js";
-import { modState, mkLfo, mkMacro, modById, rebuildMODSRC } from "../audio/mod_engine.js";
+import { modState, defaultMods, mkLfo, mkMacro, modById, rebuildMODSRC } from "../audio/mod_engine.js";
 import { mediaBin, mediaSettle } from "../sources/media_bin.js";
 import { applyTextObject } from "../sources/text.js";
-import { SRC, handleFile, applySourceSpec, syncChanInputUI } from "../sources/manager.js";
+import { SRC, handleFile, applySourceSpec, syncChanInputUI, stopCam, sizePatCanvases } from "../sources/manager.js";
 import { PRESETS } from "../presets/builtins.js";
-import { captureState, serializePatch, restoreState, applyExtras, loadPreset } from "../presets/serializer.js";
+import { captureState, serializePatch, restoreState, applyExtras, loadPreset, resetGlobals } from "../presets/serializer.js";
 import { undo } from "../presets/undo.js";
 import { randomizeAll, randomizeSection } from "../presets/randomize.js";
 import { snapCapture } from "../capture/snapshots.js";
+import { moshStop } from "../capture/codec_mosh.js";
 import {
   perfRec, perfStart, perfStop, perfPlay, perfSeek, perfClear, perfRelease, perfRestoreKey, perfClearKey, updatePerf,
 } from "../capture/perf_take.js";
@@ -45,7 +48,7 @@ let _readU8 = null;
 let _readU8Flip = null;
 let _seededRng = null;
 
-function readFramePixels(want16) {
+function readFrameBytes(want16, flipY = true) {
   const gl = getGL();
   const canvas = getCanvas();
   if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
@@ -61,36 +64,148 @@ function readFramePixels(want16) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, _readF32);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      for (let y = 0; y < h; y++) {
-        const srcOff = (h - 1 - y) * rowLen;
-        const dstOff = y * rowLen;
-        for (let i = 0; i < rowLen; i++) {
-          const v = _readF32[srcOff + i];
-          _readU16[dstOff + i] = v <= 0 ? 0 : (v >= 1 ? 65535 : ((v * 65535 + 0.5) | 0));
+      if (flipY) {
+        for (let y = 0; y < h; y++) {
+          const srcOff = (h - 1 - y) * rowLen;
+          const dstOff = y * rowLen;
+          for (let i = 0; i < rowLen; i++) {
+            const v = _readF32[srcOff + i];
+            _readU16[dstOff + i] = v <= 0 ? 0 : (v >= 1 ? 65535 : ((v * 65535 + 0.5) | 0));
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          const v = _readF32[i];
+          _readU16[i] = v <= 0 ? 0 : (v >= 1 ? 65535 : ((v * 65535 + 0.5) | 0));
         }
       }
-      return { width: w, height: h, float16: true, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+      return { width: w, height: h, float16: true, bytes: new Uint8Array(_readU16.buffer, 0, n * 2) };
     }
     if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
-    for (let y = 0; y < h; y++) {
-      const srcOff = (h - 1 - y) * rowLen;
-      const dstOff = y * rowLen;
-      for (let i = 0; i < rowLen; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+    if (flipY) {
+      for (let y = 0; y < h; y++) {
+        const srcOff = (h - 1 - y) * rowLen;
+        const dstOff = y * rowLen;
+        for (let i = 0; i < rowLen; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+      }
+    } else {
+      for (let i = 0; i < n; i++) _readU16[i] = _readU8[i] * 257;
     }
-    return { width: w, height: h, float16: false, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+    return { width: w, height: h, float16: false, bytes: new Uint8Array(_readU16.buffer, 0, n * 2) };
   }
   if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
-  if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+  if (!flipY) {
+    return { width: w, height: h, float16: false, bytes: _readU8 };
+  }
+  if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
   const rowLen = w * 4;
   for (let y = 0; y < h; y++) {
     const srcOff = (h - 1 - y) * rowLen;
     _readU8Flip.set(_readU8.subarray(srcOff, srcOff + rowLen), y * rowLen);
   }
-  return { width: w, height: h, float16: false, b64: bytesToBase64(_readU8Flip) };
+  return { width: w, height: h, float16: false, bytes: _readU8Flip };
+}
+
+function readFramePixels(want16) {
+  const r = readFrameBytes(want16, true);
+  return { width: r.width, height: r.height, float16: r.float16, b64: bytesToBase64(r.bytes) };
+}
+
+function resetFullState() {
+  clearAllRawInputs();
+  moshStop();
+  setSyncSeed(null);
+  _seededRng = null;
+  _readF32 = null;
+  _readU16 = null;
+  _readU8 = null;
+  _readU8Flip = null;
+  hooks.cancelGlide();
+  state.activeChan = "A";
+  state.bypass = 0;
+  state.multiView = false;
+  state.procAR = 16 / 9;
+  state.procRes = 1080;
+  targets.RING_N = 30;
+  state.snapSlots.fill(null);
+  state.snapGlide = 0;
+  state.patchExt = null;
+  for (const k in state.midiMap) delete state.midiMap[k];
+  resetOsdState();
+  resetGlobals();
+  for (const ch of CHANNELS) {
+    for (const p of CLIST) state.chanBase[ch][p.id] = p.def;
+    hooks.setTransport("play", ch);
+  }
+  for (const p of MLIST) state.mBase[p.id] = p.def;
+  modState.routes = [];
+  modState.mods = defaultMods();
+  modState.morphOverride.clear();
+  modState.morphA = null;
+  modState.morphB = null;
+  for (const k in modState.bendHeld) {
+    modState.bendHeld[k] = false;
+    modState.bendMix[k] = 0;
+  }
+  audioCfg.bass = { lo: 30, hi: 150, gain: 1 };
+  audioCfg.mid = { lo: 300, hi: 2200, gain: 1 };
+  audioCfg.high = { lo: 4000, hi: 11000, gain: 1 };
+  audioCfg.response = 0.5;
+  audioState.audioTaps.length = 0;
+  audioState.audTapSeq = 0;
+  hooks.stemsClear();
+  rebuildMODSRC();
+  state.audioMode = "off";
+  if (audioState.audioFileEl) {
+    try { audioState.audioFileEl.pause(); } catch (_) {}
+    audioState.audioFileEl.removeAttribute("src");
+  }
+  for (const ch of CHANNELS) {
+    stopCam(ch);
+    const S = SRC[ch];
+    if (!S) continue;
+    try { if (S.video) { S.video.pause(); S.video.srcObject = null; S.video.removeAttribute("src"); S.video.loop = true; } } catch (_) {}
+    S.mode = "pattern";
+    S.pattern = "bars";
+    S.name = "";
+    S.still = false;
+    S.stillAnim = false;
+    S.stillDirty = false;
+    S.mediaId = "";
+    S.objUrl = "";
+    S.speed = 1;
+    S.tpRate = 1;
+    S.patClock = 0;
+    S.has = 0;
+    S.aspect = 16 / 9;
+    S.feed = "PGM";
+    S.glsl = "";
+    S.glslF0 = "none";
+    S.glslF2 = "none";
+    S.glslProg = null;
+    S.glslErr = "";
+    S.glslFrame = 0;
+    S.text = { body: "BENDR", font: "mono", ink: "#ffffff", bg: "#000000", shape: "none", shpFill: "#ff2fa0" };
+  }
+  sizePatCanvases();
+  perfClear();
+  if (state.floatRT) {
+    state.floatRT = false;
+    allocRTs();
+  }
+  bumpParams();
+  hooks.engineReset();
+  hooks.refreshUI();
+  hooks.refreshToggles();
+  hooks.refreshBusUI();
+  hooks.refreshLayerUI();
+  hooks.renderRoutes();
+  hooks.refreshLfoUI();
+  syncChanInputUI();
 }
 
 export function createHeadlessBridge() {
@@ -157,6 +272,7 @@ export function createHeadlessBridge() {
     setSource: (ch, mode, o) => {
       const c = ch || "A", S = SRC[c];
       if (!S) return;
+      if (mode !== "raw") clearRawInput(c);
       S.mode = mode;
       S.name = mode;
       if (o && o.pattern) S.pattern = o.pattern;
@@ -203,6 +319,172 @@ export function createHeadlessBridge() {
         resetSyncState();
         _seededRng = createPrng(getSyncSeed());
       }
+    },
+    resetFull: () => resetFullState(),
+    setHeadlessPaused: (on) => setHeadlessPaused(on),
+    capabilities: () => ({
+      float16: hasFloatRT(),
+      maxTex: getMaxTex(),
+      ctxLost: Boolean(state.ctxLost),
+      presetCount: PRESETS.length,
+    }),
+    uploadRawFrame: (ch, data, w, h, want16) => uploadRawFrame(ch, data, w, h, Boolean(want16)),
+    fetchRawFrame: async (ch, url, token, w, h, want16) => {
+      const res = await fetch(url, { headers: token ? { "X-Bendr-Token": token } : {} });
+      if (res.status === 204) return { status: 204, uploaded: false };
+      if (!res.ok) throw new Error(`Input pipe error (${ch}): ${res.status} ${await res.text()}`);
+      const ab = await res.arrayBuffer();
+      const info = uploadRawFrame(ch, ab, w, h, Boolean(want16));
+      return { status: 200, uploaded: true, ...info };
+    },
+    clearRawInputs: () => clearAllRawInputs(),
+    runPipedRender: async (cfg) => {
+      const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
+      const inChs = cfg.inChannels || [];
+      const sess = await beginRawSession({
+        duration: cfg.duration,
+        fps: cfg.fps,
+        width: cfg.width,
+        height: cfg.height,
+        automate: cfg.automate || null,
+        seed: cfg.seed,
+        resetEngine: Boolean(cfg.resetEngine),
+        strict: Boolean(cfg.strict),
+      });
+      let lastFloat16 = false;
+      let stats = null;
+      let err = null;
+      try {
+        for (let i = 0; i < sess.total; i++) {
+          for (const ic of inChs) {
+            if (i === 0 && ic.initialUploaded) continue;
+            const inUrl = `${cfg.pipeBase}/pipe/in/${cfg.jobId}/${ic.ch}/${i}`;
+            const res = await fetch(inUrl, { headers: hdrs });
+            if (res.status === 200) {
+              const ab = await res.arrayBuffer();
+              uploadRawFrame(ic.ch, ab, ic.w, ic.h, Boolean(ic.want16));
+            } else if (res.status !== 204) {
+              throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
+            }
+          }
+          await stepRawSession(i);
+          const px = readFrameBytes(Boolean(cfg.outWant16), false);
+          lastFloat16 = px.float16;
+          const outUrl = `${cfg.pipeBase}/pipe/out/${cfg.jobId}/${i}`;
+          const outRes = await fetch(outUrl, {
+            method: "POST",
+            headers: { ...hdrs, "Content-Type": "application/octet-stream" },
+            body: px.bytes,
+          });
+          if (!outRes.ok) {
+            throw new Error(`Output pipe error (frame ${i}): ${outRes.status} ${await outRes.text()}`);
+          }
+        }
+      } catch (e) {
+        err = e;
+      } finally {
+        stats = endRawSession();
+      }
+      if (err) throw err;
+      if (stats && stats.strictError) throw new Error(stats.strictError);
+      return { total: sess.total, width: sess.width, height: sess.height, fps: sess.fps, float16: lastFloat16, stats };
+    },
+    renderContactSheet: async (cfg) => {
+      const tiles = cfg.tiles || [];
+      if (!tiles.length) throw new Error("renderContactSheet requires at least one tile");
+      const cols = Math.max(1, Math.min(tiles.length, cfg.cols || Math.min(4, tiles.length)));
+      const rows = Math.ceil(tiles.length / cols);
+      const savedW = state.procW;
+      const savedH = state.procH;
+      const canvas = getCanvas();
+      const savedCW = canvas ? canvas.width : savedW;
+      const savedCH = canvas ? canvas.height : savedH;
+      const tileW = Math.max(64, cfg.tileW || 480);
+      const tileH = Math.max(36, cfg.tileH || Math.round(tileW * (savedH / Math.max(1, savedW))));
+      const labelH = 26;
+      const gap = 4;
+      const sheetW = cols * tileW + (cols + 1) * gap;
+      const sheetH = rows * (tileH + labelH) + (rows + 1) * gap;
+      const sheet = document.createElement("canvas");
+      sheet.width = sheetW;
+      sheet.height = sheetH;
+      const ctx = sheet.getContext("2d");
+      ctx.fillStyle = "#0b0d11";
+      ctx.fillRect(0, 0, sheetW, sheetH);
+
+      const baseSnap = captureState();
+      const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
+      const fps = cfg.fps || 30;
+      const warmup = cfg.warmup !== undefined ? cfg.warmup : 4;
+      const B = window.__bendr;
+      const prevOffline = state.offline;
+      state.offline = true;
+
+      try {
+        for (let idx = 0; idx < tiles.length; idx++) {
+          const tile = tiles[idx];
+          if (tile.restoreBase) {
+            restoreState(JSON.parse(JSON.stringify(baseSnap)));
+            if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+          }
+          if (tile.preset) {
+            const rawSave = {};
+            for (const ch of CHANNELS) {
+              if (SRC[ch] && SRC[ch].mode === "raw") rawSave[ch] = { rawW: SRC[ch].rawW, rawH: SRC[ch].rawH, raw16: SRC[ch].raw16, aspect: SRC[ch].aspect, has: SRC[ch].has };
+            }
+            const matched = B.loadPreset(tile.preset);
+            if (!matched) throw new Error(`Preset not found in contact sheet tile: "${tile.preset}"`);
+            if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+            for (const [ch, rs] of Object.entries(rawSave)) {
+              SRC[ch].mode = "raw";
+              SRC[ch].name = "raw";
+              Object.assign(SRC[ch], rs);
+            }
+          }
+          if (tile.params) {
+            for (const p of tile.params) {
+              if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) {
+                throw new Error(`Unknown parameter in contact sheet tile: ${p.raw || p.key}`);
+              }
+            }
+          }
+          if (tile.pipeInputs) {
+            for (const inp of tile.pipeInputs) {
+              const res = await fetch(`${cfg.pipeBase}${inp.url}`, { headers: hdrs });
+              if (res.status === 200) {
+                const ab = await res.arrayBuffer();
+                uploadRawFrame(inp.ch, ab, inp.w, inp.h, Boolean(inp.want16));
+              } else if (res.status !== 204) {
+                throw new Error(`Contact sheet input pipe error (${inp.ch}): ${res.status}`);
+              }
+            }
+          }
+          if (cfg.seed !== undefined && cfg.seed !== null) B.setSeed(cfg.seed);
+          B.resetEngine();
+          const tBase = 100 + (tile.time || 0);
+          const steps = Math.max(1, tile.warmup !== undefined ? tile.warmup : warmup);
+          for (let w = 0; w < steps; w++) {
+            B.renderAt(tBase + w / fps, 1 / fps);
+          }
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const x = gap + col * (tileW + gap);
+          const y = gap + row * (tileH + labelH + gap);
+          ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, x, y, tileW, tileH);
+          ctx.fillStyle = "#161a22";
+          ctx.fillRect(x, y + tileH, tileW, labelH);
+          ctx.fillStyle = "#e8edf5";
+          ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(tile.label || `tile ${idx + 1}`).slice(0, 64), x + 8, y + tileH + labelH / 2);
+        }
+      } finally {
+        restoreState(JSON.parse(JSON.stringify(baseSnap)));
+        if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+        else if (canvas) { canvas.width = savedCW; canvas.height = savedCH; }
+        state.offline = prevOffline;
+      }
+      return { width: sheetW, height: sheetH, cols, rows, tiles: tiles.length, png: sheet.toDataURL("image/png") };
     },
     setSeed: (seed) => {
       setSyncSeed(seed);

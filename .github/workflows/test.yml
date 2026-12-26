@@ -22,9 +22,16 @@ jobs:
         run: npm run build
       - name: The built files are the ones committed
         run: git diff --exit-code -- index.html bendr-interchange.mjs dist/params_schema.json
+      - name: Ensure ffmpeg and ffprobe are available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Install Playwright
         run: |
           npm install --no-save --no-package-lock playwright@1
           npx playwright install --with-deps chromium
       - name: Test
-        run: node --test --test-concurrency=1 tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs
+        run: node --test --test-concurrency=1 tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs tests/cli_pipeline.test.mjs

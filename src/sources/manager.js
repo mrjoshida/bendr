@@ -7,6 +7,7 @@ import { hooks } from "../core/hooks.js";
 import { getGL } from "../gl/context.js";
 import { targets, FEED_SRCS, clearRT, freeHist } from "../gl/targets.js";
 import { resetRendererChannel, stillOf } from "../gl/renderer.js";
+import { clearRawInput } from "../gl/raw_input.js";
 import { hookVideoAudio, loadAudioFile } from "../audio/engine.js";
 import { addStemFiles } from "../audio/stems.js";
 import {
@@ -57,6 +58,7 @@ function newSource(ch) {
   return {
     ch, video: v, mode: "pattern", pattern: "bars", cam: null,
     img: null, still: false, stillAnim: false, stillDirty: false,
+    rawW: 0, rawH: 0, raw16: false,
     patCanvas: pc, pat: pc.getContext("2d"), patClock: 0,
     aspect: 16 / 9, has: 0, speed: 1, tpRate: 1, feed: "PGM", name: "", audioHooked: false,
     glsl: "", glslProg: null, glslErr: "", glslF0: "none", glslF2: "none", glslFrame: 0,
@@ -76,6 +78,7 @@ export function stopCam(ch) {
 export function handleImageFile(f, ch, opts) {
   const S = SRC[ch];
   stopCam(ch);
+  clearRawInput(ch);
   try { S.video.pause(); } catch (_) {}
   S.video.srcObject = null;
   S.video.removeAttribute("src");
@@ -110,6 +113,7 @@ export function handleFile(f, ch, opts) {
   }
   const S = SRC[ch];
   stopCam(ch);
+  clearRawInput(ch);
   S.still = false;
   S.stillAnim = false;
   S.video.srcObject = null;
@@ -353,6 +357,7 @@ export function applySourceSpec(ch, spec, opts = {}) {
     return true;
   }
   stopCam(ch);
+  clearRawInput(ch);
   if (S.mode === "file") { try { S.video.pause(); } catch (_) {} S.still = false; S.stillAnim = false; }
   if (spec.kind === "none") { S.mode = "pattern"; S.pattern = "black"; S.name = "none"; }
   if (spec.kind === "pattern") { S.mode = "pattern"; S.pattern = spec.pattern; S.name = "pattern"; }
@@ -435,6 +440,7 @@ export function initSources() {
   if (btnCam) {
     btnCam.onclick = async () => {
       const ch = state.activeChan;
+      clearRawInput(ch);
       try { await openCam(ch); hooks.toast("Channel " + ch + ": " + SRC[ch].name + " live"); }
       catch (e) { hooks.toast("Camera unavailable: " + e.message, true); }
     };
@@ -487,12 +493,13 @@ export function initSources() {
     };
   }
   const btnPat = document.getElementById("btnPat");
-  if (btnPat) btnPat.onclick = () => { const ch = state.activeChan; stopCam(ch); SRC[ch].mode = "pattern"; SRC[ch].name = "pattern"; syncChanInputUI(); };
+  if (btnPat) btnPat.onclick = () => { const ch = state.activeChan; stopCam(ch); clearRawInput(ch); SRC[ch].mode = "pattern"; SRC[ch].name = "pattern"; syncChanInputUI(); };
   const btnFeed = document.getElementById("btnFeed");
   if (btnFeed) {
     btnFeed.onclick = () => {
       const ch = state.activeChan;
       stopCam(ch);
+      clearRawInput(ch);
       SRC[ch].mode = "feed"; SRC[ch].name = "feed";
       syncChanInputUI();
       hooks.toast("Channel " + ch + " now re-enters " + (SRC[ch].feed || "PGM") + " \u2014 process it and mix it back in");
@@ -501,13 +508,14 @@ export function initSources() {
   const selFeed = document.getElementById("selFeed");
   if (selFeed) {
     for (const o of FEED_SRCS) { const op = document.createElement("option"); op.value = o.id; op.textContent = o.name; selFeed.appendChild(op); }
-    selFeed.onchange = () => { stopCam(state.activeChan); const S = curSource(); S.feed = selFeed.value; S.mode = "feed"; S.name = "feed"; syncChanInputUI(); };
+    selFeed.onchange = () => { stopCam(state.activeChan); clearRawInput(state.activeChan); const S = curSource(); S.feed = selFeed.value; S.mode = "feed"; S.name = "feed"; syncChanInputUI(); };
   }
   const btnSynth = document.getElementById("btnSynth");
   if (btnSynth) {
     btnSynth.onclick = () => {
       const ch = state.activeChan;
       stopCam(ch);
+      clearRawInput(ch);
       SRC[ch].mode = "synth"; SRC[ch].name = "synth";
       syncChanInputUI();
       hooks.revealSection && hooks.revealSection("gen");
@@ -520,6 +528,7 @@ export function initSources() {
       const S = curSource();
       S.pattern = selPat.value;
       stopCam(state.activeChan);
+      clearRawInput(state.activeChan);
       S.mode = "pattern";
       syncChanInputUI();
     };
@@ -529,6 +538,7 @@ export function initSources() {
     btnGlsl.onclick = () => {
       const S = curSource();
       stopCam(state.activeChan);
+      clearRawInput(state.activeChan);
       S.mode = "glsl"; S.name = "shader";
       if (!S.glsl) S.glsl = GLSL_DEFAULT;
       S.glslErr = "";
@@ -544,6 +554,7 @@ export function initSources() {
     btnText.onclick = () => {
       const S = curSource();
       stopCam(state.activeChan);
+      clearRawInput(state.activeChan);
       S.mode = "text"; S.name = "text";
       syncChanInputUI();
       hooks.syncTextEditor();

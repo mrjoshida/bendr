@@ -1053,3 +1053,46 @@ test("RGBA16F mode preserves >8-bit precision through CRT + GRADE and CLI export
     try { fs.unlinkSync(movOut); } catch (_) {}
   }
 });
+
+test("uploadRawFrame 16-bit GPU UNPACK16 has zero GL errors and drives content-analysis modulation (bright/motion/cut)", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(() => {
+    const B = window.__bendr;
+    const T = B._test;
+    const gl = T.getGL();
+    B.resetFull();
+    B.setFloat16(true);
+    B.setSize(64, 36);
+    // Add a mod route referencing bright/motion/cut so updateContentAnalysis activates
+    T.modState.routes.push({ src: "bright", dst: "saturation", amt: 0.2, ch: "A" });
+    T.modState.routes.push({ src: "cut", dst: "hue", amt: 0.1, ch: "A" });
+
+    while (gl.getError() !== gl.NO_ERROR) {}
+    const dark16 = new Uint16Array(64 * 36 * 4);
+    for (let i = 0; i < dark16.length; i += 4) { dark16[i] = 2000; dark16[i + 1] = 2000; dark16[i + 2] = 2000; dark16[i + 3] = 65535; }
+    const bright16 = new Uint16Array(64 * 36 * 4);
+    for (let i = 0; i < bright16.length; i += 4) { bright16[i] = 58000; bright16[i + 1] = 58000; bright16[i + 2] = 58000; bright16[i + 3] = 65535; }
+
+    const u1 = B.uploadRawFrame("A", dark16, 64, 36, true);
+    B.renderAt(10, 1 / 30);
+    const b1 = T.modState.modVal.bright;
+
+    const u2 = B.uploadRawFrame("A", bright16, 64, 36, true);
+    B.renderAt(10 + 1 / 30, 1 / 30);
+    const b2 = T.modState.modVal.bright;
+    const cut2 = T.modState.modVal.cut;
+    const glErr = gl.getError();
+
+    B.resetFull();
+    return { u1, u2, b1, b2, cut2, glErr, noErr: gl.NO_ERROR, modeAfterReset: T.SRC.A.mode };
+  });
+  assert.equal(res.glErr, res.noErr, `expected zero GL errors during 16-bit raw UNPACK16 + analysis (got ${res.glErr})`);
+  assert.equal(res.u1.float16, true);
+  assert.equal(res.u2.float16, true);
+  assert.ok(res.b1 < 0.1, `dark raw frame should analyze low brightness (got ${res.b1})`);
+  assert.ok(res.b2 > 0.8, `bright raw frame should analyze high brightness (got ${res.b2})`);
+  assert.ok(res.cut2 > 0.5, `dark->bright step should trigger cut detector on raw input (got ${res.cut2})`);
+  assert.equal(res.modeAfterReset, "pattern", "resetFull must restore default pattern source");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

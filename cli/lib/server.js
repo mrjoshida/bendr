@@ -1,0 +1,304 @@
+/* Persistent localhost HTTP JSON render daemon (--serve) wrapping a warm BendrWorker. */
+import http from "node:http";
+import crypto from "node:crypto";
+import { BENDR_VERSION } from "../../src/core/version.js";
+import { describeEngine, validateJobSpec } from "./describe.js";
+import { BendrWorker, normalizeJobSpec } from "./worker.js";
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const MAX_JSON_BODY = 16 * 1024 * 1024;
+const MAX_JOB_HISTORY = 100;
+
+export function validateServeSecurity({ host = "127.0.0.1", allowRemote = false, authToken = "" }) {
+  const isLoopback = LOOPBACK_HOSTS.has(String(host).toLowerCase());
+  if (!isLoopback && (!allowRemote || !authToken)) {
+    throw new Error(
+      `Refusing to bind --serve to non-loopback host "${host}" without both --allow-remote and --auth-token <secret>.`
+    );
+  }
+}
+
+export async function startServeDaemon(opts = {}) {
+  const host = opts.host || "127.0.0.1";
+  const port = opts.port !== undefined ? opts.port : 8765;
+  const authToken = opts.authToken || "";
+  const allowRemote = Boolean(opts.allowRemote);
+  const idleTimeoutSec = opts.idleTimeout || 0;
+  const maxQueue = opts.maxQueue || 32;
+
+  validateServeSecurity({ host, allowRemote, authToken });
+
+  const worker = new BendrWorker();
+  const caps = await worker.start();
+  const startedAt = Date.now();
+  const jobStore = new Map();
+  let idleTimer = null;
+  let shuttingDown = false;
+
+  const pruneJobs = () => {
+    while (jobStore.size > MAX_JOB_HISTORY) {
+      const oldestKey = jobStore.keys().next().value;
+      jobStore.delete(oldestKey);
+    }
+  };
+
+  const resetIdleTimer = () => {
+    if (!idleTimeoutSec || shuttingDown) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!worker.busy && worker.queueLength === 0) {
+        shutdown("idle-timeout").catch(() => {});
+      } else {
+        resetIdleTimer();
+      }
+    }, idleTimeoutSec * 1000);
+    idleTimer.unref();
+  };
+
+  const sendJson = (res, status, obj) => {
+    const body = Buffer.from(JSON.stringify(obj), "utf8");
+    res.writeHead(status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": body.length,
+      "Cache-Control": "no-store",
+    });
+    res.end(body);
+  };
+
+  const checkAuth = (req, res) => {
+    if (!authToken) return true;
+    const hdr = req.headers.authorization || "";
+    const tok = hdr.startsWith("Bearer ") ? hdr.slice(7) : (req.headers["x-bendr-token"] || "");
+    if (typeof tok !== "string" || !tok) {
+      sendJson(res, 401, { ok: false, error: "Unauthorized" });
+      return false;
+    }
+    const a = Buffer.from(tok, "utf8");
+    const b = Buffer.from(authToken, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      sendJson(res, 401, { ok: false, error: "Unauthorized" });
+      return false;
+    }
+    return true;
+  };
+
+  const readJsonBody = async (req) => {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > MAX_JSON_BODY) {
+        throw Object.assign(new Error("Request body too large (max 16 MB)"), { statusCode: 413 });
+      }
+      chunks.push(chunk);
+    }
+    const text = Buffer.concat(chunks, total).toString("utf8").trim();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw Object.assign(new Error("Invalid JSON body: " + e.message), { statusCode: 400 });
+    }
+  };
+
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+      const code = err && err.statusCode ? err.statusCode : 500;
+      if (!res.headersSent) {
+        sendJson(res, code, { ok: false, error: err && err.message ? err.message : String(err) });
+      } else {
+        try { res.end(); } catch (_) {}
+      }
+    });
+  });
+  server.requestTimeout = 0;
+
+  let resolveExit;
+  const closedPromise = new Promise((r) => { resolveExit = r; });
+
+  const shutdown = async (reason = "request") => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (idleTimer) clearTimeout(idleTimer);
+    if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+    await new Promise((resolve) => server.close(() => resolve()));
+    await worker.close();
+    process.off("SIGINT", onSigInt);
+    process.off("SIGTERM", onSigTerm);
+    resolveExit(reason);
+  };
+
+  const onSigInt = () => { shutdown("SIGINT").catch(() => process.exit(0)); };
+  const onSigTerm = () => { shutdown("SIGTERM").catch(() => process.exit(0)); };
+  process.on("SIGINT", onSigInt);
+  process.on("SIGTERM", onSigTerm);
+
+  async function handleRequest(req, res) {
+    if (shuttingDown) {
+      sendJson(res, 503, { ok: false, error: "Server is shutting down" });
+      return;
+    }
+    resetIdleTimer();
+    const u = new URL(req.url || "/", "http://localhost");
+    const pathname = u.pathname;
+
+    if (req.method === "GET" && pathname === "/health") {
+      sendJson(res, 200, {
+        ok: true,
+        version: BENDR_VERSION,
+        float16: Boolean(caps && caps.float16),
+        maxTex: caps ? caps.maxTex : 0,
+        uptimeSec: +((Date.now() - startedAt) / 1000).toFixed(2),
+        busy: worker.busy,
+        queueLength: worker.queueLength,
+        jobsCompleted: worker.jobsCompleted,
+      });
+      return;
+    }
+
+    if (!checkAuth(req, res)) return;
+
+    if (req.method === "GET" && pathname === "/describe") {
+      const filter = u.searchParams.get("filter") || "";
+      try {
+        sendJson(res, 200, describeEngine(filter));
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/dry-run") {
+      const body = await readJsonBody(req);
+      try {
+        const job = normalizeJobSpec(body);
+        const val = validateJobSpec(job, { probe: true, probeCache: worker.probeCache });
+        sendJson(res, 200, { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved });
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/jobs/")) {
+      let id;
+      try { id = decodeURIComponent(pathname.slice("/jobs/".length)); }
+      catch (_) { sendJson(res, 400, { ok: false, error: "Invalid job id encoding" }); return; }
+      const rec = jobStore.get(id);
+      if (!rec) {
+        sendJson(res, 404, { ok: false, error: `Job not found: ${id}` });
+        return;
+      }
+      sendJson(res, 200, rec);
+      return;
+    }
+
+    if (req.method === "POST" && (pathname === "/render" || pathname === "/contact-sheet")) {
+      const body = await readJsonBody(req);
+      if (shuttingDown) {
+        sendJson(res, 503, { ok: false, error: "Server is shutting down" });
+        return;
+      }
+      if (worker.queueLength >= maxQueue) {
+        sendJson(res, 503, { ok: false, error: `Render queue full (max ${maxQueue})` });
+        return;
+      }
+      const isSheetEndpoint = pathname === "/contact-sheet";
+      const wantPngResp = isSheetEndpoint && (
+        (req.headers.accept || "").includes("image/png") || !body.contactSheet
+      );
+      const jobPayload = isSheetEndpoint
+        ? { ...body, returnContactSheetPng: wantPngResp }
+        : body;
+
+      if (body.async && !wantPngResp) {
+        const jobId = body.id ? String(body.id) : crypto.randomBytes(8).toString("hex");
+        if (jobStore.has(jobId)) {
+          sendJson(res, 409, { ok: false, error: `Job ID already exists: ${jobId}` });
+          return;
+        }
+        const rec = { ok: true, jobId, status: "queued", frame: 0, total: 0, result: null, error: null };
+        jobStore.set(jobId, rec);
+        pruneJobs();
+
+        worker.runJob({ ...jobPayload, id: jobId }, {
+          onProgress: ({ frame, total }) => {
+            rec.status = "running";
+            rec.frame = frame;
+            rec.total = total;
+          },
+        }).then((result) => {
+          delete result._contactSheetPngBuf;
+          rec.status = "done";
+          rec.result = result;
+          resetIdleTimer();
+        }).catch((err) => {
+          rec.ok = false;
+          rec.status = "error";
+          rec.error = err && err.message ? err.message : String(err);
+          resetIdleTimer();
+        });
+
+        sendJson(res, 202, { ok: true, jobId, status: "queued" });
+        return;
+      }
+
+      try {
+        const result = await worker.runJob(jobPayload);
+        resetIdleTimer();
+        if (wantPngResp && result._contactSheetPngBuf) {
+          const buf = result._contactSheetPngBuf;
+          res.writeHead(200, {
+            "Content-Type": "image/png",
+            "Content-Length": buf.length,
+            "Cache-Control": "no-store",
+          });
+          res.end(buf);
+          return;
+        }
+        delete result._contactSheetPngBuf;
+        sendJson(res, 200, result);
+      } catch (err) {
+        resetIdleTimer();
+        const code = (err && err.statusCode)
+          ? err.statusCode
+          : (/timed out/i.test(String(err && err.message)) ? 504 : (/Unknown|Invalid|not found|required|Specify/i.test(String(err && err.message)) ? 400 : 500));
+        sendJson(res, code, { ok: false, error: err && err.message ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/shutdown") {
+      sendJson(res, 200, { ok: true, shuttingDown: true });
+      setImmediate(() => { shutdown("http").catch(() => {}); });
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: `Unknown endpoint: ${req.method} ${pathname}` });
+  }
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  const url = `http://${host === "::1" ? "[::1]" : host}:${actualPort}`;
+  resetIdleTimer();
+
+  const readyInfo = {
+    ready: true,
+    url,
+    host,
+    port: actualPort,
+    pid: process.pid,
+    version: BENDR_VERSION,
+    float16: Boolean(caps && caps.float16),
+    maxTex: caps ? caps.maxTex : 0,
+  };
+  return { readyInfo, closedPromise, shutdown };
+}

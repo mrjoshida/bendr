@@ -1,82 +1,95 @@
 #!/usr/bin/env node
 /**
- * Headless CLI renderer for browser-based BENDR via Playwright + WebCodecs.
- * Usage:
- *   node cli/bendr-render.js \
- *     --preset "CLEAN FEED" --duration 4 --fps 24 --width 1280 --height 720 \
- *     --param bloom=0.12 --automate curves.json --png out.png --out out.mp4
+ * Headless CLI renderer, warm batch runner, and localhost HTTP daemon for BENDR.
+ *
+ * Examples:
+ *   node cli/bendr-render.js --describe param=grain
+ *   node cli/bendr-render.js --preset "CLEAN FEED" --video plate.mov --float16 --out-prores out.mov --json
+ *   node cli/bendr-render.js --preset "CLEAN FEED" --contact-sheet grid.png --sweep grain=0,0.2,0.5,0.9
+ *   node cli/bendr-render.js --batch jobs.json --json
+ *   node cli/bendr-render.js --serve --port 8765
  *
  * Set PLAYWRIGHT_PATH=/path/to/playwright if playwright is not installed locally.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../src/core/discrete.js";
+import { describeEngine, validateJobSpec, validateAutomateObject } from "./lib/describe.js";
+import { BendrWorker, parseParamSpec, parseSweepSpec, normalizeJobSpec } from "./lib/worker.js";
+import { startServeDaemon, validateServeSecurity } from "./lib/server.js";
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const require = createRequire(import.meta.url);
+
+export { parseParamSpec };
 
 export function usage() {
   return [
     "Usage: node cli/bendr-render.js [options]",
-    "  --preset <name>       Preset name (substring match)",
-    "  --patch <file.json>   Full BENDR patch JSON",
-    "  --video <file>        Input video file (alias for --channel A=<file>)",
-    "  --channel <CH>=<file> Input video file for channel A, B, C, or D (repeatable; loop OFF by default)",
-    "  --loop <CH>           Loop channel CH video when shorter than duration (repeatable)",
-    "  --audio <file>        Input audio file (overrides video channel audio)",
-    "  --audio-channel <CH>  Use audio from channel A, B, C, or D (default: A if it has audio)",
-    "  --source <mode>       Source mode (synth, text, file, etc.)",
-    "  --text <string>       Text body for text source",
-    "  --font <name>         Font name for text source",
-    "  --text-size <num>     Normalized text size",
-    "  --ink <hex>           Text foreground color",
-    "  --bg <hex>            Text background color",
-    "  --param <[CH:]k=val>  Override parameter or discrete mixer key (repeatable)",
-    "  --automate <file.json> Time-varying curves {key: [[t, val], ...]} + optional \"__flush\": [t1, ...]",
-    "  --width <px>          Output width (default: 1280)",
-    "  --height <px>         Output height (default: 960)",
-    "  --fps <num>           Frame rate (default: 30)",
-    "  --duration <sec>      Render duration in seconds (default: 4)",
-    "  --warmup <frames>     Warmup frames before capture (default: 24)",
-    "  --seed <int>          Deterministic PRNG seed for sync/offline renders",
-    "  --float16             Render internal targets and readback in RGBA16F half-float precision",
-    "  --strict              Fail with non-zero exit if any frame seek misses its frame",
-    "  --timeout <sec>       Render timeout in seconds (default: scaled from frame count, min 240s)",
-    "  --png <out.png>       Save single still frame PNG",
-    "  --out <out.mp4>       Render offline MP4 (WebCodecs)",
-    "  --out-frames <dir>    Export lossless PNG sequence (16-bit RGBA PNG with --float16, 8-bit otherwise)",
-    "  --out-prores <mov>    Pipe RGBA16F frames to ffmpeg Apple ProRes (10-bit 422 HQ or 4444)",
-    "  --prores-profile <p>  ProRes profile: hq (default, 422 HQ) or 4444 (4444 with alpha)",
-    "  --help                Show this message",
     "",
-    "Note: Every channel starts at t=0 (per-channel time offsets are not supported;",
-    "export multi-track edits as full-length synchronized files from 00:00:00:00).",
-    "Frame-exact multi-channel work requires all-intra (-g 1) H.264 sources.",
-    "Discrete mixer keys (step hold at t):",
-    "  mixTopo (0..1), mixMode/2/M (0..20), wipeInv/2/M (0|1), mixBlend/2/M (0..23),",
-    "  mixKey/2/M (0..4), meltMode/2/M (0..5), busSrc1A/1B/2A/2B (A..D),",
-    "  laySrc1..4 (A..D), layBlend1..4 (0..23), layKeyMode1..4 (0..3).",
+    "Discovery & Validation (instant, no browser):",
+    "  --describe [filter]     Print JSON schema, presets, and capabilities (filters: all, presets, params,",
+    "                          sections, discrete, capabilities, section=<id>, param=<q>, preset=<q>)",
+    "  --dry-run               Validate args, patch, params, automation, FCPXML cuts, and media without rendering",
+    "  --json                  Emit structured JSON summary to stdout (logs/warnings move to stderr)",
+    "",
+    "Inputs & Styling:",
+    "  --preset <name>         Preset name (exact or substring match)",
+    "  --patch <file.json>     Full BENDR patch JSON",
+    "  --video <file>          Input video, ProRes, image sequence, or still (alias for --channel A=<file>)",
+    "  --channel <CH>=<file>   Input media for channel A, B, C, or D (repeatable; loop OFF by default)",
+    "  --loop <CH>             Loop channel CH media when shorter than duration (repeatable)",
+    "  --audio <file>          Input audio file (overrides video channel audio)",
+    "  --audio-channel <CH>    Use audio from channel A, B, C, or D (default: A if it has audio)",
+    "  --source <mode>         Source mode (synth, text, pattern, file, etc.)",
+    "  --text <string>         Text body for text source",
+    "  --font <name>           Font name for text source",
+    "  --text-size <num>       Normalized text size",
+    "  --ink <hex>             Text foreground color",
+    "  --bg <hex>              Text background color",
+    "  --param <[CH:]k=val>    Override parameter or discrete mixer key (repeatable)",
+    "  --automate <file.json>  Time-varying curves {key: [[t, val], ...]} + optional \"__flush\": [t1, ...]",
+    "  --fcpxml-cuts <file>    Extract FCPXML v1.9-v1.11 cut timestamps and merge into \"__flush\"",
+    "  --fcpxml-project <name> Select specific <project> in multi-project FCPXML",
+    "",
+    "Render Settings:",
+    "  --width <px>            Output width (default: 1280)",
+    "  --height <px>           Output height (default: 960)",
+    "  --fps <num>             Frame rate (default: 30)",
+    "  --duration <sec|auto>   Render duration in seconds, or \"auto\" to match Channel A (default: 4)",
+    "  --warmup <frames>       Warmup frames before still/PNG capture (default: 24)",
+    "  --seed <int>            Deterministic PRNG seed for sync/offline renders",
+    "  --float16               Render internal targets and pipe inputs/outputs in 16-bit / RGBA16F precision",
+    "  --strict                Fail with non-zero exit if any frame lock error occurs",
+    "  --timeout <sec>         Render timeout in seconds (default: scaled from frame count, min 240s)",
+    "  --legacy-webcodecs      Use legacy HTML5 <video> + in-browser WebCodecs download for --out",
+    "",
+    "Outputs & Lookdev:",
+    "  --png <out.png>         Save single still frame PNG",
+    "  --png-at <sec>          Timestamp in seconds to sample piped video inputs for --png",
+    "  --out <out.mp4>         Render H.264 MP4 (BT.709, yuv420p, AAC audio)",
+    "  --out-frames <dir>      Export lossless PNG sequence (16-bit RGBA PNG with --float16, 8-bit otherwise)",
+    "  --out-prores <mov>      Export Apple ProRes MOV via RGBA16F pipe (10-bit 422 HQ or 4444)",
+    "  --prores-profile <p>    ProRes profile: hq (default, 422 HQ) or 4444 (4444 with alpha)",
+    "  --contact-sheet <png>   Render labeled multi-tile lookdev contact sheet PNG",
+    "  --sheet-frames <N>      Number of timeline tiles for --contact-sheet (default: 6)",
+    "  --sheet-times <list>    Explicit comma-separated timestamps for --contact-sheet (e.g. 0,1.5,3)",
+    "  --sheet-cols <N>        Grid column count for --contact-sheet",
+    "  --sheet-tile-width <px> Tile width in pixels for --contact-sheet (default: 480)",
+    "  --sweep <k=v1,v2,...>   Parameter sweep contact sheet (e.g. --sweep grain=0,0.2,0.5,0.9)",
+    "  --sweep-presets <list>  Preset comparison contact sheet (comma-separated preset names)",
+    "",
+    "Warm Batch & Daemon Modes:",
+    "  --batch <jobs.json>     Run multiple jobs on one warm Chromium instance ({ defaults, jobs })",
+    "  --continue-on-error     In --batch mode, continue remaining jobs after a job failure",
+    "  --serve                 Start persistent localhost HTTP JSON render API daemon",
+    "  --port <N>              Port for --serve (default: 8765; use 0 for ephemeral)",
+    "  --host <addr>           Bind address for --serve (default: 127.0.0.1)",
+    "  --auth-token <secret>   Optional Bearer/X-Bendr-Token secret for --serve (required with --allow-remote)",
+    "  --allow-remote          Allow non-loopback --host binding (requires --auth-token)",
+    "  --idle-timeout <sec>    Auto-shutdown --serve daemon after N idle seconds",
+    "  --help                  Show this message",
   ].join("\n");
-}
-
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_PATH,
-    "playwright",
-    path.resolve(__dirname, "../node_modules/playwright"),
-  ].filter(Boolean);
-  for (const c of candidates) {
-    try {
-      return require(c);
-    } catch (_) {}
-  }
-  throw new Error(
-    "Could not find playwright. Install it (`npm i -D playwright`) or set PLAYWRIGHT_PATH=/path/to/playwright."
-  );
 }
 
 export function validateAutomate(autoObj) {
@@ -108,34 +121,6 @@ export function validateAutomate(autoObj) {
   }
 }
 
-export function parseParamSpec(kv) {
-  const eq = kv.indexOf("=");
-  if (eq < 0) throw new Error(`Invalid --param (expected [CH:]key=val): ${kv}`);
-  const lhs = kv.slice(0, eq);
-  const rawVal = kv.slice(eq + 1);
-  let ch = "A", key = lhs, hasPrefix = false;
-  const colon = lhs.indexOf(":");
-  if (colon >= 0) {
-    hasPrefix = true;
-    const rawCh = lhs.slice(0, colon);
-    ch = rawCh.toUpperCase();
-    if (!VALID_CHANNELS.has(ch)) {
-      throw new Error(`Unknown channel "${rawCh}" in --param (expected A, B, C, or D): ${kv}`);
-    }
-    key = lhs.slice(colon + 1);
-  }
-  if (!key) throw new Error(`Missing parameter name in --param: ${kv}`);
-  if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, key)) {
-    if (hasPrefix) {
-      throw new Error(`Discrete mixer key "${key}" is global and cannot take channel prefix "${ch}:"`);
-    }
-    return { ch: "A", key, val: parseDiscreteValue(key, rawVal, true), raw: lhs };
-  }
-  const val = parseFloat(rawVal);
-  if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);
-  return { ch, key, val, hasPrefix, raw: lhs };
-}
-
 function parseStrictInt(flag, raw) {
   if (typeof raw !== "string" || !/^-?\d+$/.test(raw.trim())) {
     throw new Error(`Invalid integer value for ${flag}: ${raw}`);
@@ -148,25 +133,53 @@ export function parseArgs(argv) {
     channels: {}, loops: new Set(), params: [],
     width: 1280, height: 960, fps: 30, duration: 4, warmup: 24,
     strict: false, float16: false, proresProfile: "hq", timeout: 0,
+    json: false, dryRun: false, describe: null,
+    batch: null, continueOnError: false,
+    serve: false, port: 8765, host: "127.0.0.1", authToken: "", allowRemote: false, idleTimeout: 0,
+    legacyWebcodecs: false,
+    sheetFrames: 6, sheetTileWidth: 480,
   };
-  const valueFlags = new Set([
-    "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--audio-channel", "--source", "--text", "--font",
-    "--text-size", "--ink", "--bg", "--param", "--automate", "--width", "--height",
-    "--fps", "--duration", "--warmup", "--seed", "--timeout", "--out", "--png",
-    "--out-frames", "--out-prores", "--prores-profile",
+
+  const boolFlags = new Set([
+    "--strict", "--float16", "--json", "--dry-run", "--continue-on-error",
+    "--serve", "--allow-remote", "--legacy-webcodecs",
   ]);
+  const valueFlags = new Set([
+    "--preset", "--patch", "--video", "--channel", "--loop", "--audio", "--audio-channel",
+    "--source", "--text", "--font", "--text-size", "--ink", "--bg", "--param", "--automate",
+    "--fcpxml-cuts", "--fcpxml-project",
+    "--width", "--height", "--fps", "--duration", "--warmup", "--seed", "--timeout",
+    "--out", "--png", "--png-at", "--out-frames", "--out-prores", "--prores-profile",
+    "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
+    "--sweep", "--sweep-presets",
+    "--batch", "--port", "--host", "--auth-token", "--idle-timeout",
+  ]);
+
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--help" || k === "-h") {
-      console.log(usage());
-      process.exit(0);
+      args.help = true;
+      return args;
     }
-    if (k === "--strict") {
-      args.strict = true;
+    if (k === "--describe") {
+      const next = argv[i + 1];
+      if (next && !next.startsWith("--")) {
+        args.describe = next;
+        i++;
+      } else {
+        args.describe = "all";
+      }
       continue;
     }
-    if (k === "--float16") {
-      args.float16 = true;
+    if (boolFlags.has(k)) {
+      if (k === "--strict") args.strict = true;
+      else if (k === "--float16") args.float16 = true;
+      else if (k === "--json") args.json = true;
+      else if (k === "--dry-run") args.dryRun = true;
+      else if (k === "--continue-on-error") args.continueOnError = true;
+      else if (k === "--serve") args.serve = true;
+      else if (k === "--allow-remote") args.allowRemote = true;
+      else if (k === "--legacy-webcodecs") args.legacyWebcodecs = true;
       continue;
     }
     if (!valueFlags.has(k)) {
@@ -211,431 +224,238 @@ export function parseArgs(argv) {
     else if (k === "--bg") args.bg = v;
     else if (k === "--param") args.params.push(parseParamSpec(v));
     else if (k === "--automate") args.automate = v;
+    else if (k === "--fcpxml-cuts") args.fcpxmlCuts = v;
+    else if (k === "--fcpxml-project") args.fcpxmlProject = v;
     else if (k === "--width") args.width = parseStrictInt(k, v);
     else if (k === "--height") args.height = parseStrictInt(k, v);
-    else if (k === "--fps") args.fps = parseStrictInt(k, v);
-    else if (k === "--duration") args.duration = parseFloat(v);
+    else if (k === "--fps") args.fps = parseFloat(v);
+    else if (k === "--duration") args.duration = v.toLowerCase() === "auto" ? "auto" : parseFloat(v);
     else if (k === "--warmup") args.warmup = parseStrictInt(k, v);
     else if (k === "--seed") args.seed = parseStrictInt(k, v);
     else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
+    else if (k === "--png-at") args.pngAt = parseFloat(v);
     else if (k === "--out-frames") args.outFrames = v;
     else if (k === "--out-prores") args.outProres = v;
     else if (k === "--prores-profile") {
       const p = v.toLowerCase();
       if (p !== "hq" && p !== "4444") throw new Error(`Invalid --prores-profile "${v}" (expected hq or 4444)`);
       args.proresProfile = p;
-    }
+    } else if (k === "--contact-sheet") args.contactSheet = v;
+    else if (k === "--sheet-frames") args.sheetFrames = parseStrictInt(k, v);
+    else if (k === "--sheet-times") args.sheetTimes = v;
+    else if (k === "--sheet-cols") args.sheetCols = parseStrictInt(k, v);
+    else if (k === "--sheet-tile-width") args.sheetTileWidth = parseStrictInt(k, v);
+    else if (k === "--sweep") args.sweep = parseSweepSpec(v);
+    else if (k === "--sweep-presets") args.sweepPresets = v;
+    else if (k === "--batch") args.batch = v;
+    else if (k === "--port") args.port = parseStrictInt(k, v);
+    else if (k === "--host") args.host = v;
+    else if (k === "--auth-token") args.authToken = v;
+    else if (k === "--idle-timeout") args.idleTimeout = parseFloat(v);
   }
+
   if (args.outProres) args.float16 = true;
-  if (!args.png && !args.out && !args.outFrames && !args.outProres) {
-    throw new Error("Specify at least one output: --png, --out, --out-frames, and/or --out-prores");
+
+  // Non-render modes skip output presence requirement
+  if (args.describe !== null) return args;
+  if (args.serve) {
+    if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) {
+      throw new Error(`Invalid --port: ${args.port} (expected 0..65535)`);
+    }
+    if (!Number.isFinite(args.idleTimeout) || args.idleTimeout < 0) {
+      throw new Error(`Invalid --idle-timeout: ${args.idleTimeout}`);
+    }
+    validateServeSecurity({ host: args.host, allowRemote: args.allowRemote, authToken: args.authToken });
+    return args;
   }
-  for (const numKey of ["width", "height", "fps", "duration", "warmup", "timeout"]) {
+  if (args.batch) {
+    if (!fs.existsSync(path.resolve(args.batch))) {
+      throw new Error(`File not found for --batch: ${args.batch}`);
+    }
+    return args;
+  }
+
+  if (!args.dryRun && !args.png && !args.out && !args.outFrames && !args.outProres && !args.contactSheet) {
+    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, and/or --contact-sheet (or use --describe, --dry-run, --batch, --serve)");
+  }
+
+  for (const numKey of ["width", "height", "fps", "warmup", "timeout", "sheetFrames", "sheetTileWidth"]) {
     if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && numKey !== "timeout" && args[numKey] <= 0) || args[numKey] < 0) {
       throw new Error(`Invalid numeric value for --${numKey}: ${args[numKey]}`);
     }
   }
+  if (args.sheetCols !== undefined && (!Number.isInteger(args.sheetCols) || args.sheetCols < 1)) {
+    throw new Error(`Invalid numeric value for --sheet-cols: ${args.sheetCols}`);
+  }
+  if (args.duration !== "auto" && (!Number.isFinite(args.duration) || args.duration <= 0)) {
+    throw new Error(`Invalid numeric value for --duration: ${args.duration}`);
+  }
   if (args.seed !== undefined && (!Number.isInteger(args.seed) || !Number.isFinite(args.seed))) {
     throw new Error(`Invalid integer value for --seed: ${args.seed}`);
+  }
+  if (args.pngAt !== undefined && (!Number.isFinite(args.pngAt) || args.pngAt < 0)) {
+    throw new Error(`Invalid value for --png-at: ${args.pngAt}`);
   }
   if (args.audioChannel && !args.channels[args.audioChannel]) {
     throw new Error(`--audio-channel ${args.audioChannel} has no video file loaded`);
   }
-  for (const [ch, file] of Object.entries(args.channels)) {
-    if (!fs.existsSync(path.resolve(file))) {
-      throw new Error(`File not found for channel ${ch}: ${file}`);
-    }
-  }
-  for (const fileKey of ["audio", "patch", "automate"]) {
+  for (const fileKey of ["audio", "patch", "automate", "fcpxmlCuts"]) {
     if (args[fileKey] && !fs.existsSync(path.resolve(args[fileKey]))) {
-      throw new Error(`File not found for --${fileKey}: ${args[fileKey]}`);
+      const flag = fileKey === "fcpxmlCuts" ? "--fcpxml-cuts" : `--${fileKey}`;
+      throw new Error(`File not found for ${flag}: ${args[fileKey]}`);
     }
   }
   return args;
 }
 
+function printHumanResult(res, log) {
+  for (const w of res.warnings || []) console.warn("WARNING:", w);
+  if (res.outputs.png) log("PNG saved:", res.outputs.png);
+  if (res.outputs.contactSheet && res.outputs.contactSheet.path) {
+    const cs = res.outputs.contactSheet;
+    log(`Contact sheet saved (${cs.tiles} tiles, ${cs.width}x${cs.height}):`, cs.path);
+  }
+  if (res.outputs.mp4) log(`MP4 saved (${res.frames}f, ${res.fpsEffective || "?"} fps):`, res.outputs.mp4);
+  if (res.outputs.framesDir) log(`Frames saved (${res.float16 ? "16-bit" : "8-bit"} PNG x${res.frames}):`, res.outputs.framesDir);
+  if (res.outputs.prores) log(`ProRes saved (RGBA16F=${res.float16}, ${res.frames}f):`, res.outputs.prores);
+}
+
 export async function runCli(argv = process.argv) {
   const args = parseArgs(argv);
-  const { chromium } = loadPlaywright();
-  const indexHtml = path.resolve(__dirname, "../index.html");
-  if (!fs.existsSync(indexHtml)) {
-    throw new Error(`Built bundle not found: ${indexHtml}. Run \`npm run build\` first.`);
+  if (args.help) {
+    console.log(usage());
+    return;
   }
 
-  const patchObj = args.patch ? JSON.parse(fs.readFileSync(path.resolve(args.patch), "utf8")) : null;
-  const autoObj = args.automate ? JSON.parse(fs.readFileSync(path.resolve(args.automate), "utf8")) : null;
-  if (autoObj) validateAutomate(autoObj);
+  // 1. Instant --describe (zero browser)
+  if (args.describe !== null) {
+    const payload = describeEngine(args.describe);
+    console.log(JSON.stringify(payload, null, 2));
+    return payload;
+  }
 
-  const glArgs = process.platform === "darwin"
-    ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
-    : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-watchdog"];
+  // 2. Instant --dry-run (zero browser)
+  if (args.dryRun && !args.batch) {
+    const job = normalizeJobSpec(args);
+    const val = validateJobSpec(job, { probe: true, allowNoOutputs: true });
+    const out = { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved };
+    if (args.json) {
+      console.log(JSON.stringify(out, null, 2));
+    } else {
+      console.log(`Dry run OK: ${val.resolved.width}x${val.resolved.height} @ ${val.resolved.fps}fps, ${val.resolved.frames} frames (${val.resolved.float16 ? "RGBA16F" : "RGBA8"}, ~${val.resolved.estimatedRawMB} MB raw)`);
+      if (val.resolved.preset) console.log(`  Preset: ${val.resolved.preset}`);
+      if (val.resolved.flushes) console.log(`  Flushes: ${val.resolved.flushes} (${val.resolved.flushTimes.join(", ")})`);
+      for (const w of val.warnings) console.warn("WARNING:", w);
+    }
+    return out;
+  }
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--autoplay-policy=no-user-gesture-required", ...glArgs],
-  });
-
-  try {
-    const ctx = await browser.newContext({
-      viewport: { width: Math.max(1280, args.width), height: Math.max(900, args.height) },
-      acceptDownloads: true,
+  // 3. Persistent localhost HTTP daemon (--serve)
+  if (args.serve) {
+    const { readyInfo, closedPromise } = await startServeDaemon({
+      host: args.host,
+      port: args.port,
+      authToken: args.authToken,
+      allowRemote: args.allowRemote,
+      idleTimeout: args.idleTimeout,
     });
-    const page = await ctx.newPage();
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(String(e)));
+    console.log(JSON.stringify(readyInfo));
+    await closedPromise;
+    return readyInfo;
+  }
 
-    await page.addInitScript(() => {
-      try { localStorage.setItem("bendr.seen", "1"); } catch (_) {}
-    });
+  const log = args.json ? (...a) => console.error(...a) : (...a) => console.log(...a);
 
-    await page.goto("file://" + indexHtml, { waitUntil: "load" });
-    await page.waitForFunction(() => Boolean(window.__bendr), { timeout: 15000 });
-
-    await page.evaluate((cfg) => {
-      const B = window.__bendr;
-      if (cfg.preset) {
-        const matched = B.loadPreset(cfg.preset);
-        if (!matched) {
-          throw new Error(`Preset not found: "${cfg.preset}". Available: ${B.presets().slice(0, 12).map((p) => p.name).join(", ")}...`);
-        }
-      }
-      if (cfg.patchObj) B.loadPatch(cfg.patchObj);
-    }, { preset: args.preset, patchObj });
-
-    for (const ch of ["A", "B", "C", "D"]) {
-      const vidPath = args.channels[ch];
-      if (!vidPath) continue;
-      await page.evaluate((c) => {
-        const inp = document.getElementById("fileIn");
-        if (inp) inp.dataset.chan = c;
-        window.__bendr.setChannel(c);
-      }, ch);
-      await page.setInputFiles("#fileIn", path.resolve(vidPath));
-      try {
-        await page.waitForFunction((c) => window.__bendr.videoReady(c) || Boolean(window.__bendr.videoError(c)), ch, { timeout: 30000 });
-      } catch (_) {
-        throw new Error(`Timed out loading video on channel ${ch} (${vidPath})`);
-      }
-      const vErr = await page.evaluate((c) => window.__bendr.videoError(c), ch);
-      if (vErr) {
-        throw new Error(`Failed to decode video on channel ${ch} (${vidPath}): ${vErr}`);
-      }
-      await page.evaluate(({ c, lp }) => {
-        window.__bendr.setLoop(c, lp);
-      }, { c: ch, lp: args.loops.has(ch) });
+  // 4. Warm multi-job --batch runner
+  if (args.batch) {
+    const batchPath = path.resolve(args.batch);
+    const batchDir = path.dirname(batchPath);
+    const raw = JSON.parse(fs.readFileSync(batchPath, "utf8"));
+    const defaults = Array.isArray(raw) ? {} : (raw.defaults || {});
+    const jobsList = Array.isArray(raw) ? raw : (raw.jobs || []);
+    if (!Array.isArray(jobsList) || !jobsList.length) {
+      throw new Error(`Batch manifest "${args.batch}" must contain a non-empty "jobs" array`);
     }
 
-    if (args.audio) {
-      const audioInput = await page.$('input[type="file"][accept*="audio"]');
-      if (audioInput) {
-        await audioInput.setInputFiles(path.resolve(args.audio));
-        await page.waitForTimeout(600);
-      }
-    }
-
-    await page.evaluate(() => window.__bendr.pauseAtZero());
-    const estFrames = Math.ceil(args.duration * args.fps);
-    const timeoutMs = (args.timeout > 0 ? args.timeout : Math.max(240, estFrames * 0.5 + 60)) * 1000;
-    let dlErr = null;
-    const dlPromise = args.out ? page.waitForEvent("download", { timeout: timeoutMs }).catch((e) => { dlErr = e; return null; }) : null;
-    const info = await page.evaluate((cfg) => {
-      const B = window.__bendr;
-      if (cfg.source || cfg.text) {
-        const mode = cfg.source || (cfg.text ? "text" : "synth");
-        const opts = {};
-        if (cfg.text !== undefined) {
-          opts.text = {
-            body: cfg.text.replace(/\\n/g, "\n"),
-            font: cfg.font || "mono",
-            size: cfg.textSize || 0.14,
-            ink: cfg.ink || "#d8ffe8",
-            bg: cfg.bg || "#000000",
-            track: 0.06,
-          };
-        }
-        B.setSource("A", mode, opts);
-      }
-      for (const p of cfg.params) {
-        if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) throw new Error(`Unknown BENDR parameter: ${p.raw}`);
-      }
-      if (cfg.automate) B.validateAutomate(cfg.automate);
-      if (cfg.seed !== undefined) B.setSeed(cfg.seed);
-      const float16Active = cfg.float16 ? B.setFloat16(true) : false;
-      B.setSize(cfg.width, cfg.height);
-      if (cfg.seed !== undefined) B.resetEngine();
-      else B.flush();
-      for (let i = 0; i < cfg.warmup; i++) {
-        B.renderAt(100 + i / cfg.fps, 1 / cfg.fps);
-      }
-      const png = cfg.wantPng ? B.grabPNG() : null;
-      if (cfg.wantOut) {
-        window.__offlineRenderDone = B.offlineRender({
-          duration: cfg.duration,
-          fps: cfg.fps,
-          width: cfg.width,
-          height: cfg.height,
-          automate: cfg.automate,
-          audioChannel: cfg.audioChannel || null,
-          seed: cfg.seed,
-          strict: cfg.strict,
-          throwErrors: true,
-          skipPicker: true,
-        });
-      }
-      return { png, float16Active };
-    }, {
-      source: args.source,
-      text: args.text,
-      font: args.font,
-      textSize: args.textSize,
-      ink: args.ink,
-      bg: args.bg,
-      params: args.params,
-      width: args.width,
-      height: args.height,
-      fps: args.fps,
-      duration: args.duration,
-      automate: autoObj,
-      audioChannel: args.audioChannel || null,
-      seed: args.seed,
-      float16: args.float16,
-      strict: args.strict,
-      warmup: args.warmup,
-      wantPng: Boolean(args.png),
-      wantOut: Boolean(args.out),
-    });
-
-    if (args.float16 && !info.float16Active) {
-      console.warn("WARNING: WebGL EXT_color_buffer_float unavailable; falling back to promoted 8-bit readback");
-    }
-
-    if (args.png && info.png) {
-      const outPng = path.resolve(args.png);
-      fs.mkdirSync(path.dirname(outPng), { recursive: true });
-      const b64 = info.png.replace(/^data:image\/png;base64,/, "");
-      fs.writeFileSync(outPng, Buffer.from(b64, "base64"));
-      console.log("PNG saved:", outPng);
-    }
-
-    if (args.out && dlPromise) {
-      const outMp4 = path.resolve(args.out);
-      fs.mkdirSync(path.dirname(outMp4), { recursive: true });
-      const renderPromise = page.evaluate(() => window.__offlineRenderDone);
-      const first = await Promise.race([
-        dlPromise.then((dl) => ({ kind: "dl", dl })),
-        renderPromise.then(() => ({ kind: "done" }), (err) => ({ kind: "err", err })),
-      ]);
-      if (first.kind === "err") throw first.err;
-      if (first.kind === "dl" && !first.dl) throw dlErr || new Error("Render timed out waiting for download");
-      const dl = first.kind === "dl" ? first.dl : await dlPromise;
-      await renderPromise;
-      if (!dl) throw dlErr || new Error("Render finished without producing a download");
-      await dl.saveAs(outMp4);
-      console.log("MP4 saved:", outMp4);
-
-      const stats = await page.evaluate(() => window.__bendr.lastRenderStats());
-      const chans = Object.entries(stats.channels || {});
-      if (chans.length) {
-        console.log("Frame lock: " + chans.map(([c, s]) => `${c}=${s.mismatches}/${s.frames} mismatches (start=${s.startPts.toFixed(3)}s)`).join(", "));
-        for (const [c, s] of chans) {
-          if (s.mismatches > 0) {
-            console.warn(`WARNING: frame lock mismatch on channel ${c} (${s.mismatches}/${s.frames}, first bad frame ${s.firstBadFrame}: expected ${s.firstExpected}s, got ${s.firstGot}s)`);
-          }
-        }
-      }
-    }
-
-    if (args.outFrames || args.outProres) {
-      const want16 = Boolean(args.float16);
-      const pixFmt = want16 ? "rgba64le" : "rgba";
-      if (args.out) {
-        await page.evaluate((hasSeed) => {
-          if (hasSeed) window.__bendr.resetEngine();
-          else window.__bendr.flush();
-        }, args.seed !== undefined);
-      }
-      const sess = await page.evaluate((cfg) => window.__bendr.beginRawRender(cfg), {
-        duration: args.duration,
-        fps: args.fps,
-        width: args.width,
-        height: args.height,
-        automate: autoObj,
-        seed: args.seed,
-        resetEngine: Boolean(args.seed !== undefined || args.out),
-        strict: args.strict,
+    if (args.dryRun) {
+      const probeCache = new Map();
+      const validatedJobs = jobsList.map((j, i) => {
+        const spec = normalizeJobSpec(j, defaults);
+        const v = validateJobSpec(spec, { baseDir: batchDir, probe: true, probeCache });
+        return { index: i, id: spec.id || `job_${i + 1}`, ok: true, warnings: v.warnings, resolved: v.resolved };
       });
+      const summary = { ok: true, mode: "batch-dry-run", count: validatedJobs.length, jobs: validatedJobs };
+      if (args.json) console.log(JSON.stringify(summary, null, 2));
+      else log(`Batch dry run OK: ${validatedJobs.length} jobs validated.`);
+      return summary;
+    }
 
-      const writers = [];
-      const spawnWriter = (label, ffArgs) => {
-        const proc = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
-        let stderr = "";
-        const writer = { label, proc, exited: false, exitErr: null, done: null };
-        proc.stderr.on("data", (d) => {
-          stderr += d.toString();
-          if (stderr.length > 16384) stderr = stderr.slice(-8192);
-        });
-        proc.stdin.on("error", (err) => {
-          if (!writer.exitErr) writer.exitErr = new Error(`ffmpeg (${label}) stdin error: ${err.message}`);
-        });
-        writer.done = new Promise((resolve, reject) => {
-          const finishErr = (err) => {
-            writer.exited = true;
-            if (!writer.exitErr) writer.exitErr = err;
-            reject(writer.exitErr);
-          };
-          proc.on("error", (err) => finishErr(new Error(`ffmpeg (${label}) failed to start: ${err.message}`)));
-          proc.on("close", (code, sig) => {
-            writer.exited = true;
-            if (code === 0) resolve();
-            else finishErr(new Error(`ffmpeg (${label}) exited with ${sig ? "signal " + sig : "code " + code}:\n${stderr.slice(-1200)}`));
-          });
-        });
-        // Prevent unhandled rejection if ffmpeg exits before the frame loop awaits done
-        writer.done.catch(() => {});
-        writers.push(writer);
-      };
-
-      const writeChunk = async (w, buf) => {
-        if (w.exited || w.exitErr) throw w.exitErr || new Error(`ffmpeg (${w.label}) exited prematurely`);
-        const ok = w.proc.stdin.write(buf);
-        if (ok) return;
-        await new Promise((resolve, reject) => {
-          const onDrain = () => { cleanup(); resolve(); };
-          const onClose = () => { cleanup(); reject(w.exitErr || new Error(`ffmpeg (${w.label}) stdin closed early`)); };
-          const onErr = (err) => { cleanup(); reject(w.exitErr || err); };
-          const cleanup = () => {
-            w.proc.stdin.off("drain", onDrain);
-            w.proc.stdin.off("close", onClose);
-            w.proc.stdin.off("error", onErr);
-          };
-          w.proc.stdin.once("drain", onDrain);
-          w.proc.stdin.once("close", onClose);
-          w.proc.stdin.once("error", onErr);
-          w.done.then(
-            () => { cleanup(); reject(w.exitErr || new Error(`ffmpeg (${w.label}) exited before consuming all frames`)); },
-            (err) => { cleanup(); reject(err); }
-          );
-        });
-      };
-
-      const outDir = args.outFrames ? path.resolve(args.outFrames) : null;
-      const outMov = args.outProres ? path.resolve(args.outProres) : null;
-
-      if (outDir) {
-        fs.mkdirSync(outDir, { recursive: true });
-        const outPattern = path.join(outDir, "frame_%06d.png");
-        spawnWriter("frames", [
-          "-y", "-hide_banner", "-loglevel", "error",
-          "-f", "rawvideo", "-pix_fmt", pixFmt,
-          "-s", `${sess.width}x${sess.height}`,
-          "-r", String(sess.fps),
-          "-i", "pipe:0",
-          "-pix_fmt", want16 ? "rgba64be" : "rgba",
-          outPattern,
-        ]);
-      }
-
-      if (outMov) {
-        fs.mkdirSync(path.dirname(outMov), { recursive: true });
-        const audioSrc = args.audio
-          ? path.resolve(args.audio)
-          : (args.audioChannel && args.channels[args.audioChannel]
-            ? path.resolve(args.channels[args.audioChannel])
-            : (args.channels.A ? path.resolve(args.channels.A) : null));
-        const audioLoops = Boolean(args.audio) || (args.audioChannel ? args.loops.has(args.audioChannel) : args.loops.has("A"));
-        const profileNum = args.proresProfile === "4444" ? "4" : "3";
-        const outPix = args.proresProfile === "4444" ? "yuva444p10le" : "yuv422p10le";
-        const exactDur = (sess.total / sess.fps).toFixed(6);
-        const ffArgs = [
-          "-y", "-hide_banner", "-loglevel", "error",
-          "-f", "rawvideo", "-pix_fmt", pixFmt,
-          "-s", `${sess.width}x${sess.height}`,
-          "-r", String(sess.fps),
-          "-i", "pipe:0",
-        ];
-        if (audioSrc) {
-          if (audioLoops) ffArgs.push("-stream_loop", "-1");
-          ffArgs.push("-i", audioSrc, "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "pcm_s16le", "-t", exactDur);
-        }
-        ffArgs.push(
-          "-vf", "scale=out_color_matrix=bt709,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
-          "-c:v", "prores_ks",
-          "-profile:v", profileNum,
-          "-vendor", "apl0",
-          "-pix_fmt", outPix,
-          "-colorspace", "bt709",
-          "-color_primaries", "bt709",
-          "-color_trc", "bt709",
-          "-movflags", "+write_colr",
-          outMov,
-        );
-        spawnWriter("prores", ffArgs);
-      }
-
-      const rawDeadline = Date.now() + timeoutMs;
-      let rawStats = null;
-      let rawErr = null;
-      try {
-        for (let i = 0; i < sess.total; i++) {
-          if (Date.now() > rawDeadline) {
-            throw new Error(`Raw render timed out after ${(timeoutMs / 1000).toFixed(1)}s at frame ${i}/${sess.total}`);
-          }
-          const frame = await page.evaluate(({ idx, w16 }) => window.__bendr.stepRawFrame(idx, w16), { idx: i, w16: want16 });
-          const buf = Buffer.from(frame.b64, "base64");
-          for (const w of writers) {
-            await writeChunk(w, buf);
-          }
-        }
-        for (const w of writers) w.proc.stdin.end();
-        await Promise.all(writers.map((w) => w.done));
-      } catch (err) {
-        rawErr = err;
-        for (const w of writers) { try { w.proc.kill("SIGKILL"); } catch (_) {} }
-        await Promise.allSettled(writers.map((w) => w.done));
-      } finally {
+    const t0 = Date.now();
+    const worker = new BendrWorker();
+    await worker.start();
+    const results = [];
+    let failed = 0;
+    try {
+      for (let i = 0; i < jobsList.length; i++) {
+        const spec = normalizeJobSpec(jobsList[i], defaults);
+        if (!spec.id) spec.id = `job_${i + 1}`;
         try {
-          rawStats = await page.evaluate(() => window.__bendr.endRawRender());
-        } catch (endErr) {
-          if (!rawErr) rawErr = endErr;
-        }
-      }
-
-      if (rawErr) throw rawErr;
-
-      if (rawStats) {
-        const chans = Object.entries(rawStats.channels || {});
-        if (chans.length) {
-          console.log("Frame lock: " + chans.map(([c, s]) => `${c}=${s.mismatches}/${s.frames} mismatches (start=${s.startPts.toFixed(3)}s)`).join(", "));
-          for (const [c, s] of chans) {
-            if (s.mismatches > 0) {
-              console.warn(`WARNING: frame lock mismatch on channel ${c} (${s.mismatches}/${s.frames}, first bad frame ${s.firstBadFrame}: expected ${s.firstExpected}s, got ${s.firstGot}s)`);
-            }
+          const res = await worker.runJob(spec, { baseDir: batchDir });
+          results.push(res);
+          if (!args.json) {
+            log(`[${i + 1}/${jobsList.length}] ${spec.id} OK (${res.elapsedMs}ms)`);
+            printHumanResult(res, log);
           }
-        }
-        if (rawStats.strictError) {
-          if (outMov) { try { fs.unlinkSync(outMov); } catch (_) {} }
-          if (outDir) { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch (_) {} }
-          throw new Error(rawStats.strictError);
+        } catch (err) {
+          failed++;
+          const msg = err && err.message ? err.message : String(err);
+          results.push({ ok: false, id: spec.id, error: msg });
+          if (!args.continueOnError) throw err;
+          console.error(`[${i + 1}/${jobsList.length}] ${spec.id} FAILED: ${msg}`);
         }
       }
-
-      if (outDir) console.log(`Frames saved (${want16 ? "16-bit" : "8-bit"} PNG x${sess.total}):`, outDir);
-      if (outMov) console.log(`ProRes saved (${args.proresProfile}, RGBA16F=${info.float16Active}):`, outMov);
+    } finally {
+      await worker.close();
     }
+    const summary = {
+      ok: failed === 0,
+      mode: "batch",
+      count: jobsList.length,
+      succeeded: jobsList.length - failed,
+      failed,
+      elapsedMs: Date.now() - t0,
+      jobs: results,
+    };
+    if (args.json) console.log(JSON.stringify(summary, null, 2));
+    else log(`Batch complete: ${summary.succeeded}/${summary.count} succeeded in ${summary.elapsedMs}ms`);
+    if (failed > 0) process.exitCode = 1;
+    return summary;
+  }
 
-    if (errors.length) {
-      throw new Error("Uncaught page errors:\n" + errors.join("\n"));
-    }
+  // 5. Single-shot render via BendrWorker
+  const worker = new BendrWorker();
+  await worker.start();
+  try {
+    const res = await worker.runJob(args);
+    if (args.json) console.log(JSON.stringify(res, null, 2));
+    else printHumanResult(res, log);
+    return res;
   } finally {
-    await browser.close();
+    await worker.close();
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const wantJson = process.argv.includes("--json");
   runCli().catch((e) => {
-    console.error(e && e.message ? e.message : e);
+    const msg = e && e.message ? e.message : String(e);
+    if (wantJson) {
+      console.log(JSON.stringify({ ok: false, error: msg }));
+    } else {
+      console.error(msg);
+    }
     process.exit(1);
   });
 }

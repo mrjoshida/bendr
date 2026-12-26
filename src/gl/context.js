@@ -103,6 +103,7 @@ export function initGLContext(canvasEl, shaders) {
     DCT: mp("FS_DCT"),
     TDISP: mp("FS_TDISP"),
     GRADE: mp("FS_GRADE"),
+    UNPACK16: mp("FS_UNPACK16"),
   };
   try {
     checkPrograms(gl);

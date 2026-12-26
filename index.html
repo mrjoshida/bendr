@@ -6276,6 +6276,7 @@ video {
     FS_SIG: () => FS_SIG,
     FS_TDISP: () => FS_TDISP,
     FS_TILE: () => FS_TILE,
+    FS_UNPACK16: () => FS_UNPACK16,
     GRAINFN: () => GRAINFN,
     KEYFN: () => KEYFN,
     SHADER_FILES: () => SHADER_FILES,
@@ -6358,6 +6359,9 @@ video {
   // src/gl/shaders/grade.frag.glsl
   var grade_frag_default = "uniform sampler2D u_src;\nuniform float u_exposure,u_black,u_white,u_contrast,u_bright,u_gamma,u_sat,u_vib,u_hue;\nuniform vec3 u_gain,u_spot;\nuniform float u_swap,u_swapAmt,u_iso,u_isoAmt,u_falseCol,u_thresh,u_gradMap;\nuniform float u_palMethod,u_palAmt,u_palSmooth,u_ditherKind,u_ditherAmt,u_palN;\nuniform vec3 u_pal[32];\nfloat bayer(vec2 p, float k){\n  vec2 a=mod(floor(p),2.0), b=mod(floor(p*0.5),2.0), c=mod(floor(p*0.25),2.0);\n  if(k<0.5) return (2.0*a.x+3.0*a.y-4.0*a.x*a.y+0.5)/4.0;\n  float v4=(2.0*a.x+3.0*a.y-4.0*a.x*a.y)*4.0+(2.0*b.x+3.0*b.y-4.0*b.x*b.y);\n  if(k<1.5) return (v4+0.5)/16.0;\n  float v8=v4*4.0+(2.0*c.x+3.0*c.y-4.0*c.x*c.y);\n  if(k<2.5) return (v8+0.5)/64.0;\n  return h21(floor(p)*0.0137+0.31);\n}\nvec3 palAt(int i){ return u_pal[clamp(i,0,31)]; }\nvec3 nearestPal(vec3 c){\n  vec3 best=palAt(0); float bd=1e9;\n  for(int i=0;i<32;i++){ if(float(i)>=u_palN) break; vec3 d=c-u_pal[i]; d*=vec3(0.30,0.59,0.11)*3.0+0.2; float e=dot(d,d); if(e<bd){bd=e;best=u_pal[i];} }\n  return best;\n}\nvec3 gradPal(float y, float smooth_){\n  float p=clamp(y,0.0,1.0)*(u_palN-1.0); float n0=floor(p); float fr=p-n0;\n  if(smooth_<0.5) fr=step(0.5,fr);\n  return mix(palAt(int(n0)), palAt(int(min(n0+1.0,u_palN-1.0))), fr);\n}\nvec3 heat(float y){ return clamp(vec3(1.5-abs(4.0*y-3.0), 1.5-abs(4.0*y-2.0), 1.5-abs(4.0*y-1.0)),0.0,1.0); }\nvec3 swapc(vec3 c, float m){\n  if(m<0.5) return c; if(m<1.5) return c.rbg; if(m<2.5) return c.grb; if(m<3.5) return c.gbr; if(m<4.5) return c.brg; return c.bgr;\n}\nvoid main(){\n  vec2 uv=gl_FragCoord.xy/u_res;\n  vec3 c=texture(u_src,uv).rgb;\n  c*=exp2(u_exposure)*u_gain;\n  c=(c-u_black)/max(1e-3,u_white-u_black);\n  c=(c-0.5)*u_contrast+0.5+u_bright;\n  c=pow(max(c,0.0),vec3(1.0/max(0.05,u_gamma)));\n  vec3 y=rgb2yiq(c);\n  float a=u_hue*6.2831853; float ca=cos(a), sa=sin(a);\n  y.yz=vec2(y.y*ca-y.z*sa, y.y*sa+y.z*ca);\n  float chromaN=min(1.0,length(y.yz)/0.5);\n  y.yz*=u_sat*(1.0+u_vib*(1.0-chromaN));\n  c=clamp(yiq2rgb(y),0.0,1.0);\n  if(u_swapAmt>0.0) c=mix(c,swapc(c,u_swap),clamp(u_swapAmt,0.0,1.0));\n  if(u_isoAmt>0.0){ float v=u_iso<0.5?c.r:(u_iso<1.5?c.g:c.b); vec3 iso=u_iso<0.5?vec3(v,0.0,0.0):(u_iso<1.5?vec3(0.0,v,0.0):vec3(0.0,0.0,v)); c=mix(c,iso,clamp(u_isoAmt,0.0,1.0)); }\n  float L=dot(c,vec3(0.299,0.587,0.114));\n  if(u_falseCol>0.0) c=mix(c,heat(L),u_falseCol);\n  if(u_gradMap>0.0){ vec3 g = u_palN>1.5 ? gradPal(L,1.0) : mix(vec3(0.0), u_spot, smoothstep(0.0,1.0,L)) + vec3(smoothstep(0.75,1.0,L)); c=mix(c,g,u_gradMap); }\n  float dth = u_ditherAmt>0.0 ? (bayer(gl_FragCoord.xy, u_ditherKind)-0.5)*u_ditherAmt : 0.0;\n  if(u_thresh>0.0){ L=dot(c,vec3(0.299,0.587,0.114)); vec3 t = (L+dth*0.5)>0.5 ? u_spot : vec3(0.0); c=mix(c,t,u_thresh); }\n  if(u_palN>0.5 && u_palAmt>0.0){\n    L=dot(c,vec3(0.299,0.587,0.114));\n    vec3 p;\n    if(u_palMethod<1.5){ vec3 n=nearestPal(c); vec3 ny=rgb2yiq(n), cy=rgb2yiq(c); p=yiq2rgb(vec3(cy.x, mix(cy.yz, ny.yz, 0.85))); }\n    else if(u_palMethod<2.5){ p=gradPal(L, u_palSmooth); }\n    else if(u_palMethod<3.5){ p=nearestPal(c); }\n    else if(u_palMethod<4.5){ p=nearestPal(clamp(c+vec3(dth==0.0?(bayer(gl_FragCoord.xy,u_ditherKind)-0.5)*0.35:dth*0.35),0.0,1.0)); }\n    else { vec3 avg=vec3(0.0); for(int i=0;i<32;i++){ if(float(i)>=u_palN) break; avg+=u_pal[i]; } avg/=max(1.0,u_palN); p=clamp(L*avg/max(0.15,dot(avg,vec3(0.299,0.587,0.114))),0.0,1.0); }\n    c=mix(c,clamp(p,0.0,1.0),u_palAmt);\n  } else if(u_ditherAmt>0.0){ c=floor(c*4.0+0.5+dth*1.0)/4.0; }\n  O=vec4(clamp(c,0.0,1.0),1.0);\n}\n";
 
+  // src/gl/shaders/unpack16.frag.glsl
+  var unpack16_frag_default = "#version 300 es\nprecision highp float;\nprecision highp usampler2D;\nuniform usampler2D u_raw16;\nout vec4 o;\nvoid main() {\n  uvec4 px = texelFetch(u_raw16, ivec2(gl_FragCoord.xy), 0);\n  o = vec4(px) * (1.0 / 65535.0);\n}\n";
+
   // src/gl/shader_sources.js
   var VS = quad_vert_default;
   var COMMON = common_default;
@@ -6384,6 +6388,7 @@ video {
   var FS_LAYER = COMMON + KEYFN + BLENDFN + layer_frag_default;
   var FS_TILE = COMMON + tile_frag_default;
   var FS_GRADE = COMMON + grade_frag_default;
+  var FS_UNPACK16 = unpack16_frag_default;
   var SHADER_FILES = {
     "VS": "quad.vert.glsl",
     "COMMON": "common.glsl",
@@ -6409,7 +6414,8 @@ video {
     "FS_COPY": "copy.frag.glsl",
     "FS_LAYER": "layer.frag.glsl",
     "FS_TILE": "tile.frag.glsl",
-    "FS_GRADE": "grade.frag.glsl"
+    "FS_GRADE": "grade.frag.glsl",
+    "FS_UNPACK16": "unpack16.frag.glsl"
   };
 
   // src/core/hooks.js
@@ -6642,7 +6648,8 @@ ${log}`;
       FIELD: mp("FS_FIELD"),
       DCT: mp("FS_DCT"),
       TDISP: mp("FS_TDISP"),
-      GRADE: mp("FS_GRADE")
+      GRADE: mp("FS_GRADE"),
+      UNPACK16: mp("FS_UNPACK16")
     };
     try {
       checkPrograms(gl);
@@ -7460,6 +7467,143 @@ ${log}`;
     }
   }
 
+  // src/gl/raw_input.js
+  var rawSlots = {};
+  for (const ch of CHANNELS2) {
+    rawSlots[ch] = { w: 0, h: 0, is16: false, active: false, u16Tex: null, f16RT: null, down8: null };
+  }
+  function toBytesView(data) {
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    throw new Error("uploadRawFrame expects an ArrayBuffer or TypedArray");
+  }
+  function uploadRawFrame(ch, data, w, h, want16 = false) {
+    const gl = getGL();
+    const progs = getPrograms();
+    if (!gl || !progs || !targets.srcTex[ch]) throw new Error("WebGL2 context not initialized");
+    const slot = rawSlots[ch];
+    if (!slot) throw new Error("Unknown channel: " + ch);
+    if (!(w > 0 && h > 0)) throw new Error("Invalid raw frame dimensions: " + w + "x" + h);
+    const bytes = toBytesView(data);
+    const bpp = want16 ? 8 : 4;
+    const expected = w * h * bpp;
+    if (bytes.byteLength !== expected) {
+      throw new Error(`Raw frame byte length mismatch on ${ch}: expected ${expected} (${w}x${h}x${bpp}), got ${bytes.byteLength}`);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    const use16 = Boolean(want16 && hasFloatRT() && progs.UNPACK16);
+    if (use16) {
+      const u16 = bytes.byteOffset % 2 === 0 ? new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1) : new Uint16Array(bytes.slice().buffer);
+      const needAlloc = !slot.u16Tex || !slot.f16RT || slot.w !== w || slot.h !== h || !slot.is16;
+      if (!slot.u16Tex) {
+        slot.u16Tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, slot.u16Tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, slot.u16Tex);
+      }
+      if (needAlloc) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, w, h, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, u16);
+        freeRT(slot.f16RT);
+        slot.f16RT = makeRT(w, h, true);
+        if (!slot.f16RT) throw new Error(`Failed to allocate RGBA16F input target ${w}x${h} on channel ${ch}`);
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, u16);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slot.f16RT.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(progs.UNPACK16.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, slot.u16Tex);
+      gl.uniform1i(U(progs.UNPACK16, "u_raw16"), 0);
+      drawQuad();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      slot.w = w;
+      slot.h = h;
+      slot.is16 = true;
+      slot.active = true;
+    } else {
+      let u8 = bytes;
+      if (want16) {
+        const n = w * h * 4;
+        if (!slot.down8 || slot.down8.length !== n) slot.down8 = new Uint8Array(n);
+        const u16 = bytes.byteOffset % 2 === 0 ? new Uint16Array(bytes.buffer, bytes.byteOffset, n) : new Uint16Array(bytes.slice().buffer);
+        for (let i = 0; i < n; i++) slot.down8[i] = (u16[i] * 255 + 32768) / 65535 | 0;
+        u8 = slot.down8;
+      }
+      const needAlloc = !slot.active || slot.is16 || slot.w !== w || slot.h !== h;
+      gl.bindTexture(gl.TEXTURE_2D, targets.srcTex[ch]);
+      if (needAlloc) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+      }
+      if (slot.f16RT) {
+        freeRT(slot.f16RT);
+        slot.f16RT = null;
+      }
+      if (slot.u16Tex) {
+        gl.deleteTexture(slot.u16Tex);
+        slot.u16Tex = null;
+      }
+      slot.w = w;
+      slot.h = h;
+      slot.is16 = false;
+      slot.active = true;
+    }
+    const SRC2 = hooks.getSources();
+    const S = SRC2 && SRC2[ch];
+    if (S) {
+      S.mode = "raw";
+      S.name = "raw";
+      S.still = false;
+      S.stillAnim = false;
+      S.rawW = w;
+      S.rawH = h;
+      S.raw16 = slot.is16;
+      S.aspect = w / h;
+      S.has = 1;
+    }
+    return { width: w, height: h, float16: slot.is16 };
+  }
+  function getRawTex(ch) {
+    const slot = rawSlots[ch];
+    if (slot && slot.active && slot.is16 && slot.f16RT) return slot.f16RT.tex;
+    return targets.srcTex[ch];
+  }
+  function clearRawInput(ch) {
+    const gl = getGL();
+    const slot = rawSlots[ch];
+    if (!slot) return;
+    if (slot.f16RT) {
+      freeRT(slot.f16RT);
+      slot.f16RT = null;
+    }
+    if (slot.u16Tex && gl) {
+      gl.deleteTexture(slot.u16Tex);
+    }
+    slot.u16Tex = null;
+    slot.down8 = null;
+    slot.w = 0;
+    slot.h = 0;
+    slot.is16 = false;
+    slot.active = false;
+    const SRC2 = hooks.getSources();
+    const S = SRC2 && SRC2[ch];
+    if (S) {
+      S.rawW = 0;
+      S.rawH = 0;
+      S.raw16 = false;
+    }
+  }
+  function clearAllRawInputs() {
+    for (const ch of CHANNELS2) clearRawInput(ch);
+  }
+
   // src/gl/renderer.js
   var FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
   var LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -7496,6 +7640,8 @@ ${log}`;
   var anaCtx = null;
   var anaGrid = null;
   var anaWasOn = false;
+  var anaRT = null;
+  var anaPix = null;
   var anaPrev = new Float32Array(576);
   var mdAvg = 0.02;
   var motionPeak = 0.05;
@@ -7505,6 +7651,16 @@ ${log}`;
   var osdTex = null;
   var osdBlink = 0;
   var osdPrevNow = -1;
+  var headlessPaused = false;
+  function setHeadlessPaused(on) {
+    headlessPaused = Boolean(on);
+  }
+  function resetOsdState() {
+    osdPrevNow = -1;
+    osdBlink = 0;
+    state.osdCounter = 0;
+    state.osdLast = "";
+  }
   var scopePix = new Uint8Array(SCOPE_W * SCOPE_H * 4);
   var scopeRT = null;
   var scopeAt = 0;
@@ -7600,6 +7756,7 @@ ${log}`;
     if (!SRC2 || !SRC2[ch]) return false;
     const S = SRC2[ch];
     if (S.mode === "pattern" || S.mode === "text" || S.mode === "synth" || S.mode === "feed" || S.mode === "glsl") return true;
+    if (S.mode === "raw") return S.rawW > 0 && S.rawH > 0;
     if (S.mode === "file" && S.still) return !!(S.img && S.img.complete && S.img.naturalWidth > 0);
     return S.video.readyState >= 2 && S.video.videoWidth > 0;
   }
@@ -7626,22 +7783,41 @@ ${log}`;
     const first = !anaWasOn;
     anaWasOn = true;
     const S = SRC2.A;
-    let src = null;
-    if (S.mode === "pattern" || S.mode === "text") src = S.patCanvas;
-    else if (S.mode === "file" && S.still) src = S.img && S.img.complete && S.img.naturalWidth > 0 ? S.img : null;
-    else if (S.video.readyState >= 2 && S.video.videoWidth > 0) src = S.video;
-    if (!src) {
+    let d = null;
+    if (S.mode === "raw" && S.rawW > 0 && S.rawH > 0) {
+      const gl = getGL();
+      const progs = getPrograms();
+      if (gl && progs && progs.COPY) {
+        if (!anaRT) anaRT = makeRT(32, 18, false);
+        if (!anaPix) anaPix = new Uint8Array(32 * 18 * 4);
+        if (anaRT) {
+          runPass(progs.COPY, getRawTex("A"), anaRT.fbo, 32, 18, null, "A");
+          gl.bindFramebuffer(gl.FRAMEBUFFER, anaRT.fbo);
+          gl.readPixels(0, 0, 32, 18, gl.RGBA, gl.UNSIGNED_BYTE, anaPix);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          d = anaPix;
+        }
+      }
+    } else {
+      let src = null;
+      if (S.mode === "pattern" || S.mode === "text") src = S.patCanvas;
+      else if (S.mode === "file" && S.still) src = S.img && S.img.complete && S.img.naturalWidth > 0 ? S.img : null;
+      else if (S.video.readyState >= 2 && S.video.videoWidth > 0) src = S.video;
+      if (src) {
+        try {
+          anaCtx.drawImage(src, 0, 0, 32, 18);
+          d = anaCtx.getImageData(0, 0, 32, 18).data;
+        } catch (_) {
+          return;
+        }
+      }
+    }
+    if (!d) {
       mod.modVal.motion *= 1 - Math.min(1, dt * 4);
       cutV *= Math.exp(-dt * 5);
       mod.modVal.cut = cutV;
       return;
     }
-    try {
-      anaCtx.drawImage(src, 0, 0, 32, 18);
-    } catch (_) {
-      return;
-    }
-    const d = anaCtx.getImageData(0, 0, 32, 18).data;
     let sum = 0, diff = 0;
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
       const l = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
@@ -7851,6 +8027,7 @@ ${log}`;
     const SRC2 = hooks.getSources();
     const S = SRC2[ch];
     if (sourceFrozen(ch)) return;
+    if (S.mode === "raw") return;
     if (S.mode === "synth" || S.mode === "feed" || S.mode === "glsl") {
       S.aspect = state.procW / state.procH;
       S.has = 1;
@@ -7974,7 +8151,7 @@ ${log}`;
     const sw = state.switches;
     ensureChanRT(ch);
     const C = targets.chanRT[ch], S = hooks.getSources()[ch];
-    const chanSrcTex = S.mode === "synth" ? sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now) : S.mode === "glsl" ? sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt) : S.mode === "feed" ? feedTex(S.feed || "PGM") : targets.srcTex[ch];
+    const chanSrcTex = S.mode === "synth" ? sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now) : S.mode === "glsl" ? sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt) : S.mode === "feed" ? feedTex(S.feed || "PGM") : S.mode === "raw" ? getRawTex(ch) : targets.srcTex[ch];
     const RING_N = targets.RING_N;
     const delayN = Math.max(1, Math.min(RING_N - 1, Math.round(getCur("delayF", ch))));
     const useTime = getCur("echo", ch) > 3e-3 || getCur("stutter", ch) > 3e-3 || stutterHeld[ch];
@@ -8707,6 +8884,8 @@ ${log}`;
         idleTex[ch] = S.mode === "synth" ? renderGen(ch, now) : renderGlsl(ch, now, 1 / 60);
       } else if (S.mode === "feed") {
         idleTex[ch] = feedTex(S.feed || "PGM");
+      } else if (S.mode === "raw") {
+        idleTex[ch] = getRawTex(ch);
       } else {
         idleTex[ch] = targets.srcTex[ch];
       }
@@ -8799,7 +8978,7 @@ ${log}`;
     }
   }
   function doTick() {
-    if (state.offline) return;
+    if (state.offline || headlessPaused) return;
     const nowMs = performance.now();
     if (nowMs - lastTickMs < 6) return;
     lastTickMs = nowMs;
@@ -11135,6 +11314,9 @@ ${log}`;
       still: false,
       stillAnim: false,
       stillDirty: false,
+      rawW: 0,
+      rawH: 0,
+      raw16: false,
       patCanvas: pc,
       pat: pc.getContext("2d"),
       patClock: 0,
@@ -11167,6 +11349,7 @@ ${log}`;
   function handleImageFile(f, ch, opts) {
     const S = SRC[ch];
     stopCam(ch);
+    clearRawInput(ch);
     try {
       S.video.pause();
     } catch (_) {
@@ -11214,6 +11397,7 @@ ${log}`;
     }
     const S = SRC[ch];
     stopCam(ch);
+    clearRawInput(ch);
     S.still = false;
     S.stillAnim = false;
     S.video.srcObject = null;
@@ -11507,6 +11691,7 @@ ${log}`;
       return true;
     }
     stopCam(ch);
+    clearRawInput(ch);
     if (S.mode === "file") {
       try {
         S.video.pause();
@@ -11642,6 +11827,7 @@ ${log}`;
     if (btnCam) {
       btnCam.onclick = async () => {
         const ch = state.activeChan;
+        clearRawInput(ch);
         try {
           await openCam(ch);
           hooks.toast("Channel " + ch + ": " + SRC[ch].name + " live");
@@ -11708,6 +11894,7 @@ ${log}`;
     if (btnPat) btnPat.onclick = () => {
       const ch = state.activeChan;
       stopCam(ch);
+      clearRawInput(ch);
       SRC[ch].mode = "pattern";
       SRC[ch].name = "pattern";
       syncChanInputUI();
@@ -11717,6 +11904,7 @@ ${log}`;
       btnFeed.onclick = () => {
         const ch = state.activeChan;
         stopCam(ch);
+        clearRawInput(ch);
         SRC[ch].mode = "feed";
         SRC[ch].name = "feed";
         syncChanInputUI();
@@ -11733,6 +11921,7 @@ ${log}`;
       }
       selFeed.onchange = () => {
         stopCam(state.activeChan);
+        clearRawInput(state.activeChan);
         const S = curSource();
         S.feed = selFeed.value;
         S.mode = "feed";
@@ -11745,6 +11934,7 @@ ${log}`;
       btnSynth.onclick = () => {
         const ch = state.activeChan;
         stopCam(ch);
+        clearRawInput(ch);
         SRC[ch].mode = "synth";
         SRC[ch].name = "synth";
         syncChanInputUI();
@@ -11758,6 +11948,7 @@ ${log}`;
         const S = curSource();
         S.pattern = selPat.value;
         stopCam(state.activeChan);
+        clearRawInput(state.activeChan);
         S.mode = "pattern";
         syncChanInputUI();
       };
@@ -11767,6 +11958,7 @@ ${log}`;
       btnGlsl.onclick = () => {
         const S = curSource();
         stopCam(state.activeChan);
+        clearRawInput(state.activeChan);
         S.mode = "glsl";
         S.name = "shader";
         if (!S.glsl) S.glsl = GLSL_DEFAULT;
@@ -11786,6 +11978,7 @@ ${log}`;
       btnText.onclick = () => {
         const S = curSource();
         stopCam(state.activeChan);
+        clearRawInput(state.activeChan);
         S.mode = "text";
         S.name = "text";
         syncChanInputUI();
@@ -12697,7 +12890,7 @@ ${log}`;
     if (st.srcMode && SRC2) {
       for (const ch of CHANNELS2) {
         const m = st.srcMode[ch];
-        if (!m || !SRC2[ch] || SRC2[ch].mode === "file" || SRC2[ch].mode === "cam") continue;
+        if (!m || !SRC2[ch] || SRC2[ch].mode === "file" || SRC2[ch].mode === "cam" || SRC2[ch].mode === "raw") continue;
         SRC2[ch].mode = m.mode;
         SRC2[ch].name = m.mode;
         if (m.pattern) SRC2[ch].pattern = m.pattern;
@@ -16795,7 +16988,7 @@ ${log}`;
   var _readU8 = null;
   var _readU8Flip = null;
   var _seededRng = null;
-  function readFramePixels(want16) {
+  function readFrameBytes(want16, flipY = true) {
     const gl = getGL();
     const canvas = getCanvas();
     if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
@@ -16811,36 +17004,157 @@ ${log}`;
         gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, _readF32);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        for (let y = 0; y < h; y++) {
-          const srcOff = (h - 1 - y) * rowLen2;
-          const dstOff = y * rowLen2;
-          for (let i = 0; i < rowLen2; i++) {
-            const v = _readF32[srcOff + i];
-            _readU16[dstOff + i] = v <= 0 ? 0 : v >= 1 ? 65535 : v * 65535 + 0.5 | 0;
+        if (flipY) {
+          for (let y = 0; y < h; y++) {
+            const srcOff = (h - 1 - y) * rowLen2;
+            const dstOff = y * rowLen2;
+            for (let i = 0; i < rowLen2; i++) {
+              const v = _readF32[srcOff + i];
+              _readU16[dstOff + i] = v <= 0 ? 0 : v >= 1 ? 65535 : v * 65535 + 0.5 | 0;
+            }
+          }
+        } else {
+          for (let i = 0; i < n; i++) {
+            const v = _readF32[i];
+            _readU16[i] = v <= 0 ? 0 : v >= 1 ? 65535 : v * 65535 + 0.5 | 0;
           }
         }
-        return { width: w, height: h, float16: true, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+        return { width: w, height: h, float16: true, bytes: new Uint8Array(_readU16.buffer, 0, n * 2) };
       }
       if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
-      for (let y = 0; y < h; y++) {
-        const srcOff = (h - 1 - y) * rowLen2;
-        const dstOff = y * rowLen2;
-        for (let i = 0; i < rowLen2; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+      if (flipY) {
+        for (let y = 0; y < h; y++) {
+          const srcOff = (h - 1 - y) * rowLen2;
+          const dstOff = y * rowLen2;
+          for (let i = 0; i < rowLen2; i++) _readU16[dstOff + i] = _readU8[srcOff + i] * 257;
+        }
+      } else {
+        for (let i = 0; i < n; i++) _readU16[i] = _readU8[i] * 257;
       }
-      return { width: w, height: h, float16: false, b64: bytesToBase64(new Uint8Array(_readU16.buffer)) };
+      return { width: w, height: h, float16: false, bytes: new Uint8Array(_readU16.buffer, 0, n * 2) };
     }
     if (!_readU8 || _readU8.length !== n) _readU8 = new Uint8Array(n);
-    if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, _readU8);
+    if (!flipY) {
+      return { width: w, height: h, float16: false, bytes: _readU8 };
+    }
+    if (!_readU8Flip || _readU8Flip.length !== n) _readU8Flip = new Uint8Array(n);
     const rowLen = w * 4;
     for (let y = 0; y < h; y++) {
       const srcOff = (h - 1 - y) * rowLen;
       _readU8Flip.set(_readU8.subarray(srcOff, srcOff + rowLen), y * rowLen);
     }
-    return { width: w, height: h, float16: false, b64: bytesToBase64(_readU8Flip) };
+    return { width: w, height: h, float16: false, bytes: _readU8Flip };
+  }
+  function readFramePixels(want16) {
+    const r = readFrameBytes(want16, true);
+    return { width: r.width, height: r.height, float16: r.float16, b64: bytesToBase64(r.bytes) };
+  }
+  function resetFullState() {
+    clearAllRawInputs();
+    moshStop();
+    setSyncSeed(null);
+    _seededRng = null;
+    _readF32 = null;
+    _readU16 = null;
+    _readU8 = null;
+    _readU8Flip = null;
+    hooks.cancelGlide();
+    state.activeChan = "A";
+    state.bypass = 0;
+    state.multiView = false;
+    state.procAR = 16 / 9;
+    state.procRes = 1080;
+    targets.RING_N = 30;
+    state.snapSlots.fill(null);
+    state.snapGlide = 0;
+    state.patchExt = null;
+    for (const k in state.midiMap) delete state.midiMap[k];
+    resetOsdState();
+    resetGlobals();
+    for (const ch of CHANNELS2) {
+      for (const p of CLIST) state.chanBase[ch][p.id] = p.def;
+      hooks.setTransport("play", ch);
+    }
+    for (const p of MLIST) state.mBase[p.id] = p.def;
+    modState.routes = [];
+    modState.mods = defaultMods();
+    modState.morphOverride.clear();
+    modState.morphA = null;
+    modState.morphB = null;
+    for (const k in modState.bendHeld) {
+      modState.bendHeld[k] = false;
+      modState.bendMix[k] = 0;
+    }
+    audioCfg.bass = { lo: 30, hi: 150, gain: 1 };
+    audioCfg.mid = { lo: 300, hi: 2200, gain: 1 };
+    audioCfg.high = { lo: 4e3, hi: 11e3, gain: 1 };
+    audioCfg.response = 0.5;
+    audioState.audioTaps.length = 0;
+    audioState.audTapSeq = 0;
+    hooks.stemsClear();
+    rebuildMODSRC();
+    state.audioMode = "off";
+    if (audioState.audioFileEl) {
+      try {
+        audioState.audioFileEl.pause();
+      } catch (_) {
+      }
+      audioState.audioFileEl.removeAttribute("src");
+    }
+    for (const ch of CHANNELS2) {
+      stopCam(ch);
+      const S = SRC[ch];
+      if (!S) continue;
+      try {
+        if (S.video) {
+          S.video.pause();
+          S.video.srcObject = null;
+          S.video.removeAttribute("src");
+          S.video.loop = true;
+        }
+      } catch (_) {
+      }
+      S.mode = "pattern";
+      S.pattern = "bars";
+      S.name = "";
+      S.still = false;
+      S.stillAnim = false;
+      S.stillDirty = false;
+      S.mediaId = "";
+      S.objUrl = "";
+      S.speed = 1;
+      S.tpRate = 1;
+      S.patClock = 0;
+      S.has = 0;
+      S.aspect = 16 / 9;
+      S.feed = "PGM";
+      S.glsl = "";
+      S.glslF0 = "none";
+      S.glslF2 = "none";
+      S.glslProg = null;
+      S.glslErr = "";
+      S.glslFrame = 0;
+      S.text = { body: "BENDR", font: "mono", ink: "#ffffff", bg: "#000000", shape: "none", shpFill: "#ff2fa0" };
+    }
+    sizePatCanvases();
+    perfClear();
+    if (state.floatRT) {
+      state.floatRT = false;
+      allocRTs();
+    }
+    bumpParams();
+    hooks.engineReset();
+    hooks.refreshUI();
+    hooks.refreshToggles();
+    hooks.refreshBusUI();
+    hooks.refreshLayerUI();
+    hooks.renderRoutes();
+    hooks.refreshLfoUI();
+    syncChanInputUI();
   }
   function createHeadlessBridge() {
     return {
@@ -16904,6 +17218,7 @@ ${log}`;
       setSource: (ch, mode, o) => {
         const c = ch || "A", S = SRC[c];
         if (!S) return;
+        if (mode !== "raw") clearRawInput(c);
         S.mode = mode;
         S.name = mode;
         if (o && o.pattern) S.pattern = o.pattern;
@@ -16966,6 +17281,173 @@ ${log}`;
           resetSyncState();
           _seededRng = createPrng(getSyncSeed());
         }
+      },
+      resetFull: () => resetFullState(),
+      setHeadlessPaused: (on) => setHeadlessPaused(on),
+      capabilities: () => ({
+        float16: hasFloatRT(),
+        maxTex: getMaxTex(),
+        ctxLost: Boolean(state.ctxLost),
+        presetCount: PRESETS.length
+      }),
+      uploadRawFrame: (ch, data, w, h, want16) => uploadRawFrame(ch, data, w, h, Boolean(want16)),
+      fetchRawFrame: async (ch, url, token, w, h, want16) => {
+        const res = await fetch(url, { headers: token ? { "X-Bendr-Token": token } : {} });
+        if (res.status === 204) return { status: 204, uploaded: false };
+        if (!res.ok) throw new Error(`Input pipe error (${ch}): ${res.status} ${await res.text()}`);
+        const ab = await res.arrayBuffer();
+        const info = uploadRawFrame(ch, ab, w, h, Boolean(want16));
+        return { status: 200, uploaded: true, ...info };
+      },
+      clearRawInputs: () => clearAllRawInputs(),
+      runPipedRender: async (cfg) => {
+        const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
+        const inChs = cfg.inChannels || [];
+        const sess = await beginRawSession({
+          duration: cfg.duration,
+          fps: cfg.fps,
+          width: cfg.width,
+          height: cfg.height,
+          automate: cfg.automate || null,
+          seed: cfg.seed,
+          resetEngine: Boolean(cfg.resetEngine),
+          strict: Boolean(cfg.strict)
+        });
+        let lastFloat16 = false;
+        let stats = null;
+        let err = null;
+        try {
+          for (let i = 0; i < sess.total; i++) {
+            for (const ic of inChs) {
+              if (i === 0 && ic.initialUploaded) continue;
+              const inUrl = `${cfg.pipeBase}/pipe/in/${cfg.jobId}/${ic.ch}/${i}`;
+              const res = await fetch(inUrl, { headers: hdrs });
+              if (res.status === 200) {
+                const ab = await res.arrayBuffer();
+                uploadRawFrame(ic.ch, ab, ic.w, ic.h, Boolean(ic.want16));
+              } else if (res.status !== 204) {
+                throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
+              }
+            }
+            await stepRawSession(i);
+            const px = readFrameBytes(Boolean(cfg.outWant16), false);
+            lastFloat16 = px.float16;
+            const outUrl = `${cfg.pipeBase}/pipe/out/${cfg.jobId}/${i}`;
+            const outRes = await fetch(outUrl, {
+              method: "POST",
+              headers: { ...hdrs, "Content-Type": "application/octet-stream" },
+              body: px.bytes
+            });
+            if (!outRes.ok) {
+              throw new Error(`Output pipe error (frame ${i}): ${outRes.status} ${await outRes.text()}`);
+            }
+          }
+        } catch (e) {
+          err = e;
+        } finally {
+          stats = endRawSession();
+        }
+        if (err) throw err;
+        if (stats && stats.strictError) throw new Error(stats.strictError);
+        return { total: sess.total, width: sess.width, height: sess.height, fps: sess.fps, float16: lastFloat16, stats };
+      },
+      renderContactSheet: async (cfg) => {
+        const tiles = cfg.tiles || [];
+        if (!tiles.length) throw new Error("renderContactSheet requires at least one tile");
+        const cols = Math.max(1, Math.min(tiles.length, cfg.cols || Math.min(4, tiles.length)));
+        const rows = Math.ceil(tiles.length / cols);
+        const savedW = state.procW;
+        const savedH = state.procH;
+        const canvas = getCanvas();
+        const savedCW = canvas ? canvas.width : savedW;
+        const savedCH = canvas ? canvas.height : savedH;
+        const tileW = Math.max(64, cfg.tileW || 480);
+        const tileH = Math.max(36, cfg.tileH || Math.round(tileW * (savedH / Math.max(1, savedW))));
+        const labelH = 26;
+        const gap = 4;
+        const sheetW = cols * tileW + (cols + 1) * gap;
+        const sheetH = rows * (tileH + labelH) + (rows + 1) * gap;
+        const sheet = document.createElement("canvas");
+        sheet.width = sheetW;
+        sheet.height = sheetH;
+        const ctx = sheet.getContext("2d");
+        ctx.fillStyle = "#0b0d11";
+        ctx.fillRect(0, 0, sheetW, sheetH);
+        const baseSnap = captureState();
+        const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
+        const fps = cfg.fps || 30;
+        const warmup = cfg.warmup !== void 0 ? cfg.warmup : 4;
+        const B = window.__bendr;
+        const prevOffline = state.offline;
+        state.offline = true;
+        try {
+          for (let idx = 0; idx < tiles.length; idx++) {
+            const tile = tiles[idx];
+            if (tile.restoreBase) {
+              restoreState(JSON.parse(JSON.stringify(baseSnap)));
+              if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+            }
+            if (tile.preset) {
+              const rawSave = {};
+              for (const ch of CHANNELS2) {
+                if (SRC[ch] && SRC[ch].mode === "raw") rawSave[ch] = { rawW: SRC[ch].rawW, rawH: SRC[ch].rawH, raw16: SRC[ch].raw16, aspect: SRC[ch].aspect, has: SRC[ch].has };
+              }
+              const matched = B.loadPreset(tile.preset);
+              if (!matched) throw new Error(`Preset not found in contact sheet tile: "${tile.preset}"`);
+              if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+              for (const [ch, rs] of Object.entries(rawSave)) {
+                SRC[ch].mode = "raw";
+                SRC[ch].name = "raw";
+                Object.assign(SRC[ch], rs);
+              }
+            }
+            if (tile.params) {
+              for (const p of tile.params) {
+                if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) {
+                  throw new Error(`Unknown parameter in contact sheet tile: ${p.raw || p.key}`);
+                }
+              }
+            }
+            if (tile.pipeInputs) {
+              for (const inp of tile.pipeInputs) {
+                const res = await fetch(`${cfg.pipeBase}${inp.url}`, { headers: hdrs });
+                if (res.status === 200) {
+                  const ab = await res.arrayBuffer();
+                  uploadRawFrame(inp.ch, ab, inp.w, inp.h, Boolean(inp.want16));
+                } else if (res.status !== 204) {
+                  throw new Error(`Contact sheet input pipe error (${inp.ch}): ${res.status}`);
+                }
+              }
+            }
+            if (cfg.seed !== void 0 && cfg.seed !== null) B.setSeed(cfg.seed);
+            B.resetEngine();
+            const tBase = 100 + (tile.time || 0);
+            const steps = Math.max(1, tile.warmup !== void 0 ? tile.warmup : warmup);
+            for (let w = 0; w < steps; w++) {
+              B.renderAt(tBase + w / fps, 1 / fps);
+            }
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            const x = gap + col * (tileW + gap);
+            const y = gap + row * (tileH + labelH + gap);
+            ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, x, y, tileW, tileH);
+            ctx.fillStyle = "#161a22";
+            ctx.fillRect(x, y + tileH, tileW, labelH);
+            ctx.fillStyle = "#e8edf5";
+            ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(tile.label || `tile ${idx + 1}`).slice(0, 64), x + 8, y + tileH + labelH / 2);
+          }
+        } finally {
+          restoreState(JSON.parse(JSON.stringify(baseSnap)));
+          if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
+          else if (canvas) {
+            canvas.width = savedCW;
+            canvas.height = savedCH;
+          }
+          state.offline = prevOffline;
+        }
+        return { width: sheetW, height: sheetH, cols, rows, tiles: tiles.length, png: sheet.toDataURL("image/png") };
       },
       setSeed: (seed) => {
         setSyncSeed(seed);
