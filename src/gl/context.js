@@ -118,8 +118,9 @@ export function initGLContext(canvasEl, shaders) {
     hooks.toast("Graphics context lost \u2014 your patch is safe. Reload the page to carry on.", true);
   }, false);
   canvasEl.addEventListener("webglcontextrestored", () => {
-    state.ctxLost = false;
-    hooks.toast("Graphics context restored \u2014 reload if the picture does not come back", true);
+    // Keep ctxLost latched: existing programs, FBOs, and textures are invalid until full reload/recycle.
+    state.ctxLost = true;
+    hooks.toast("Graphics context restored \u2014 reload the page to reinitialize graphics resources", true);
   }, false);
 
   return { gl, programs: _programs };

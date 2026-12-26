@@ -65,7 +65,9 @@ void main(){
   vec2 back  = beamAt(max(sx-d, 0.0), line, tc);
   vec2 tang = ahead - back;
   float speed = max(length(tang)/(2.0*d), 0.02);
-  vec2 nrm = normalize(vec2(-tang.y, tang.x*u_res.x/u_res.y));
+  vec2 rawN = vec2(-tang.y, tang.x*u_res.x/u_res.y);
+  float nlen = length(rawN);
+  vec2 nrm = nlen > 1e-6 ? rawN / nlen : vec2(0.0, 1.0);
   float wpx = (0.7 + u_scanWidth*7.0)/u_res.y*2.0;
   gl_Position = vec4(here + nrm*side*wpx, 0.0, 1.0);
   v_col = col;

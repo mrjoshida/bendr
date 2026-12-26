@@ -281,3 +281,38 @@ test("adversarial regressions: default sync, FCPXML DTD <video>, URL encoding, 4
   assert.ok(optVig && optVig.fcpValue === 0 && optVig.fromDefaultSync, "BENDR Optics vignette must be zeroed when CRT owns vignette");
   assert.ok(crtVig && Math.abs(crtVig.fcpValue - 0.25) < 1e-5, "BENDR CRT owns vignette=0.25");
 });
+
+test("review regressions: legacy master.moshRate migration, migrateMixMode, genShape, NTSC ticks, non-broadcast fps, clamp warnings", () => {
+  const legacyPatch = {
+    app: "bendr",
+    v: 5,
+    chan: { A: { moshRate: 0.13 } },
+    master: { moshRate: 0.5 },
+    mixMode: 13, // legacy luma key (no mixBlend)
+  };
+  const res = analyzeFcpExport({
+    patch: legacyPatch,
+    params: [
+      { key: "genShape", val: 2, hasPrefix: false },
+      { key: "scanlines", val: 0.4, hasPrefix: false },
+    ],
+  });
+  const names = res.activePlugins.map((p) => p.name);
+  assert.ok(!names.includes("BENDR Flow"), `master.moshRate must not activate BENDR Flow (got ${names.join(", ")})`);
+  assert.ok(
+    res.unmappedActiveParams.some((u) => u.key === "genShape") && res.needsHeadlessBake,
+    "genShape override must be accepted and routed to headless bake"
+  );
+
+  const moef24 = buildCompoundMoefXml(res, { width: 1920, height: 1080, fps: 24 });
+  assert.ok(moef24.includes("<frameRate>24</frameRate>") && moef24.includes("<NTSC>0</NTSC>"));
+  assert.ok(moef24.includes("5000 120000 1 0"));
+  const moef2997 = buildCompoundMoefXml(res, { width: 1920, height: 1080, fps: 29.97 });
+  assert.ok(moef2997.includes("<NTSC>1</NTSC>"));
+
+  const clamped = analyzeFcpExport({ params: [{ key: "outModel", val: 6, hasPrefix: false }] });
+  assert.ok(clamped.warnings.some((w) => w.includes("Clamped") && w.includes("outModel")));
+
+  const xml10 = buildFcpxmlRigXml(clamped, { width: 1920, height: 1080, fps: 10, duration: 2 });
+  assert.ok(xml10.includes('name="FFVideoFormatRateUndefined"'));
+});

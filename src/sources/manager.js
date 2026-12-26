@@ -7,7 +7,7 @@ import { hooks } from "../core/hooks.js";
 import { getGL } from "../gl/context.js";
 import { targets, FEED_SRCS, clearRT, freeHist } from "../gl/targets.js";
 import { resetRendererChannel, stillOf } from "../gl/renderer.js";
-import { clearRawInput } from "../gl/raw_input.js";
+import { clearRawInput, swapRawInputs } from "../gl/raw_input.js";
 import { hookVideoAudio, loadAudioFile } from "../audio/engine.js";
 import { addStemFiles } from "../audio/stems.js";
 import {
@@ -169,6 +169,7 @@ export async function refreshCamDevUI() {
 export async function openCam(ch) {
   const S = SRC[ch];
   stopCam(ch);
+  clearRawInput(ch);
   const vc = camDeviceId
     ? { deviceId: { exact: camDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
     : { width: { ideal: 1920 }, height: { ideal: 1080 } };
@@ -213,7 +214,13 @@ export function syncChanInputUI() {
   };
   for (const q of document.querySelectorAll(".msrc")) q.textContent = label(state.activeChan);
   const mb = document.querySelector("#mnuSource .menubtn");
-  if (mb) mb.innerHTML = "SRC <b>" + label(state.activeChan).slice(0, 13) + "</b> <i>&#9662;</i>";
+  if (mb) {
+    const b = document.createElement("b");
+    b.textContent = label(state.activeChan).slice(0, 13);
+    const i = document.createElement("i");
+    i.textContent = "\u25be";
+    mb.replaceChildren(document.createTextNode("SRC "), b, document.createTextNode(" "), i);
+  }
   for (const ch2 of CHANNELS) {
     const btn = document.querySelector(".chanbtn.ch" + ch2 + " small");
     if (btn) btn.textContent = label(ch2);
@@ -257,8 +264,11 @@ export function swapSources(a, b) {
     "feed", "name", "text", "glsl", "glslF0", "glslF2",
     "glslProg", "glslErr", "glslFrame",
     "still", "stillAnim", "img", "stillDirty", "mediaId", "objUrl",
+    "rawW", "rawH", "raw16",
   ];
+  const hadRaw = A.mode === "raw" || B.mode === "raw";
   for (const k of keys) { const t = A[k]; A[k] = B[k]; B[k] = t; }
+  if (hadRaw) swapRawInputs(a, b);
   if (A.still) A.stillDirty = true;
   if (B.still) B.stillDirty = true;
   const tv = A.video, tp = A.patCanvas, tc = A.pat;
@@ -272,14 +282,16 @@ export function swapSources(a, b) {
 
 export function copySource(from, to) {
   const A = SRC[from], B = SRC[to];
-  if (A.mode === "cam") {
+  if (A.mode === "cam" || A.mode === "raw") {
     stopCam(to);
+    clearRawInput(to);
     B.mode = "pattern"; B.name = "pattern";
-    hooks.toast("A live input cannot be on two channels at once \u2014 " + to + " kept its own source", true);
+    hooks.toast((A.mode === "cam" ? "A live input" : "A raw piped input") + " cannot be on two channels at once \u2014 " + to + " kept its own source", true);
     syncChanInputUI();
     return;
   }
   stopCam(to);
+  clearRawInput(to);
   B.mode = A.mode; B.name = A.name; B.pattern = A.pattern; B.feed = A.feed;
   B.speed = A.speed; B.tpRate = A.tpRate; B.patClock = A.patClock; B.aspect = A.aspect;
   B.text = JSON.parse(JSON.stringify(A.text));
@@ -470,6 +482,7 @@ export function initSources() {
       }
       try {
         stopCam(ch);
+        clearRawInput(ch);
         S.cam = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 60 } }, audio: false });
         S.video.srcObject = S.cam; S.video.muted = true;
         await S.video.play();

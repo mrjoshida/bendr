@@ -14,8 +14,13 @@ const ROOT = path.resolve(HERE, "../..");
 const require = createRequire(import.meta.url);
 
 export function loadPlaywright() {
+  const rawEnv = process.env.PLAYWRIGHT_PATH;
+  const resolvedEnv = rawEnv && (rawEnv.startsWith(".") || rawEnv.includes("/") || rawEnv.includes("\\"))
+    ? path.resolve(process.cwd(), rawEnv)
+    : rawEnv;
   const candidates = [
-    process.env.PLAYWRIGHT_PATH,
+    resolvedEnv,
+    rawEnv,
     "playwright",
     path.resolve(ROOT, "node_modules/playwright"),
   ].filter(Boolean);
@@ -256,6 +261,8 @@ export class BendrWorker {
     this._busy = false;
     this._queueDepth = 0;
     this._closing = false;
+    this._activeInPipes = null;
+    this._activeWriters = null;
   }
 
   get busy() { return this._busy; }
@@ -317,10 +324,29 @@ export class BendrWorker {
   }
 
   async _closeBrowserOnly() {
-    try { if (this.browser) await this.browser.close(); } catch (_) {}
+    const b = this.browser;
     this.browser = null;
     this.context = null;
     this.page = null;
+    if (!b) return;
+    let timer = null;
+    try {
+      await Promise.race([
+        b.close().catch(() => {}),
+        new Promise((resolve) => {
+          timer = setTimeout(() => {
+            try {
+              const proc = typeof b.process === "function" ? b.process() : null;
+              if (proc) proc.kill("SIGKILL");
+            } catch (_) {}
+            resolve();
+          }, 3000);
+          timer.unref();
+        }),
+      ]);
+    } catch (_) {} finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /**
@@ -347,9 +373,11 @@ export class BendrWorker {
     const baseDir = opts.baseDir || process.cwd();
     const job = normalizeJobSpec(rawJob);
 
-    // Validate and resolve duration (including "auto") via shared validateJobSpec
+    // Validate and resolve duration (including "auto") via shared validateJobSpec.
+    // Skip ffprobe in --legacy-webcodecs mode when duration is explicit so zero-ffprobe hosts still work.
     const probeCache = this.probeCache;
-    const valOpts = { baseDir, probe: true, probeCache, allowNoOutputs: Boolean(job.returnContactSheetPng) };
+    const needProbe = !(job.legacyWebcodecs && typeof job.duration === "number" && Number.isFinite(job.duration) && job.duration > 0);
+    const valOpts = { baseDir, probe: needProbe, probeCache, allowNoOutputs: Boolean(job.returnContactSheetPng) };
     const validated = validateJobSpec(job, valOpts);
     const preJob = { ...job, duration: validated.resolved.duration };
     const warnings = [...validated.warnings];
@@ -411,7 +439,7 @@ export class BendrWorker {
       }
       if (cfg.automate) B.validateAutomate(cfg.automate);
       if (cfg.seed !== undefined) B.setSeed(cfg.seed);
-      const float16Active = cfg.float16 ? B.setFloat16(true) : B.setFloat16(false);
+      const float16Active = cfg.float16 ? B.setFloat16(true, { alloc: false }) : B.setFloat16(false, { alloc: false });
       B.setSize(cfg.width, cfg.height);
       return { float16Active, maxTex: B.capabilities().maxTex };
     }, {
@@ -437,6 +465,7 @@ export class BendrWorker {
 
     // Step 2: Prepare ffmpeg binary input pipes for all media channels
     const inPipes = {};
+    this._activeInPipes = inPipes;
     const stillCache = new Map();
     const wantIn16 = Boolean(preJob.float16 && initInfo.float16Active);
     for (const [ch, probe] of Object.entries(validated.probedChannels)) {
@@ -445,6 +474,8 @@ export class BendrWorker {
         fps: preJob.fps,
         loop: preJob.loops.has(ch),
         maxTex: initInfo.maxTex,
+        targetW: preJob.width,
+        targetH: preJob.height,
       });
     }
 
@@ -470,7 +501,7 @@ export class BendrWorker {
         const cacheKey = `${ch}:${key}`;
         if (stillCache.has(cacheKey)) return stillCache.get(cacheKey);
         const t = Number(key);
-        const buf = pipe.decodeAt(Number.isFinite(t) ? t : 0);
+        const buf = await pipe.decodeAt(Number.isFinite(t) ? t : 0);
         stillCache.set(cacheKey, buf);
         return buf;
       },
@@ -608,6 +639,7 @@ export class BendrWorker {
         );
 
         let timer = null;
+        this._activeWriters = activeWriters;
         let timedOut = false;
         const runPromise = this.page.evaluate((cfg) => window.__bendr.runPipedRender(cfg), {
           pipeBase: this.pipeServer.baseUrl,
@@ -669,6 +701,8 @@ export class BendrWorker {
         throw new Error("Uncaught page errors:\n" + this.pageErrors.join("\n"));
       }
     } finally {
+      if (this._activeWriters === activeWriters) this._activeWriters = null;
+      if (this._activeInPipes === inPipes) this._activeInPipes = null;
       for (const pipe of Object.values(inPipes)) pipe.close();
       stillCache.clear();
       this.pipeServer.unregisterJob(jobId);
@@ -889,6 +923,9 @@ export class BendrWorker {
     await renderPromise;
     if (!dl) throw dlErr || new Error("Render finished without producing a download");
     await dl.saveAs(outMp4);
+    if (this.pageErrors.length) {
+      throw new Error("Uncaught page errors:\n" + this.pageErrors.join("\n"));
+    }
     const stats = await this.page.evaluate(() => window.__bendr.lastRenderStats());
     this.jobsCompleted++;
 
@@ -917,6 +954,18 @@ export class BendrWorker {
 
   async close() {
     this._closing = true;
+    const pipes = this._activeInPipes;
+    const writers = this._activeWriters;
+    this._activeInPipes = null;
+    this._activeWriters = null;
+    if (pipes) {
+      for (const pipe of Object.values(pipes)) {
+        try { pipe.close(); } catch (_) {}
+      }
+    }
+    if (writers) {
+      try { await writers.abort(); } catch (_) {}
+    }
     await this._closeBrowserOnly();
     await this.pipeServer.close();
   }

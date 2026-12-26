@@ -6,11 +6,12 @@ import { hooks } from "../core/hooks.js";
 import { getGL } from "../gl/context.js";
 import { targets, clearRT, flushBuffers } from "../gl/targets.js";
 import { setGradePalette } from "../gl/grade_pass.js";
-import { resetAnalysisState } from "../gl/renderer.js";
+import { resetAnalysisState, resetOsdState } from "../gl/renderer.js";
 import { audioState } from "../audio/engine.js";
 import { modState, modById, resetModEngine } from "../audio/mod_engine.js";
 import { SRC, currentSourceSpec, applySourceSpec, flushChannelState } from "../sources/manager.js";
 import { pushHistory } from "../presets/undo.js";
+import { moshReset } from "./codec_mosh.js";
 
 export const PERF_HZ = 24;
 export const perfRec = {
@@ -515,6 +516,8 @@ export function refreshMarksUI() {
 export function engineReset() {
   resetModEngine();
   resetAnalysisState();
+  resetOsdState();
+  moshReset();
   flushBuffers();
   for (const ch of CHANNELS) {
     flushChannelState(ch);
@@ -532,6 +535,7 @@ hooks.getPerf = () => perfRec;
 hooks.updatePerf = updatePerf;
 hooks.perfSeek = perfSeek;
 hooks.perfStop = perfStop;
+hooks.perfClear = perfClear;
 hooks.perfVideoTime = perfVideoTime;
 hooks.perfReleaseAll = perfReleaseAll;
 hooks.refreshPerfUI = refreshPerfUI;

@@ -442,9 +442,20 @@ export function drawModPage() {
       if (c.lfoNoteEl.textContent !== want) c.lfoNoteEl.textContent = want;
     }
     const rs = modState.routes.filter((r) => r.src === id);
-    c.dests.innerHTML = rs.length
-      ? rs.map((r) => "<b>" + (P[r.dst] ? P[r.dst].name : r.dst) + "</b> " + (P[r.dst] && P[r.dst].master ? "" : r.ch || "A") + " " + r.amt.toFixed(2)).join(" &nbsp; ")
-      : "not patched \u2014 right-click a parameter to assign";
+    if (rs.length) {
+      const nodes = [];
+      rs.forEach((r, idx) => {
+        if (idx > 0) nodes.push(document.createTextNode(" \u00a0 "));
+        const b = document.createElement("b");
+        b.textContent = String(P[r.dst] ? P[r.dst].name : r.dst);
+        nodes.push(b);
+        const chTag = P[r.dst] && P[r.dst].master ? "" : String(r.ch || "A");
+        nodes.push(document.createTextNode(" " + chTag + " " + Number(r.amt).toFixed(2)));
+      });
+      c.dests.replaceChildren(...nodes);
+    } else {
+      c.dests.textContent = "not patched \u2014 right-click a parameter to assign";
+    }
   }
 }
 

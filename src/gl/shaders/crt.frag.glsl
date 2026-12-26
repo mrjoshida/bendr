@@ -75,7 +75,7 @@ void main(){
      screen space with fwidth, so the picture fades out across the pixel the
      edge actually falls on, the way a real raster does. */
   vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);
-  float corner = length(max(ab,0.0)) - u_cornerRound*0.18;
+  float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;
   float caa = fwidth(corner)*0.75 + 1e-6;
   float tube = 1.0 - smoothstep(-caa, caa, corner);
   /* the same for the edge of the picture itself: the last texel is not a

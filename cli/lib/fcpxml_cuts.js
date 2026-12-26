@@ -20,12 +20,28 @@ export function parseFcpTime(raw) {
   return Number.isFinite(val) ? val : null;
 }
 
+function decodeXmlEntities(str) {
+  return String(str).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, ent) => {
+    if (ent === "amp") return "&";
+    if (ent === "lt") return "<";
+    if (ent === "gt") return ">";
+    if (ent === "quot") return '"';
+    if (ent === "apos") return "'";
+    if (ent.startsWith("#x") || ent.startsWith("#X")) {
+      const cp = parseInt(ent.slice(2), 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+    }
+    const cp = parseInt(ent.slice(1), 10);
+    return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+  });
+}
+
 function parseAttrs(attrStr) {
   const attrs = {};
   const re = /([A-Za-z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
   let m;
   while ((m = re.exec(attrStr)) !== null) {
-    attrs[m[1]] = m[2] !== undefined ? m[2] : m[3];
+    attrs[m[1]] = decodeXmlEntities(m[2] !== undefined ? m[2] : m[3]);
   }
   return attrs;
 }
@@ -47,7 +63,8 @@ function stripCommentsAndCdata(xmlText) {
  */
 function findSpineBody(xmlText, projectName) {
   const clean = stripCommentsAndCdata(xmlText);
-  const projRe = new RegExp(`<project\\b(${ATTR_SRC})>([\\s\\S]*?)<\\/project>`, "gi");
+  // Match only non-self-closing <project ...>...</project> blocks.
+  const projRe = new RegExp(`<project\\b(${ATTR_SRC})(?<!\\/)>([\\s\\S]*?)<\\/project>`, "gi");
   let searchSpace = null;
 
   if (projectName) {
@@ -73,8 +90,22 @@ function findSpineBody(xmlText, projectName) {
   if (!openMatch) {
     throw new Error("FCPXML contains no <spine> element");
   }
+  // Resolve enclosing <sequence tcStart="..."> immediately preceding the selected <spine>, if any.
+  let tcStart = null;
+  const beforeSpine = searchSpace.slice(0, openMatch.index);
+  const seqRe = new RegExp(`<sequence\\b(${ATTR_SRC})(?<!\\/)>`, "gi");
+  let sm;
+  let lastSeq = null;
+  while ((sm = seqRe.exec(beforeSpine)) !== null) lastSeq = sm;
+  if (lastSeq) {
+    const sa = parseAttrs(lastSeq[1]);
+    if (sa.tcStart !== undefined) {
+      const parsed = parseFcpTime(sa.tcStart);
+      if (parsed !== null) tcStart = parsed;
+    }
+  }
   if (openMatch[2] === "/") {
-    return ""; // Self-closing empty <spine/>
+    return { body: "", tcStart }; // Self-closing empty <spine/>
   }
 
   const startIdx = openMatch.index + openMatch[0].length;
@@ -87,7 +118,7 @@ function findSpineBody(xmlText, projectName) {
     const isSelf = m[3] === "/";
     if (isClose) {
       depth--;
-      if (depth === 0) return searchSpace.slice(startIdx, m.index);
+      if (depth === 0) return { body: searchSpace.slice(startIdx, m.index), tcStart };
     } else if (!isSelf) {
       depth++;
     }
@@ -103,7 +134,7 @@ export function extractFcpxmlCuts(xmlText, opts = {}) {
   if (typeof xmlText !== "string" || !xmlText.trim()) {
     throw new Error("FCPXML input is empty");
   }
-  const spineBody = findSpineBody(xmlText, opts.project || null);
+  const { body: spineBody, tcStart } = findSpineBody(xmlText, opts.project || null);
   if (!spineBody.trim()) {
     return { cuts: [], spineDuration: 0, clipCount: 0 };
   }
@@ -111,7 +142,7 @@ export function extractFcpxmlCuts(xmlText, opts = {}) {
   const tagRe = new RegExp(`<(\\/?)([A-Za-z_][\\w:-]*)(${ATTR_SRC})(\\/?)>`, "g");
 
   let depth = 0;
-  let spineOrigin = null;
+  let spineOrigin = tcStart;
   let cursor = 0;
   const rawBoundaries = [];
   const transitions = [];

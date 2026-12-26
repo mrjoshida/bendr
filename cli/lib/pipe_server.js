@@ -44,7 +44,7 @@ export class PipeServer {
 
   async start() {
     if (this.server) return this.baseUrl;
-    this.server = http.createServer((req, res) => {
+    this.server = http.createServer({ highWaterMark: 4 * 1024 * 1024 }, (req, res) => {
       this._handle(req, res).catch((err) => {
         const status = (err && err.statusCode) ? err.statusCode : 500;
         if (!res.headersSent) {
@@ -54,6 +54,9 @@ export class PipeServer {
           try { res.end(); } catch (_) {}
         }
       });
+    });
+    this.server.on("connection", (sock) => {
+      sock.setNoDelay(true);
     });
     this.server.requestTimeout = 0;
     this.server.headersTimeout = 60000;
@@ -82,17 +85,65 @@ export class PipeServer {
     return true;
   }
 
-  async _readBody(req, maxBytes = DEFAULT_MAX_FRAME_BYTES) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-      total += chunk.length;
-      if (total > maxBytes) {
-        throw Object.assign(new Error(`Frame payload exceeds cap (${maxBytes} bytes)`), { statusCode: 413 });
-      }
-      chunks.push(chunk);
+  _readBody(req, maxBytes = DEFAULT_MAX_FRAME_BYTES) {
+    const rawCl = req.headers["content-length"];
+    const cl = (typeof rawCl === "string" && /^\d+$/.test(rawCl.trim())) ? parseInt(rawCl.trim(), 10) : -1;
+    if (cl > maxBytes) {
+      return Promise.reject(Object.assign(new Error(`Frame payload exceeds cap (${maxBytes} bytes)`), { statusCode: 413 }));
     }
-    return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        reject(err);
+      };
+      if (cl >= 0) {
+        const out = Buffer.allocUnsafe(cl);
+        let off = 0;
+        req.on("data", (chunk) => {
+          if (done) return;
+          if (off + chunk.length > cl) {
+            req.destroy();
+            fail(Object.assign(new Error(`Frame payload exceeds Content-Length (${cl} bytes)`), { statusCode: 413 }));
+            return;
+          }
+          chunk.copy(out, off);
+          off += chunk.length;
+        });
+        req.on("end", () => {
+          if (done) return;
+          if (off !== cl) {
+            fail(Object.assign(new Error(`Truncated frame payload: expected ${cl} bytes, got ${off}`), { statusCode: 400 }));
+            return;
+          }
+          done = true;
+          resolve(out);
+        });
+        req.on("error", fail);
+        req.on("aborted", () => fail(Object.assign(new Error("Frame upload aborted"), { statusCode: 499 })));
+        return;
+      }
+      const chunks = [];
+      let total = 0;
+      req.on("data", (chunk) => {
+        if (done) return;
+        total += chunk.length;
+        if (total > maxBytes) {
+          req.destroy();
+          fail(Object.assign(new Error(`Frame payload exceeds cap (${maxBytes} bytes)`), { statusCode: 413 }));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on("end", () => {
+        if (done) return;
+        done = true;
+        resolve(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total));
+      });
+      req.on("error", fail);
+      req.on("aborted", () => fail(Object.assign(new Error("Frame upload aborted"), { statusCode: 499 })));
+    });
   }
 
   async _handle(req, res) {

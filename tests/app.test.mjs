@@ -1096,3 +1096,76 @@ test("uploadRawFrame 16-bit GPU UNPACK16 has zero GL errors and drives content-a
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("review regressions: phosphor f0 non-black, cornerRound=0 full brightness, setSize AR, renderAt offline, loadPatch clears take, DOM XSS escape", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(() => {
+    const B = window.__bendr;
+    const T = B._test;
+    const gl = T.getGL();
+    const px = new Uint8Array(4);
+
+    // 1. First frame after resetFull with phosphor > 0.003 must not render solid black into canvas
+    B.resetFull();
+    B.loadPreset("CLEAN FEED");
+    B.setSize(64, 64);
+    const solid = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < solid.length; i += 4) { solid[i] = 180; solid[i + 1] = 180; solid[i + 2] = 180; solid[i + 3] = 255; }
+    B.uploadRawFrame("A", solid.buffer, 64, 64, false);
+    B.setParam("vignette", 0);
+    B.setParam("phosphor", 0.3);
+    B.renderAt(0, 1 / 24);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const phosF0 = px[0];
+
+    // 2. cornerRound=0 must not dim output by 50%
+    B.setParam("cornerRound", 0);
+    B.renderAt(1 / 24, 1 / 24);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const cr0 = px[0];
+    B.setParam("cornerRound", 0.002);
+    B.renderAt(2 / 24, 1 / 24);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const cr002 = px[0];
+
+    // 3. setSize updates procAR and RING_N; renderAt preserves outer state.offline
+    B.setSize(320, 240);
+    const ar43 = +(T.state.procAR).toFixed(4);
+    T.state.offline = true;
+    B.renderAt(0.1, 1 / 24);
+    const offlineKept = T.state.offline;
+    T.state.offline = false;
+
+    // 4. loadPatch without take stops/clears running perfRec
+    T.perfStart();
+    T.updatePerf(1 / 24);
+    T.perfStop();
+    T.perfPlay();
+    B.loadPatch({ app: "bendr", v: 5, chan: { A: {} }, master: {} });
+    const perfMode = T.perfRec.mode;
+    const perfLen = T.perfRec.data.length;
+
+    // 5. Discrete bool switch via setParam + XSS-safe source label
+    B.setParam("fbInvert", true);
+    const fbInv = T.state.switches.fbInvert;
+    T.SRC.A.name = "<img src=x>";
+    T.SRC.A.mode = "file";
+    T.hooks.syncChanInputUI();
+    const injectedImg = document.querySelector("#mnuSource .menubtn img") !== null;
+
+    return { phosF0, cr0, cr002, ar43, offlineKept, perfMode, perfLen, fbInv, injectedImg };
+  });
+  assert.ok(res.phosF0 > 120, `phosphor frame 0 must not be black (got ${res.phosF0})`);
+  assert.ok(Math.abs(res.cr0 - res.cr002) <= 4, `cornerRound=0 (${res.cr0}) should match 0.002 (${res.cr002})`);
+  assert.equal(res.ar43, +(320 / 240).toFixed(4));
+  assert.equal(res.offlineKept, true, "renderAt must restore previous state.offline");
+  assert.equal(res.perfMode, "off", "loadPatch without take must stop perfRec");
+  assert.equal(res.perfLen, 0, "loadPatch without take must clear perfRec data");
+  assert.equal(res.fbInv, true, "setParam must update boolean DISCRETE_SWITCHES");
+  assert.equal(res.injectedImg, false, "source label must not inject HTML");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

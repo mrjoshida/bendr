@@ -1,18 +1,27 @@
 /* Offline WebCodecs MP4 renderer (deterministic stepping, multi-channel seek lock, take preroll, automation). */
-import { CHANNELS } from "../core/params.js";
+import { CHANNELS, P } from "../core/params.js";
 import { createPrng } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../core/discrete.js";
 import { state, bumpParams, getDiscreteSwitch, setDiscreteSwitch } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas } from "../gl/context.js";
 import { targets, clearRT, flushBuffers } from "../gl/targets.js";
-import { getSyncSeed, setSyncSeed } from "../gl/sync_model.js";
-import { renderFrame, resetFrameClock, srcReady } from "../gl/renderer.js";
+import { getSyncSeed, setSyncSeed, resetSyncState } from "../gl/sync_model.js";
+import { renderFrame, resetFrameClock, resetAnalysisState, srcReady } from "../gl/renderer.js";
 import { audioState } from "../audio/engine.js";
-import { SRC } from "../sources/manager.js";
+import { SRC, flushChannelState } from "../sources/manager.js";
 import { stamp, dl } from "../presets/serializer.js";
 import { bitrateFor, captureFps } from "./recorder.js";
+import { moshReset } from "./codec_mosh.js";
 import { perfRec, perfReleaseAll, perfSeek, perfVideoTime, refreshPerfUI, engineReset } from "./perf_take.js";
+
+function flushCutBoundary() {
+  flushBuffers();
+  moshReset();
+  resetAnalysisState();
+  resetSyncState();
+  for (const ch of CHANNELS) flushChannelState(ch);
+}
 
 let renderCancel = false;
 let lastRenderUrl = null;
@@ -67,8 +76,9 @@ export async function decodeRenderAudio(seconds, clockCh, audioChOpt, startAt) {
   startAt = Math.max(0, startAt || 0);
   if (!("AudioEncoder" in window)) return { buf: null, why: "this browser has no audio encoder" };
   const tryDecode = async (url, label, loopAudio) => {
+    let ac = null;
     try {
-      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac = new (window.AudioContext || window.webkitAudioContext)();
       const src = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
       const sr = src.sampleRate, ch = Math.min(2, src.numberOfChannels);
       const n = Math.max(1, Math.round(seconds * sr));
@@ -83,7 +93,8 @@ export async function decodeRenderAudio(seconds, clockCh, audioChOpt, startAt) {
           to[i] = loopAudio ? from[j % from.length] : (j < from.length ? from[j] : 0);
         }
       }
-      ac.close();
+      try { await ac.close(); } catch (_) {}
+      ac = null;
       try {
         const ok = await AudioEncoder.isConfigSupported({
           codec: "mp4a.40.2",
@@ -98,6 +109,8 @@ export async function decodeRenderAudio(seconds, clockCh, audioChOpt, startAt) {
       return { buf: out, label };
     } catch (e) {
       return { buf: null, why: "could not decode the audio (" + String(e.message || e).slice(0, 50) + ")" };
+    } finally {
+      if (ac) { try { ac.close(); } catch (_) {} }
     }
   };
   if (state.audioMode === "file" && audioState.audioFileEl && audioState.audioFileEl.src) {
@@ -330,9 +343,10 @@ export async function offlineRender(opts) {
       ...(aBuf ? { audio: { codec: "aac", sampleRate: aBuf.sampleRate, numberOfChannels: aBuf.numberOfChannels } } : {}),
       fastStart: fileStream ? false : "in-memory",
     });
+    let encErr = null;
     enc = new VideoEncoder({
       output: (chunk, meta) => { if (muxer) muxer.addVideoChunk(chunk, meta); },
-      error: (e) => { console.error(e); hooks.toast("Encoder error: " + e.message, true); renderCancel = true; },
+      error: (e) => { console.error(e); encErr = e; hooks.toast("Encoder error: " + e.message, true); renderCancel = true; },
     });
     enc.configure({ codec, width: W, height: H, bitrate: bitrateFor(W, H, fps), framerate: fps });
 
@@ -444,7 +458,8 @@ export async function offlineRender(opts) {
           }
         }
         const tgt = autoTargets[k];
-        tgt[0][tgt[1]] = v;
+        const pdef = P[tgt[1]];
+        tgt[0][tgt[1]] = pdef ? Math.max(pdef.min, Math.min(pdef.max, v)) : v;
       }
       for (const k in sortedDiscrete) {
         const pts = sortedDiscrete[k];
@@ -528,7 +543,7 @@ export async function offlineRender(opts) {
         flushIdx++;
       }
       if (didFlush) {
-        flushBuffers();
+        flushCutBoundary();
         flushCount++;
       }
       await seekChannels(t, clock.take ? clock.start + t : t, i);
@@ -564,6 +579,7 @@ export async function offlineRender(opts) {
       }
     }
 
+    if (encErr) throw encErr;
     if (!renderCancel) {
       if (ovTxt) ovTxt.textContent = "FINALIZING\u2026";
       pumpAudio(clock.dur + 1);
@@ -907,7 +923,8 @@ export async function stepRawSession(i) {
       }
     }
     const tgt = s.autoTargets[k];
-    tgt[0][tgt[1]] = v;
+    const pdef = P[tgt[1]];
+    tgt[0][tgt[1]] = pdef ? Math.max(pdef.min, Math.min(pdef.max, v)) : v;
   }
   for (const k in s.sortedDiscrete) {
     const pts = s.sortedDiscrete[k];
@@ -926,7 +943,7 @@ export async function stepRawSession(i) {
     s.flushIdx++;
   }
   if (didFlush) {
-    flushBuffers();
+    flushCutBoundary();
     s.flushCount++;
   }
 

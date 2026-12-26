@@ -50,7 +50,7 @@ void main(){
     vec2 np = uv*vec2(4.0, 4.0*ar) + u_time*0.05;
     F = vec2(vn(np+vec2(0.0,e)) - vn(np-vec2(0.0,e)), -(vn(np+vec2(e,0.0)) - vn(np-vec2(e,0.0))))/e*0.5;
   }
-  else if(u_flowField<3.5){ F = normalize(uv-0.5+1e-5)*0.7; }
+  else if(u_flowField<3.5){ vec2 fv = uv-0.5+1e-5; float fl = length(fv); F = (fl > 1e-8 ? fv/fl : vec2(1.0, 0.0))*0.7; }
   else if(u_flowField<4.5){ vec2 c2 = uv-0.5; F = vec2(-c2.y, c2.x)*2.2; }
   else if(u_flowField<5.5){ vec3 q = rgb2yiq(cur); F = q.yz*3.0; }
   else { F = vec2(sin(uv.y*22.0+u_time*0.7), sin(uv.x*17.0-u_time*0.5))*0.8; }
