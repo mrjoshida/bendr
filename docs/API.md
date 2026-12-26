@@ -282,9 +282,11 @@ addEventListener("message", e => {
 
 In addition to upstream `BENDR_API` and `BENDR_INTERCHANGE`, this fork exposes a machine-readable schema file, additional finishing/compositing parameters, and a headless automation bridge used by `cli/bendr-render.js` and external studio pipelines.
 
-### Machine-readable parameter schema (`dist/params_schema.json`)
+### Machine-readable parameter schema & FCP crosswalk (`dist/params_schema.json`, `dist/fcp_mapping.json`)
 
 Every `npm run build` emits `dist/params_schema.json` containing the build `version`, `sections`, all 493 `params` (`id`, `label`, `section`, `scope`, `min`, `max`, `default`), default `discrete` switches, the 32 `cliDiscrete` mixer/routing specs, and all 103 built-in `presets`. External scripts and agents can import this JSON directly or query subsets via `node cli/bendr-render.js --describe [filter]`.
+
+`dist/fcp_mapping.json` (regenerated via `npm run build:fcp-map`) provides the canonical crosswalk between BENDR's schema and all 15 native Final Cut Pro FxPlug 4 plugins in `bendr-fcp` (`--describe fcp`), powering zero-browser `--export-fcp-moef` and `--export-fcpxml-rig` exports.
 
 ### Fork parameters & migration
 
@@ -357,6 +359,7 @@ Launch with `node cli/bendr-render.js --serve --port 8765 [--auth-token <secret>
 | `GET /health` | returns `{ok, version, float16, maxTex, uptimeSec, busy, queueLength, jobsCompleted}` |
 | `GET /describe[?filter=...]` | same filtered JSON schema/preset discovery as `--describe` |
 | `POST /dry-run` | validates a JSON job spec (preset, params, automation, FCPXML cuts, media probes) without rendering |
+| `POST /export-fcp` | zero-browser native FCP export returning `{ok, coverage, outputs, moefXml?, fcpxmlXml?}` for compound `.moef` templates and FCPXML v1.11 rigs |
 | `POST /render` | runs a JSON job spec synchronously (or pass `"async": true` to receive `202 {"ok":true,"jobId":"..."}`) |
 | `GET /jobs/:id` | polls status and frame progress (`queued`, `running`, `done`, `error`) for an async job |
 | `POST /contact-sheet` | renders a labeled sweep or timeline grid; returns raw `image/png` when `Accept: image/png` is set or no `contactSheet` file path is specified |

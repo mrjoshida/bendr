@@ -23,6 +23,7 @@ export const CLI_CAPABILITIES = {
   serve: true,
   contactSheet: true,
   fcpxmlCuts: true,
+  fcpExport: ["moef", "fcpxml-rig"],
   deterministicSeed: true,
 };
 
@@ -91,6 +92,28 @@ export function describeEngine(filter = "") {
   if (f === "sections") return { ok: true, version: schema.version, count: schema.sections.length, sections: schema.sections };
   if (f === "discrete") return { ok: true, version: schema.version, discrete: schema.discrete, cliDiscrete: schema.cliDiscrete };
   if (f === "capabilities") return { ok: true, version: schema.version, capabilities };
+  if (f === "fcp") {
+    const mapPath = path.join(ROOT, "dist/fcp_mapping.json");
+    if (!fs.existsSync(mapPath)) {
+      throw new Error("FCP mapping file dist/fcp_mapping.json not found");
+    }
+    const fcpMap = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+    return {
+      ok: true,
+      version: fcpMap.version,
+      groupUUID: fcpMap.groupUUID,
+      counts: fcpMap.counts,
+      signalOrder: fcpMap.signalOrder,
+      plugins: Object.values(fcpMap.plugins).map((p) => ({
+        name: p.name,
+        uuid: p.uuid,
+        type: p.type,
+        signalOrder: p.signalOrder,
+        paramCount: p.paramCount,
+        desc: p.desc,
+      })),
+    };
+  }
 
   const eq = f.indexOf("=");
   if (eq > 0) {
@@ -112,7 +135,7 @@ export function describeEngine(filter = "") {
       return { ok: true, version: schema.version, filter: f, count: matched.length, presets: matched };
     }
   }
-  throw new Error(`Unknown --describe filter "${filter}". Expected: all, presets, params, sections, discrete, capabilities, section=<id>, param=<query>, or preset=<query>.`);
+  throw new Error(`Unknown --describe filter "${filter}". Expected: all, presets, params, sections, discrete, capabilities, fcp, section=<id>, param=<query>, or preset=<query>.`);
 }
 
 export function validateAutomateObject(autoObj) {

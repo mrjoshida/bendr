@@ -20,7 +20,7 @@ Built on top of upstream BENDR `v39.0` (including GRADE, FRAME GUARD, take v2, m
 
 - **Modular ESM architecture & esbuild pipeline:** Replaces `build.py` and the legacy `src/p1..p45` concatenated scripts with domain-oriented ES modules (`src/core/`, `src/gl/`, `src/audio/`, `src/sources/`, `src/presets/`, `src/capture/`, `src/io/`, `src/ui/`), 26 standalone `.glsl` shader files, zero `eval()` calls, and a generated machine-readable `dist/params_schema.json` registry (493 params, 42 switches, 103 presets) while still outputting the self-contained single-file `index.html`.
 - **Binary-piped headless CLI, warm batch runner & localhost HTTP daemon (`cli/bendr-render.js`):** Serves `index.html` over an ephemeral token-authenticated loopback pipe (`127.0.0.1:0`) and streams raw frames between `ffmpeg` and Chromium WebGL2 with zero base64 CDP overhead. Automatically ingests ProRes 422 HQ / 4444, Long-GOP H.264 / H.265 (no `-g 1` pre-transcode required), EXR / PNG image sequences, and stills at full 8-bit or GPU-unpacked 16-bit `RGBA16F` precision, and encodes MP4, 10-bit BT.709 ProRes, and 16-bit PNG sequences in a single GPU pass.
-- **Agentic introspection, lookdev & FCPXML tooling:** Zero-browser `--describe [filter]` and `--dry-run` validation, `--json` structured output, `--contact-sheet` (timeline strips, `--sweep`, and `--sweep-presets` labeled grids), `--fcpxml-cuts` automatic `"__flush"` extraction from FCPXML v1.9 through v1.11 timelines, warm `--batch <jobs.json>`, and persistent localhost `--serve` HTTP API daemon.
+- **Agentic introspection, lookdev & FCPXML tooling:** Zero-browser `--describe [filter]` (including `--describe fcp`) and `--dry-run` validation, `--json` structured output, `--contact-sheet` (timeline strips, `--sweep`, and `--sweep-presets` labeled grids), `--fcpxml-cuts` automatic `"__flush"` extraction from FCPXML v1.9 through v1.11 timelines, zero-browser native Final Cut Pro export (`--export-fcp-moef` compound Motion Effect templates and `--export-fcpxml-rig` FCPXML v1.11 rigs backed by `dist/fcp_mapping.json` covering all 15 `bendr-fcp` FxPlug 4 plugins), warm `--batch <jobs.json>`, and persistent localhost `--serve` HTTP API daemon.
 - **`RGBA16F` half-float precision & 16-bit / ProRes export:** Opt-in `--float16` upgrades internal FBOs, GPU raw inputs (`RGBA16UI` -> `UNPACK16` -> `RGBA16F`), time-displace history, CRT, and GRADE passes to `RGBA16F`, paired with `--out-frames <dir>` (16-bit RGBA PNG sequences) and `--out-prores <file.mov>` (10-bit BT.709 Apple ProRes 422 HQ or 4444 with audio muxing via `ffmpeg`).
 - **Deterministic seeded rendering (`--seed`):** Mulberry32 PRNG (`src/core/prng.js`) seeds the per-scanline PLL sync model (`sig`), LFOs, `shake`, `stutter`, and pattern clocks for bit-reproducible offline, CLI, and warm batch renders.
 - **Photochemical film grain & alpha compositing:** Opt-in film grain model (`grainModel`, `grainSize`, `grainChroma`, `grainStage`) with deterministic offline seeding and per-channel support, plus `mixAlphaLaw` for clean alpha-aware mixing.
@@ -325,12 +325,19 @@ node cli/bendr-render.js \
 # Warm multi-job batch runner (compiles shaders once, resets cleanly between jobs)
 node cli/bendr-render.js --batch jobs.json --json
 
+# Zero-browser native Final Cut Pro export (compound .moef + FCPXML v1.11 rig with keyframes)
+node cli/bendr-render.js \
+  --preset "CLEAN FEED" --param gradeContrast=1.25 --param grain=0.4 --param grainModel=1 \
+  --automate curves.json --fcp-name "Vision3 Finish" \
+  --export-fcp-moef vision3.moef --export-fcpxml-rig vision3.fcpxml --json
+
 # Persistent localhost HTTP JSON render API
 node cli/bendr-render.js --serve --port 8765
 ```
 
 Key CLI options:
-- `--describe [filter]` & `--dry-run`: zero-browser schema/preset introspection and full job/patch/automation/media validation.
+- `--describe [filter]` & `--dry-run`: zero-browser schema/preset/FCP-plugin introspection (`--describe fcp`) and full job/patch/automation/media validation.
+- `--export-fcp-moef <out.moef>` & `--export-fcpxml-rig <out.fcpxml>` (`--fcp-name <title>`): zero-browser export of compound multi-filter Motion Effect templates (OzML v5.11) and FCPXML v1.11 project rigs referencing all 15 native `bendr-fcp` FxPlug 4 plugins in canonical signal-chain order, with structured coverage reporting (`needsHeadlessBake`, `unmappedActiveParams`).
 - `--json`: prints structured JSON metrics, input stats, and output paths to stdout (routes logs and warnings to stderr).
 - `--video` / `--channel <A..D>=<file>`: automatically decodes ProRes, Long-GOP H.264/H.265, EXR/PNG image sequences (`shot_%04d.exr` or directory), and stills via `ffmpeg` (`rgba64le` -> GPU `RGBA16F` when `--float16` is set).
 - `--automate <curves.json>` & `--fcpxml-cuts <edit.fcpxml>`: continuous curves, 32 step-hold discrete mixer keys, and declarative `"__flush"` cut timestamps (auto-extracted from FCPXML v1.9 through v1.11 `<spine>` boundaries when `--fcpxml-cuts` is passed).

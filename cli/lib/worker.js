@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../../src/core/discrete.js";
+import { VALID_CHANNELS, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../../src/core/discrete.js";
 import { PipeServer } from "./pipe_server.js";
 import { createInputChannelPipe, createOutputWriters } from "./media_pipe.js";
 import { validateJobSpec } from "./describe.js";
@@ -51,6 +51,17 @@ export function parseParamSpec(kv) {
       throw new Error(`Discrete mixer key "${key}" is global and cannot take channel prefix "${ch}:"`);
     }
     return { ch: "A", key, val: parseDiscreteValue(key, rawVal, true), raw: lhs };
+  }
+  if (key === "frameGuard") {
+    const s = String(rawVal).trim().toLowerCase();
+    if (s === "free") return { ch: "A", key, val: 0, hasPrefix, raw: lhs };
+    if (s === "protected") return { ch: "A", key, val: 1, hasPrefix, raw: lhs };
+    if (s === "strict") return { ch: "A", key, val: 2, hasPrefix, raw: lhs };
+  }
+  if (DISCRETE_SWITCHES[key] && DISCRETE_SWITCHES[key].kind === "bool") {
+    const s = String(rawVal).trim().toLowerCase();
+    if (s === "true" || s === "on") return { ch, key, val: 1, hasPrefix, raw: lhs };
+    if (s === "false" || s === "off") return { ch, key, val: 0, hasPrefix, raw: lhs };
   }
   const val = parseFloat(rawVal);
   if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);

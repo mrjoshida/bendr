@@ -9,6 +9,7 @@
 !package-lock.json
 !tests/golden/manifest.json
 !dist/params_schema.json
+!dist/fcp_mapping.json
 node_modules/
 _to_delete/
 .DS_Store
