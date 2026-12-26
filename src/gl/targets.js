@@ -75,6 +75,8 @@ export function rasterFor(res, ar) {
 export function makeRT(w, h, float16 = state.floatRT) {
   const gl = getGL();
   const useFloat = Boolean(float16 && hasFloatRT());
+  const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   if (useFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -86,7 +88,10 @@ export function makeRT(w, h, float16 = state.floatRT) {
   const fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+  gl.bindTexture(gl.TEXTURE_2D, prevTex);
+  if (!ok) {
     if (!rtFailed) {
       rtFailed = true;
       hooks.toast("Out of graphics memory at " + w + "\u00d7" + h + " \u2014 drop the processing resolution", true);
@@ -101,6 +106,8 @@ export function makeRT(w, h, float16 = state.floatRT) {
 export function makeHistArray(w, h, n) {
   const gl = getGL();
   const useFloat = Boolean(state.floatRT && hasFloatRT());
+  const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  const prevTexArr = gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY);
   while (gl.getError() !== gl.NO_ERROR) {}
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
@@ -112,11 +119,24 @@ export function makeHistArray(w, h, n) {
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const err = gl.getError();
   if (err !== gl.NO_ERROR) {
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, prevTexArr);
     gl.deleteTexture(tex);
     hooks.toast("Out of graphics memory for TIME DISPLACE at " + w + "\u00d7" + h, true);
     return null;
   }
-  return { tex, fbo: gl.createFramebuffer(), w, h, n, head: 0, float16: useFloat };
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, prevTexArr);
+  if (!ok) {
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(tex);
+    hooks.toast("Out of graphics memory for TIME DISPLACE at " + w + "\u00d7" + h, true);
+    return null;
+  }
+  return { tex, fbo, w, h, n, head: 0, float16: useFloat };
 }
 
 export function freeHist(c) {
@@ -241,8 +261,10 @@ export function flushBuffers() {
   if (targets.mixHist) clearRT(targets.mixHist);
   if (targets.fieldPrev) clearRT(targets.fieldPrev);
   if (targets.fieldOut) clearRT(targets.fieldOut);
+  if (targets.scanRT) clearRT(targets.scanRT);
   if (targets.out16) clearRT(targets.out16);
   if (targets.gradeOut16) clearRT(targets.gradeOut16);
+  targets.finalOut16 = null;
   if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 

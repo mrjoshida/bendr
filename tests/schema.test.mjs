@@ -602,4 +602,29 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   assert.throws(() => validateJobSpec(normalizeJobSpec({ width: 161, height: 90, out: "/tmp/a.mp4" }), { probe: false }), /Even/);
   assert.throws(() => validateJobSpec(normalizeJobSpec({ sweep: "bogusParam=0,1", contactSheet: "/tmp/g.png" }), { probe: false }), /Unknown BENDR parameter/);
   assert.throws(() => validateJobSpec(normalizeJobSpec({ sweepPresets: ["NO_SUCH_PRESET_XYZ"], contactSheet: "/tmp/g.png" }), { probe: false }), /Preset not found/);
+
+  // Discrete switches & frameGuard accepted in validateJobSpec; FCP virtual keys accepted with allowFcpVirtual
+  assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
+    params: ["fbInvert=true", "frameGuard=protected", "outModel=2"],
+    png: "/tmp/out.png",
+  }), { probe: false }));
+  assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
+    params: ["gradePalettePreset=1", "genShape=2"],
+    png: "/tmp/out.png",
+  }), { probe: false, allowFcpVirtual: true }));
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    params: ["A:fbInvert=true"],
+    png: "/tmp/out.png",
+  }), { probe: false }), /global/);
+
+  // fcpxml_cuts honors <sequence tcStart>, self-closing <project/>, and XML entities
+  const { extractFcpxmlCuts } = await import("../cli/lib/fcpxml_cuts.js");
+  const cutsRes = extractFcpxmlCuts(`<fcpxml version="1.11"><library><event>
+    <project name="Empty"/>
+    <project name="A &amp; B"><sequence tcStart="3600s" duration="6s"><spine>
+      <asset-clip offset="3602s" duration="2s"/>
+      <asset-clip offset="3604s" duration="2s"/>
+    </spine></sequence></project>
+  </event></library></fcpxml>`, { project: "A & B" });
+  assert.deepEqual(cutsRes.cuts, [2, 4]);
 });

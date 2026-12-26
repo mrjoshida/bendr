@@ -28,10 +28,25 @@ export function hideTip() {
   if (tipEl) tipEl.style.display = "none";
 }
 
-export function showTip(el, html) {
+export function showTip(el, titleOrObj, body, foot) {
   if (!tipEl) tipEl = document.getElementById("tip");
   if (!tipEl) return;
-  tipEl.innerHTML = html;
+  const parts = (titleOrObj && typeof titleOrObj === "object")
+    ? titleOrObj
+    : { title: titleOrObj, body, foot };
+  const nodes = [];
+  if (parts.title) {
+    const b = document.createElement("b");
+    b.textContent = String(parts.title);
+    nodes.push(b);
+  }
+  if (parts.body) nodes.push(document.createTextNode(String(parts.body)));
+  if (parts.foot) {
+    const i = document.createElement("i");
+    i.textContent = String(parts.foot);
+    nodes.push(i);
+  }
+  tipEl.replaceChildren(...nodes);
   tipEl.style.display = "block";
   const r = el.getBoundingClientRect();
   const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
@@ -46,7 +61,7 @@ export function attachTip(el, title, body, foot) {
   el.addEventListener("mouseenter", () => {
     if (tipTimer) clearTimeout(tipTimer);
     tipTimer = setTimeout(() => {
-      showTip(el, (title ? "<b>" + title + "</b>" : "") + (body || "") + (foot ? "<i>" + foot + "</i>" : ""));
+      showTip(el, title || "", body || "", foot || "");
     }, 620);
   });
   el.addEventListener("mouseleave", hideTip);

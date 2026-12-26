@@ -1,4 +1,6 @@
 /* Persistent localhost HTTP JSON render daemon (--serve) wrapping a warm BendrWorker. */
+import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { BENDR_VERSION } from "../../src/core/version.js";
@@ -19,15 +21,79 @@ export function validateServeSecurity({ host = "127.0.0.1", allowRemote = false,
   }
 }
 
+function resolveRealAncestor(targetPath) {
+  let cur = path.resolve(targetPath);
+  const tail = [];
+  while (!fs.existsSync(cur)) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    tail.unshift(path.basename(cur));
+    cur = parent;
+  }
+  const base = fs.existsSync(cur) ? fs.realpathSync(cur) : cur;
+  return tail.length ? path.join(base, ...tail) : base;
+}
+
+function isLoopbackHostHeader(rawHost) {
+  if (typeof rawHost !== "string" || !rawHost.trim()) return false;
+  const h = rawHost.trim().toLowerCase();
+  if (h.startsWith("[")) {
+    const end = h.indexOf("]");
+    if (end < 0) return false;
+    return LOOPBACK_HOSTS.has(h.slice(1, end));
+  }
+  const hostname = h.split(":")[0];
+  return LOOPBACK_HOSTS.has(hostname);
+}
+
 export async function startServeDaemon(opts = {}) {
   const host = opts.host || "127.0.0.1";
   const port = opts.port !== undefined ? opts.port : 8765;
-  const authToken = opts.authToken || "";
   const allowRemote = Boolean(opts.allowRemote);
+  const rawToken = opts.authToken || "";
+  const authGenerated = !rawToken;
+  const authToken = rawToken || crypto.randomBytes(24).toString("hex");
   const idleTimeoutSec = opts.idleTimeout || 0;
   const maxQueue = opts.maxQueue || 32;
+  const workDir = opts.workDir ? fs.realpathSync(path.resolve(opts.workDir)) : null;
 
-  validateServeSecurity({ host, allowRemote, authToken });
+  validateServeSecurity({ host, allowRemote, authToken: rawToken || (LOOPBACK_HOSTS.has(String(host).toLowerCase()) ? "" : rawToken) });
+
+  const assertInsideWorkDir = (rawPath, label) => {
+    if (!workDir || !rawPath || typeof rawPath !== "string") return;
+    const candidate = path.isAbsolute(rawPath) ? rawPath : path.resolve(workDir, rawPath);
+    const resolved = resolveRealAncestor(candidate);
+    if (resolved !== workDir && !resolved.startsWith(workDir + path.sep)) {
+      throw Object.assign(
+        new Error(`Path for "${label}" escapes configured --work-dir sandbox`),
+        { statusCode: 403 }
+      );
+    }
+  };
+
+  const checkPayloadPaths = (body, { rejectWritesIfRemoteNoSandbox = true } = {}) => {
+    const writeKeys = ["out", "outProres", "png", "outFrames", "contactSheet", "exportFcpMoef", "outMoef", "exportFcpxmlRig", "outFcpxml"];
+    if (rejectWritesIfRemoteNoSandbox && allowRemote && !workDir) {
+      for (const k of writeKeys) {
+        if (body[k]) {
+          throw Object.assign(
+            new Error(`Server-side file write "${k}" is disabled when --allow-remote is set without --work-dir`),
+            { statusCode: 403 }
+          );
+        }
+      }
+    }
+    if (!workDir) return;
+    for (const k of writeKeys) assertInsideWorkDir(body[k], k);
+    for (const k of ["patch", "automate", "fcpxmlCuts", "audio", "video"]) {
+      if (typeof body[k] === "string") assertInsideWorkDir(body[k], k);
+    }
+    if (body.channels && typeof body.channels === "object") {
+      for (const [ch, val] of Object.entries(body.channels)) {
+        if (typeof val === "string") assertInsideWorkDir(val, `channels.${ch}`);
+      }
+    }
+  };
 
   const worker = new BendrWorker();
   const caps = await worker.start();
@@ -84,6 +150,10 @@ export async function startServeDaemon(opts = {}) {
   };
 
   const readJsonBody = async (req) => {
+    const ct = String(req.headers["content-type"] || "").toLowerCase();
+    if (!ct.startsWith("application/json")) {
+      throw Object.assign(new Error("Content-Type must be application/json"), { statusCode: 415 });
+    }
     const chunks = [];
     let total = 0;
     for await (const chunk of req) {
@@ -159,6 +229,24 @@ export async function startServeDaemon(opts = {}) {
 
     if (!checkAuth(req, res)) return;
 
+    if (!allowRemote && !isLoopbackHostHeader(req.headers.host)) {
+      sendJson(res, 403, { ok: false, error: "Forbidden Host header" });
+      return;
+    }
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && origin.trim()) {
+      let okOrigin = false;
+      try {
+        const ou = new URL(origin);
+        const reqHost = String(req.headers.host || "").toLowerCase();
+        okOrigin = (ou.protocol === "http:" || ou.protocol === "https:") && ou.host.toLowerCase() === reqHost;
+      } catch (_) {}
+      if (!okOrigin) {
+        sendJson(res, 403, { ok: false, error: "Cross-origin requests are forbidden" });
+        return;
+      }
+    }
+
     if (req.method === "GET" && pathname === "/describe") {
       const filter = u.searchParams.get("filter") || "";
       try {
@@ -171,9 +259,10 @@ export async function startServeDaemon(opts = {}) {
 
     if (req.method === "POST" && pathname === "/dry-run") {
       const body = await readJsonBody(req);
+      checkPayloadPaths(body, { rejectWritesIfRemoteNoSandbox: false });
       try {
         const job = normalizeJobSpec(body);
-        const val = validateJobSpec(job, { probe: true, probeCache: worker.probeCache });
+        const val = validateJobSpec(job, { baseDir: workDir || undefined, probe: true, probeCache: worker.probeCache });
         sendJson(res, 200, { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved });
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });
@@ -183,6 +272,7 @@ export async function startServeDaemon(opts = {}) {
 
     if (req.method === "POST" && pathname === "/export-fcp") {
       const body = await readJsonBody(req);
+      checkPayloadPaths(body, { rejectWritesIfRemoteNoSandbox: true });
       try {
         const outMoef = body.exportFcpMoef || body.outMoef || null;
         const outFcpxml = body.exportFcpxmlRig || body.outFcpxml || null;
@@ -205,7 +295,7 @@ export async function startServeDaemon(opts = {}) {
         if (outMoef) job.exportFcpMoef = outMoef;
         if (outFcpxml) job.exportFcpxmlRig = outFcpxml;
         if (body.fcpName) job.fcpName = body.fcpName;
-        const fcpRes = runFcpExport(job, { returnXml: Boolean(body.returnXml ?? (!outMoef && !outFcpxml)) });
+        const fcpRes = runFcpExport(job, { baseDir: workDir || undefined, returnXml: Boolean(body.returnXml ?? (!outMoef && !outFcpxml)) });
         sendJson(res, 200, fcpRes);
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });
@@ -228,6 +318,7 @@ export async function startServeDaemon(opts = {}) {
 
     if (req.method === "POST" && (pathname === "/render" || pathname === "/contact-sheet")) {
       const body = await readJsonBody(req);
+      checkPayloadPaths(body, { rejectWritesIfRemoteNoSandbox: true });
       if (shuttingDown) {
         sendJson(res, 503, { ok: false, error: "Server is shutting down" });
         return;
@@ -255,6 +346,7 @@ export async function startServeDaemon(opts = {}) {
         pruneJobs();
 
         worker.runJob({ ...jobPayload, id: jobId }, {
+          baseDir: workDir || undefined,
           onProgress: ({ frame, total }) => {
             rec.status = "running";
             rec.frame = frame;
@@ -277,7 +369,7 @@ export async function startServeDaemon(opts = {}) {
       }
 
       try {
-        const result = await worker.runJob(jobPayload);
+        const result = await worker.runJob(jobPayload, { baseDir: workDir || undefined });
         resetIdleTimer();
         if (wantPngResp && result._contactSheetPngBuf) {
           const buf = result._contactSheetPngBuf;
@@ -302,8 +394,16 @@ export async function startServeDaemon(opts = {}) {
     }
 
     if (req.method === "POST" && pathname === "/shutdown") {
+      let triggered = false;
+      const trigger = () => {
+        if (triggered) return;
+        triggered = true;
+        shutdown("http").catch(() => {});
+      };
+      res.once("finish", () => setImmediate(trigger));
+      const fallback = setTimeout(trigger, 500);
+      fallback.unref();
       sendJson(res, 200, { ok: true, shuttingDown: true });
-      setImmediate(() => { shutdown("http").catch(() => {}); });
       return;
     }
 
@@ -332,6 +432,8 @@ export async function startServeDaemon(opts = {}) {
     version: BENDR_VERSION,
     float16: Boolean(caps && caps.float16),
     maxTex: caps ? caps.maxTex : 0,
+    ...(authGenerated ? { authToken, authGenerated: true } : {}),
+    ...(workDir ? { workDir } : {}),
   };
   return { readyInfo, closedPromise, shutdown };
 }

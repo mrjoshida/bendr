@@ -9,7 +9,7 @@ import {
   ensureRing, ensureChanRT, clearRT, degradeRes, setProcRes, chanOutTex, feedTex,
 } from "./targets.js";
 import { setParamUniforms, drawQuad } from "./uniforms.js";
-import { updateSyncModel, resetSyncState } from "./sync_model.js";
+import { setSyncSeed, getSyncSeed, updateSyncModel, resetSyncState } from "./sync_model.js";
 import { guardEdgeFor, gradePass } from "./grade_pass.js";
 import { getRawTex } from "./raw_input.js";
 
@@ -470,7 +470,14 @@ function renderGen(ch, now) {
   return C.gen.tex;
 }
 
-function glslDate() {
+function glslDate(now) {
+  if (state.offline || getSyncSeed() !== null) {
+    const d = new Date(Date.UTC(2026, 0, 1) + Math.max(0, Number(now) || 0) * 1000);
+    return [
+      d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(),
+      d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds() + d.getUTCMilliseconds() / 1000,
+    ];
+  }
   const t = performance.now();
   if (t - glslDateAt > 1000) {
     glslDateAt = t;
@@ -501,7 +508,7 @@ function renderGlsl(ch, now, dt) {
   gl.uniform1f(u("iSampleRate"), 44100);
   gl.uniform1i(u("iFrame"), S.glslFrame | 0);
   gl.uniform4f(u("iMouse"), state.procW * 0.5, state.procH * 0.5, 0, 0);
-  const d = glslDate();
+  const d = glslDate(now);
   gl.uniform4f(u("iDate"), d[0], d[1], d[2], d[3]);
   const feeds = [S.glslF0 || "none", "self", S.glslF2 || "none", "none"];
   for (let i = 0; i < 4; i++) {
@@ -855,6 +862,8 @@ export function renderFrame(now, dt) {
     if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
   }
   const activeOut16 = (useOut16 && targets.out16) ? targets.out16 : null;
+  const wantPersist = mCur.phosphor > 0.003;
+  if (wantPersist) { ensureShared("persistA"); ensureShared("persistB"); }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, activeOut16 ? activeOut16.fbo : null);
   gl.viewport(0, 0, canvas.width, canvas.height);
@@ -872,8 +881,6 @@ export function renderFrame(now, dt) {
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
   gl.uniform1i(U(progs.CRT, "u_probeT"), 3);
-  const wantPersist = mCur.phosphor > 0.003;
-  if (wantPersist) { ensureShared("persistA"); ensureShared("persistB"); }
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, targets.persistA ? targets.persistA.tex : targets.blackTex);
   gl.uniform1i(U(progs.CRT, "u_persist"), 1);
@@ -953,11 +960,17 @@ export function updateOSD(now) {
   else if (sw.osdMode === 5) state.osdCounter = Math.max(0, state.osdCounter - rdt * 7);
   osdBlink = Math.floor(now * 1.4) % 2;
   const mode = OSD_MODES[sw.osdMode] || "PLAY";
-  const d = new Date();
+  const det = state.offline || getSyncSeed() !== null;
+  const d = det ? new Date(Date.UTC(2026, 0, 1) + Math.max(0, Number(now) || 0) * 1000) : new Date();
   const p2 = (n) => (n < 10 ? "0" : "") + n;
+  const dd = det ? d.getUTCDate() : d.getDate();
+  const mm = (det ? d.getUTCMonth() : d.getMonth()) + 1;
+  const yy = det ? d.getUTCFullYear() : d.getFullYear();
+  const hh = det ? d.getUTCHours() : d.getHours();
+  const mi = det ? d.getUTCMinutes() : d.getMinutes();
   const datestr = sw.osdDate === 0 ? ""
-    : sw.osdDate === 1 ? (p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear())
-    : (p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear() + "  " + p2(d.getHours()) + ":" + p2(d.getMinutes()));
+    : sw.osdDate === 1 ? (p2(dd) + "." + p2(mm) + "." + yy)
+    : (p2(dd) + "." + p2(mm) + "." + yy + "  " + p2(hh) + ":" + p2(mi));
   const key = mode + "|" + osdCount(state.osdCounter) + "|" + datestr + "|" + state.mCur.osdSize.toFixed(2) + "|" + osdBlink;
   if (key === state.osdLast) return;
   state.osdLast = key;

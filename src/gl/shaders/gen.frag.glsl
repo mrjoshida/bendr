@@ -40,7 +40,7 @@ void main(){
   float ph = u_genPhase;
   float nf = max(1.0, floor(u_genFoldN));
   float r = length(p);
-  float ang = atan(p.y, p.x)/TAU + 0.5;
+  float ang = ((abs(p.x) + abs(p.y)) > 1e-12 ? atan(p.y, p.x) : 0.0)/TAU + 0.5;
   float f;
   if(u_shape<0.5){
     float b = wv(p.y*fy + t*0.7);
@@ -80,7 +80,7 @@ void main(){
     float d1 = length(p - vec2(0.28, 0.0)), d2 = length(p + vec2(0.28, 0.0));
     f = 0.5*(wv(d1*fx + t) + wv(d2*fy - t));
   } else {
-    float aa = atan(p.y, p.x);
+    float aa = (abs(p.x) + abs(p.y)) > 1e-12 ? atan(p.y, p.x) : 0.0;
     float seg = TAU/nf;
     float rp = r*cos(mod(aa, seg) - seg*0.5)/max(cos(seg*0.5), 0.01);
     f = wv(rp*fx*0.5 + ph + t);

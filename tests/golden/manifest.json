@@ -1,35 +1,35 @@
 {
-  "capturedAt": "2026-12-25T21:38:15.166Z",
+  "capturedAt": "2026-12-26T04:31:27.313Z",
   "scenes": {
     "01_grain_clean": {
       "file": "01_grain_clean.png",
-      "bytes": 168296,
-      "sha256": "827f3d464fa39ad138eba40b1db617396f78b3a3a7e7dcb5972f28223ceae4ec"
+      "bytes": 219521,
+      "sha256": "f36705e7a85f765ab6a3be11a29e9abd365e1ad8eec6716fdb06e2b52fd839d1"
     },
     "02_multichan_mix": {
       "file": "02_multichan_mix.png",
-      "bytes": 134354,
-      "sha256": "3755491e75960dcabc5054ae97bd771947a1b06e9a1fe0bd2c4b78bf945f2c24"
+      "bytes": 134253,
+      "sha256": "fbc33eeee064f72629316efc983628a3f416b74a829e50b9e511676a5644207a"
     },
     "03_feedback": {
       "file": "03_feedback.png",
-      "bytes": 130662,
-      "sha256": "aedc0e983d33d2b9b5d850b9809c64e78b44946433fc0824743e4e63d3767ee4"
+      "bytes": 144144,
+      "sha256": "ef7ee7c04f8a8e1ca71dab95f7dd9c23d513db3f06ea7d934e7c26e3beccb3f8"
     },
     "04_scan": {
       "file": "04_scan.png",
-      "bytes": 95454,
-      "sha256": "d96afeedcefedb847442fb18b4ccb5a3dc37c03b32569013e891f89dff1d23fe"
+      "bytes": 101005,
+      "sha256": "7221bd57303c5366611619cb99ed90ccb8fb2c6126a1b4d7d7dbe4d2cfa4cebe"
     },
     "05_flow": {
       "file": "05_flow.png",
-      "bytes": 82710,
-      "sha256": "8a2074ac0ef1c84237c7c07895cac9b7ec78547470c08e5f40802d1d1cdaa141"
+      "bytes": 105666,
+      "sha256": "3af3bb4cb6fa8273f5f8d8e8c40d7d2613e05fc0dfb26e5d87ec5ddf0052ed0f"
     },
     "06_grade_guard": {
       "file": "06_grade_guard.png",
-      "bytes": 138011,
-      "sha256": "98167c66be57a51d53a4d78a8660ec14f874cea457d31838549641c96ef7bd10"
+      "bytes": 122997,
+      "sha256": "cf26909bf643ef01c77b9e0faa4ad03784bf23f20d1b715b26bf06721276d810"
     },
     "07_automate": {
       "file": "07_automate.png",

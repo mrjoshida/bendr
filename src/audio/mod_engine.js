@@ -334,7 +334,7 @@ export function updateMod(dt, t) {
 export function morphModExtra() {
   let v = 0;
   for (const r of modState.routes) {
-    if (r.dst === "morph") v += r.amt * (P.morph.max - P.morph.min) * modState.modVal[r.src];
+    if (r.dst === "morph") v += r.amt * (P.morph.max - P.morph.min) * (modState.modVal[r.src] || 0);
   }
   return v;
 }
@@ -486,6 +486,7 @@ export function resetModEngine() {
     if (m.type === "lfo") { m.phase = 0; m.snh = 0; m.lastPh = 0; m.d = 0; }
     else if (m.type === "env") { m.level = 0; m.stage = "d"; m.prevGate = false; m.gate = false; m.avg = 0; m.beat = 0; }
   }
+  for (const r of modState.routes) r.acS = undefined;
   for (const k in modState.modVal) modState.modVal[k] = 0;
 }
 

@@ -41,7 +41,7 @@ float wipeField(vec2 uv, float mode, float outA){
   if(mode<7.5) return abs(c.y)/far.y;
   if(mode<8.5) return fract(tu.x*n);
   if(mode<9.5) return fract(tu.y*n);
-  if(mode<10.5){ float a = atan(c.y, c.x)/6.2832 + 0.5; return fract(a); }
+  if(mode<10.5){ float a = ((abs(c.x) + abs(c.y)) > 1e-12 ? atan(c.y, c.x) : 0.0)/6.2832 + 0.5; return fract(a); }
   if(mode<11.5) return fract((tu.x + tu.y)*n*0.5);
   return h21(floor(tu*vec2(n*2.0, n)));
 }

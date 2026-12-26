@@ -89,8 +89,9 @@ export function usage() {
     "  --serve                 Start persistent localhost HTTP JSON render API daemon",
     "  --port <N>              Port for --serve (default: 8765; use 0 for ephemeral)",
     "  --host <addr>           Bind address for --serve (default: 127.0.0.1)",
-    "  --auth-token <secret>   Optional Bearer/X-Bendr-Token secret for --serve (required with --allow-remote)",
+    "  --auth-token <secret>   Bearer/X-Bendr-Token secret for --serve (auto-generated on loopback if omitted)",
     "  --allow-remote          Allow non-loopback --host binding (requires --auth-token)",
+    "  --work-dir <dir>        Restrict --serve input/output file paths to <dir> (required for remote writes)",
     "  --idle-timeout <sec>    Auto-shutdown --serve daemon after N idle seconds",
     "  --help                  Show this message",
   ].join("\n");
@@ -140,7 +141,7 @@ export function parseArgs(argv) {
     strict: false, float16: false, proresProfile: "hq", timeout: 0,
     json: false, dryRun: false, describe: null,
     batch: null, continueOnError: false,
-    serve: false, port: 8765, host: "127.0.0.1", authToken: "", allowRemote: false, idleTimeout: 0,
+    serve: false, port: 8765, host: "127.0.0.1", authToken: "", allowRemote: false, workDir: "", idleTimeout: 0,
     legacyWebcodecs: false,
     sheetFrames: 6, sheetTileWidth: 480,
   };
@@ -158,7 +159,7 @@ export function parseArgs(argv) {
     "--export-fcp-moef", "--export-fcpxml-rig", "--fcp-name",
     "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
     "--sweep", "--sweep-presets",
-    "--batch", "--port", "--host", "--auth-token", "--idle-timeout",
+    "--batch", "--port", "--host", "--auth-token", "--work-dir", "--idle-timeout",
   ]);
 
   for (let i = 2; i < argv.length; i++) {
@@ -262,6 +263,7 @@ export function parseArgs(argv) {
     else if (k === "--port") args.port = parseStrictInt(k, v);
     else if (k === "--host") args.host = v;
     else if (k === "--auth-token") args.authToken = v;
+    else if (k === "--work-dir") args.workDir = v;
     else if (k === "--idle-timeout") args.idleTimeout = parseFloat(v);
   }
 
@@ -351,7 +353,11 @@ export async function runCli(argv = process.argv) {
   // 2. Instant --dry-run (zero browser)
   if (args.dryRun && !args.batch) {
     const job = normalizeJobSpec(args);
-    const val = validateJobSpec(job, { probe: true, allowNoOutputs: true });
+    const val = validateJobSpec(job, {
+      probe: true,
+      allowNoOutputs: true,
+      allowFcpVirtual: Boolean(args.exportFcpMoef || args.exportFcpxmlRig),
+    });
     const out = { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved };
     if (args.json) {
       console.log(JSON.stringify(out, null, 2));
@@ -391,6 +397,7 @@ export async function runCli(argv = process.argv) {
       port: args.port,
       authToken: args.authToken,
       allowRemote: args.allowRemote,
+      workDir: args.workDir,
       idleTimeout: args.idleTimeout,
     });
     console.log(JSON.stringify(readyInfo));
@@ -399,6 +406,26 @@ export async function runCli(argv = process.argv) {
   }
 
   const log = args.json ? (...a) => console.error(...a) : (...a) => console.log(...a);
+  const withSignalCleanup = async (worker, fn) => {
+    let exiting = false;
+    const onSig = (sig, code) => {
+      if (exiting) return;
+      exiting = true;
+      console.error(`Received ${sig}; shutting down BENDR worker...`);
+      worker.close().catch(() => {}).finally(() => process.exit(code));
+    };
+    const onInt = () => onSig("SIGINT", 130);
+    const onTerm = () => onSig("SIGTERM", 143);
+    process.on("SIGINT", onInt);
+    process.on("SIGTERM", onTerm);
+    try {
+      return await fn();
+    } finally {
+      process.off("SIGINT", onInt);
+      process.off("SIGTERM", onTerm);
+      await worker.close();
+    }
+  };
 
   // 4. Warm multi-job --batch runner
   if (args.batch) {
@@ -426,10 +453,10 @@ export async function runCli(argv = process.argv) {
 
     const t0 = Date.now();
     const worker = new BendrWorker();
-    await worker.start();
     const results = [];
     let failed = 0;
-    try {
+    await withSignalCleanup(worker, async () => {
+      await worker.start();
       for (let i = 0; i < jobsList.length; i++) {
         const spec = normalizeJobSpec(jobsList[i], defaults);
         if (!spec.id) spec.id = `job_${i + 1}`;
@@ -448,9 +475,7 @@ export async function runCli(argv = process.argv) {
           console.error(`[${i + 1}/${jobsList.length}] ${spec.id} FAILED: ${msg}`);
         }
       }
-    } finally {
-      await worker.close();
-    }
+    });
     const summary = {
       ok: failed === 0,
       mode: "batch",
@@ -468,9 +493,9 @@ export async function runCli(argv = process.argv) {
 
   // 5. Single-shot render via BendrWorker
   const worker = new BendrWorker();
-  await worker.start();
-  try {
-    const fcpVirtualKeys = new Set(["gradePalettePreset", "gradePalPreset", "frameGuard"]);
+  return await withSignalCleanup(worker, async () => {
+    await worker.start();
+    const fcpVirtualKeys = new Set(["gradePalettePreset", "gradePalPreset"]);
     const renderJob = (args.exportFcpMoef || args.exportFcpxmlRig)
       ? { ...args, params: (args.params || []).filter((p) => !fcpVirtualKeys.has(p.key)) }
       : args;
@@ -489,12 +514,15 @@ export async function runCli(argv = process.argv) {
       if (res.outputs.fcpxml) log("FCPXML v1.11 rig saved:", res.outputs.fcpxml);
     }
     return res;
-  } finally {
-    await worker.close();
-  }
+  });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+let isDirectEntry = false;
+if (process.argv[1]) {
+  try { isDirectEntry = fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename); }
+  catch (_) { isDirectEntry = path.resolve(process.argv[1]) === __filename; }
+}
+if (isDirectEntry) {
   const wantJson = process.argv.includes("--json");
   runCli().catch((e) => {
     const msg = e && e.message ? e.message : String(e);

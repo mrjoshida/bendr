@@ -567,6 +567,10 @@ export function restoreState(st) {
 export function loadPatch(st) {
   setMediaWanted(BI.patchMedia(st).refs);
   state.patchExt = (st.ext && typeof st.ext === "object") ? JSON.parse(JSON.stringify(st.ext)) : null;
+  if (!st.perfTake && !st._take) {
+    hooks.perfStop();
+    hooks.perfClear();
+  }
   restoreState(st);
   hooks.renderMediaPanel();
 }

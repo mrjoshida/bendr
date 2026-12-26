@@ -43,7 +43,7 @@ function formatNum(v) {
   return String(Number(v.toFixed(6)));
 }
 
-export function transformValueForFcp(rawVal, mapEntry) {
+export function transformValueForFcp(rawVal, mapEntry, meta = null) {
   const tr = mapEntry.transform || { op: "identity" };
   let out;
   if (tr.op === "boolToInt") {
@@ -58,8 +58,14 @@ export function transformValueForFcp(rawVal, mapEntry) {
     out = Number(rawVal);
   }
   if (!Number.isFinite(out)) out = mapEntry.fcpDefault ?? 0;
+  const unclamped = out;
   if (mapEntry.fcpMin !== undefined && mapEntry.fcpMax !== undefined) {
     out = clamp(out, mapEntry.fcpMin, mapEntry.fcpMax);
+    if (meta && Math.abs(out - unclamped) > 1e-6) {
+      meta.clamped = true;
+      meta.from = unclamped;
+      meta.to = out;
+    }
   }
   if (mapEntry.fcpType === "int" || mapEntry.fcpType === "menu" || mapEntry.fcpType === "toggle") {
     out = Math.round(out);
@@ -187,13 +193,35 @@ export function resolveBendrStateForFcp(job, opts = {}) {
     } else {
       throw new Error("Invalid patch specification (expected file path or JSON object)");
     }
-    if (patchObj.chan && patchObj.chan.A) {
-      for (const [k, v] of Object.entries(patchObj.chan.A)) applyKv(k, v);
+    // Migrate legacy single-field mixMode (13..19) when mixBlend is absent (matching serializer.js:migrateMixMode).
+    const srcPatch = patchObj.mixBlend === undefined ? { ...patchObj } : patchObj;
+    if (srcPatch.mixBlend === undefined) {
+      const unpackMix = (v) => {
+        const n = v || 0;
+        if (n <= 12) return { mode: n, blend: 0, key: 0 };
+        if (n === 13) return { mode: 0, blend: 0, key: 1 };
+        if (n === 14) return { mode: 0, blend: 0, key: 3 };
+        return { mode: 0, blend: [1, 3, 4, 5, 2][n - 15] || 0, key: 0 };
+      };
+      const a = unpackMix(srcPatch.mixMode), b = unpackMix(srcPatch.mixMode2), c = unpackMix(srcPatch.mixModeM);
+      srcPatch.mixMode = a.mode; srcPatch.mixBlend = a.blend; srcPatch.mixKey = a.key;
+      srcPatch.mixMode2 = b.mode; srcPatch.mixBlend2 = b.blend; srcPatch.mixKey2 = b.key;
+      srcPatch.mixModeM = c.mode; srcPatch.mixBlendM = c.blend; srcPatch.mixKeyM = c.key;
     }
-    if (patchObj.master) {
-      for (const [k, v] of Object.entries(patchObj.master)) applyKv(k, v);
+    if (srcPatch.chan && srcPatch.chan.A) {
+      for (const [k, v] of Object.entries(srcPatch.chan.A)) applyKv(k, v);
     }
-    for (const [k, v] of Object.entries(patchObj)) {
+    if (srcPatch.master) {
+      for (const [k, v] of Object.entries(srcPatch.master)) {
+        if (k === "moshRate") {
+          // Legacy v38 master.moshRate belonged to codec (now codecRate), never flow.moshRate.
+          if (srcPatch.master.codecRate === undefined) applyKv("codecRate", v);
+          continue;
+        }
+        applyKv(k, v);
+      }
+    }
+    for (const [k, v] of Object.entries(srcPatch)) {
       if (k in values && k !== "chan" && k !== "master") applyKv(k, v);
     }
     if (patchObj.genMode && patchObj.genMode.A) {
@@ -227,6 +255,10 @@ export function resolveBendrStateForFcp(job, opts = {}) {
       values.gradePalettePreset = n;
     } else if (p.key === "frameGuard") {
       values.frameGuard = parseFrameGuardMode(p.val);
+    } else if (p.key === "genShape" || p.key === "genWave" || p.key === "genCol") {
+      const n = Number(p.val);
+      if (!Number.isFinite(n)) throw new Error(`Non-numeric value for ${p.key}: ${p.val}`);
+      values[p.key] = Math.round(n);
     } else if (DISCRETE_SWITCHES[p.key]) {
       const sw = DISCRETE_SWITCHES[p.key];
       if (sw.kind === "bool") {
@@ -336,6 +368,7 @@ export function analyzeFcpExport(job, opts = {}) {
   const mappedParams = [];
   const unmappedActiveParams = [...resolved.unmappedActiveParams];
   const unmappedAutomationKeys = [...resolved.unmappedAutomationKeys];
+  const warnings = [...resolved.warnings];
 
   const resolveEffectiveMapping = (key) => {
     const entry = mapping.paramMap[key];
@@ -352,8 +385,9 @@ export function analyzeFcpExport(job, opts = {}) {
           fcpName: optAlt.name,
           fcpType: optAlt.type,
           fcpDefault: optAlt.default,
-          ...(optAlt.min !== undefined ? { fcpMin: optAlt.min } : {}),
-          ...(optAlt.max !== undefined ? { fcpMax: optAlt.max } : {}),
+          fcpMin: optAlt.min !== undefined ? optAlt.min : entry.fcpMin,
+          fcpMax: optAlt.max !== undefined ? optAlt.max : entry.fcpMax,
+          transform: optAlt.transform !== undefined ? optAlt.transform : entry.transform,
         };
       }
     }
@@ -388,7 +422,11 @@ export function analyzeFcpExport(job, opts = {}) {
       });
     }
     const bucket = perPlugin.get(entry.plugin);
-    const fcpVal = transformValueForFcp(resolved.values[k], entry);
+    const clampMeta = {};
+    const fcpVal = transformValueForFcp(resolved.values[k], entry, clampMeta);
+    if (clampMeta.clamped) {
+      warnings.push(`Clamped "${k}" (${clampMeta.from}) to ${entry.plugin} range [${entry.fcpMin}, ${entry.fcpMax}] -> ${clampMeta.to}`);
+    }
     bucket.overrides[entry.enumCase] = fcpVal;
     bucket.overrideList.push({
       bendrKey: k,
@@ -486,7 +524,6 @@ export function analyzeFcpExport(job, opts = {}) {
   }
 
   const allActivePlugins = [...perPlugin.values()].sort((a, b) => a.signalOrder - b.signalOrder);
-  const warnings = [...resolved.warnings];
   const unmappedFeatures = [...resolved.unmappedFeatures];
 
   // Separate single-clip effect plugins from transition-type (.motr) plugins, which cannot
@@ -545,6 +582,12 @@ export function buildCompoundMoefXml(analysis, opts = {}) {
   const width = opts.width || 1920;
   const height = opts.height || 1080;
   const fps = opts.fps || 30;
+  const isNtsc = Math.abs(fps - 23.976) < 0.01 || Math.abs(fps - 29.97) < 0.01 || Math.abs(fps - 59.94) < 0.01;
+  const baseFps = Math.max(1, Math.round(fps));
+  const frameTick = isNtsc ? Math.round((120000 * 1001) / (baseFps * 1000)) : Math.round(120000 / baseFps);
+  const totalFrames = 300;
+  const durTicks = frameTick * totalFrames;
+  const lastFrameTicks = frameTick * (totalFrames - 1);
   const desc = escapeXml(
     opts.description ||
       `${analysis.title} (${analysis.activePlugins.map((p) => p.shortName).join(" -> ") || "Passthrough"})`
@@ -613,7 +656,7 @@ export function buildCompoundMoefXml(analysis, opts = {}) {
     filterNodes.push(
       [
         `\t\t\t<filter name="${pNameXml}" id="${filterObjId}" factoryID="7" pluginUUID="${active.uuid}" pluginVersion="1.0" pluginName="${pNameXml}" pluginDynamicParams="0">`,
-        `\t\t\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>`,
+        `\t\t\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>`,
         `\t\t\t\t<baseFlags>8589934608</baseFlags>`,
         ...paramNodes,
         `\t\t\t</filter>`,
@@ -684,8 +727,8 @@ export function buildCompoundMoefXml(analysis, opts = {}) {
 \t\t<height>${height}</height>
 \t\t<duration>300</duration>
 \t\t<shouldOverrideFCDuration>0</shouldOverrideFCDuration>
-\t\t<frameRate>${Math.round(fps)}</frameRate>
-\t\t<NTSC>1</NTSC>
+\t\t<frameRate>${baseFps}</frameRate>
+\t\t<NTSC>${isNtsc ? 1 : 0}</NTSC>
 \t\t<pixelAspectRatio>1</pixelAspectRatio>
 \t\t<workingGamut>0</workingGamut>
 \t\t<viewGamut>-1</viewGamut>
@@ -711,13 +754,13 @@ export function buildCompoundMoefXml(analysis, opts = {}) {
 \t\t<version>2</version>
 ${publishTargets.join("\n")}
 \t</publishSettings>
-\t<timeRange offset="0 1 1 0" duration="1201200 120000 1 0"/>
-\t<playRange offset="0 1 1 0" duration="1201200 120000 1 0"/>
+\t<timeRange offset="0 1 1 0" duration="${durTicks} 120000 1 0"/>
+\t<playRange offset="0 1 1 0" duration="${durTicks} 120000 1 0"/>
 \t<flags>1</flags>
 \t<audioTracks>0</audioTracks>
 \t<timemarkerset>
 \t\t<timemarker>
-\t\t\t<inpoint>4004 120000 1 0</inpoint>
+\t\t\t<inpoint>${frameTick} 120000 1 0</inpoint>
 \t\t\t<color>1</color>
 \t\t\t<type>7</type>
 \t\t</timemarker>
@@ -727,7 +770,7 @@ ${publishTargets.join("\n")}
 \t<scenenode name="Project" id="10000" factoryID="5" version="5">
 \t\t<scenenode name="Widget" id="10002" factoryID="2" version="5">
 \t\t\t<flags>0</flags>
-\t\t\t<timing in="0 1 1 0" out="-4004 120000 1 0" offset="0 1 1 0"/>
+\t\t\t<timing in="0 1 1 0" out="-${frameTick} 120000 1 0" offset="0 1 1 0"/>
 \t\t\t<foldFlags>0</foldFlags>
 \t\t\t<baseFlags>16</baseFlags>
 \t\t\t<parameter name="Properties" id="1" flags="8589938704"/>
@@ -739,7 +782,7 @@ ${publishTargets.join("\n")}
 \t\t\t</parameter>
 \t\t</scenenode>
 \t\t<flags>0</flags>
-\t\t<timing in="0 1 1 0" out="-4004 120000 1 0" offset="0 1 1 0"/>
+\t\t<timing in="0 1 1 0" out="-${frameTick} 120000 1 0" offset="0 1 1 0"/>
 \t\t<foldFlags>0</foldFlags>
 \t\t<baseFlags>16</baseFlags>
 \t\t<parameter name="Properties" id="1" flags="8589938704">
@@ -752,7 +795,7 @@ ${publishTargets.join("\n")}
 \t\t\t<validTracks>1</validTracks>
 \t\t\t<aspectRatio>1</aspectRatio>
 \t\t\t<flags>0</flags>
-\t\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>
+\t\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>
 \t\t\t<foldFlags>16384</foldFlags>
 \t\t\t<baseFlags>524304</baseFlags>
 \t\t\t<parameter name="Properties" id="1" flags="8589938704">
@@ -776,7 +819,7 @@ ${filterNodes.join("\n")}
 \t\t</scenenode>
 \t\t<aspectRatio>1</aspectRatio>
 \t\t<flags>0</flags>
-\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>
+\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>
 \t\t<foldFlags>0</foldFlags>
 \t\t<baseFlags>524304</baseFlags>
 \t\t<parameter name="Properties" id="1" flags="8589938704"/>
@@ -793,14 +836,14 @@ ${filterNodes.join("\n")}
 \t<audio name="Audio Layer" id="999209204">
 \t\t<scenenode name="Master" id="999209205" factoryID="4" version="5">
 \t\t\t<flags>0</flags>
-\t\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>
+\t\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>
 \t\t\t<foldFlags>0</foldFlags>
 \t\t\t<baseFlags>524304</baseFlags>
 \t\t\t<parameter name="Properties" id="1" flags="8589938704"/>
 \t\t\t<parameter name="Object" id="2" flags="8589938704"/>
 \t\t</scenenode>
 \t\t<flags>0</flags>
-\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>
+\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>
 \t\t<foldFlags>0</foldFlags>
 \t\t<baseFlags>524304</baseFlags>
 \t\t<parameter name="Properties" id="1" flags="8589938704"/>
@@ -829,7 +872,7 @@ ${filterNodes.join("\n")}
 \t\t\t</parameter>
 \t\t</clip>
 \t\t<flags>0</flags>
-\t\t<timing in="0 1 1 0" out="1197196 120000 1 0" offset="0 1 1 0"/>
+\t\t<timing in="0 1 1 0" out="${lastFrameTicks} 120000 1 0" offset="0 1 1 0"/>
 \t\t<foldFlags>0</foldFlags>
 \t\t<baseFlags>524304</baseFlags>
 \t\t<parameter name="Properties" id="1" flags="8589938704"/>
@@ -850,7 +893,10 @@ function rationalFrameSpec(fps) {
   return { num: 100, den: r * 100, label: String(r) };
 }
 
+const VALID_FCP_FPS_LABELS = new Set(["2398", "24", "25", "2997", "30", "50", "5994", "60"]);
+
 function fcpxmlFormatName(width, height, frameSpec) {
+  if (!VALID_FCP_FPS_LABELS.has(frameSpec.label)) return "FFVideoFormatRateUndefined";
   if (width === 1280 && height === 720) return `FFVideoFormat720p${frameSpec.label}`;
   if (width === 1920 && height === 1080) return `FFVideoFormat1080p${frameSpec.label}`;
   if (width === 3840 && height === 2160) return `FFVideoFormat3840x2160p${frameSpec.label}`;
@@ -1018,10 +1064,11 @@ export function runFcpExport(job, opts = {}) {
   const fps = job.fps || 30;
   const videoPath = job.channels && job.channels.A ? resolveFile(job.channels.A) : null;
   let duration = 10;
-  if (typeof job.duration === "string" && job.duration.toLowerCase() === "auto" && videoPath && fs.existsSync(videoPath)) {
+  if (typeof job.duration === "string" && job.duration.toLowerCase() === "auto" && videoPath) {
     try {
       const info = probeMedia(videoPath);
       if (info && info.duration > 0) duration = info.duration;
+      else if (info && info.frameCount > 0) duration = info.frameCount / fps;
     } catch (_) { /* fall back to 10s */ }
   } else if (job._explicitDuration !== false && typeof job.duration === "number" && job.duration > 0) {
     duration = job.duration;

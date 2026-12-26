@@ -51,14 +51,20 @@ export function uploadRawFrame(ch, data, w, h, want16 = false) {
       gl.bindTexture(gl.TEXTURE_2D, slot.u16Tex);
     }
     if (needAlloc) {
+      const nextF16 = makeRT(w, h, true);
+      if (!nextF16) throw new Error(`Failed to allocate RGBA16F input target ${w}x${h} on channel ${ch}`);
+      gl.bindTexture(gl.TEXTURE_2D, slot.u16Tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, w, h, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, u16);
       freeRT(slot.f16RT);
-      slot.f16RT = makeRT(w, h, true);
-      if (!slot.f16RT) throw new Error(`Failed to allocate RGBA16F input target ${w}x${h} on channel ${ch}`);
+      slot.f16RT = nextF16;
     } else {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, u16);
     }
 
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    const hadScissor = gl.isEnabled(gl.SCISSOR_TEST);
+    if (hadBlend) gl.disable(gl.BLEND);
+    if (hadScissor) gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, slot.f16RT.fbo);
     gl.viewport(0, 0, w, h);
     gl.useProgram(progs.UNPACK16.prog);
@@ -67,6 +73,8 @@ export function uploadRawFrame(ch, data, w, h, want16 = false) {
     gl.uniform1i(U(progs.UNPACK16, "u_raw16"), 0);
     drawQuad();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (hadBlend) gl.enable(gl.BLEND);
+    if (hadScissor) gl.enable(gl.SCISSOR_TEST);
 
     slot.w = w;
     slot.h = h;
@@ -139,6 +147,15 @@ export function clearRawInput(ch) {
     S.rawH = 0;
     S.raw16 = false;
   }
+}
+
+export function swapRawInputs(a, b) {
+  const tmp = rawSlots[a];
+  rawSlots[a] = rawSlots[b];
+  rawSlots[b] = tmp;
+  const tt = targets.srcTex[a];
+  targets.srcTex[a] = targets.srcTex[b];
+  targets.srcTex[b] = tt;
 }
 
 export function clearAllRawInputs() {

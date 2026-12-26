@@ -44,6 +44,7 @@ export const hooks = {
   sizeCanvas: noop,
   setDock: noop,
   perfStop: noop,
+  perfClear: noop,
   clearPerfSrcAt: noop,
   setTransport: noop,
   loadStateFile: noop,

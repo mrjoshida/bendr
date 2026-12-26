@@ -95,7 +95,7 @@ void main(){
   if(u_kaleido>0.003){
     vec2 ctr = vec2(0.5) + vec2(u_kaleidoX, u_kaleidoY)*0.5;
     vec2 q = (uv - ctr) * vec2(u_res.x/u_res.y, 1.0);
-    float ang = atan(q.y, q.x) + u_kaleidoRot*3.14159;
+    float ang = ((abs(q.x) + abs(q.y)) > 1e-12 ? atan(q.y, q.x) : 0.0) + u_kaleidoRot*3.14159;
     float rad = length(q);
     float seg = 6.28318/max(2.0, floor(u_kaleidoN));
     ang = mod(ang, seg);

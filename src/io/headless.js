@@ -2,7 +2,7 @@
 import BI from "../interchange/index.js";
 import { CHANNELS, P, CLIST, MLIST } from "../core/params.js";
 import { createPrng } from "../core/prng.js";
-import { CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
+import { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
 import { getCanvas, getGL, hasFloatRT, getMaxTex } from "../gl/context.js";
@@ -18,7 +18,7 @@ import { mediaBin, mediaSettle } from "../sources/media_bin.js";
 import { applyTextObject } from "../sources/text.js";
 import { SRC, handleFile, applySourceSpec, syncChanInputUI, stopCam, sizePatCanvases } from "../sources/manager.js";
 import { PRESETS } from "../presets/builtins.js";
-import { captureState, serializePatch, restoreState, applyExtras, loadPreset, resetGlobals } from "../presets/serializer.js";
+import { captureState, serializePatch, restoreState, loadPatch as loadPatchState, applyExtras, loadPreset, resetGlobals } from "../presets/serializer.js";
 import { undo } from "../presets/undo.js";
 import { randomizeAll, randomizeSection } from "../presets/randomize.js";
 import { snapCapture } from "../capture/snapshots.js";
@@ -230,6 +230,38 @@ export function createHeadlessBridge() {
         hooks.refreshLayerUI();
         return true;
       }
+      if (k === "frameGuard") {
+        if (strictPrefix) {
+          throw new Error('frameGuard is global and cannot take channel prefix "' + ch + ':"');
+        }
+        const modes = ["free", "protected", "strict"];
+        const mode = typeof v === "string"
+          ? v.trim().toLowerCase()
+          : (Number.isInteger(Number(v)) && modes[Number(v)] ? modes[Number(v)] : null);
+        if (!mode || !modes.includes(mode)) throw new Error('Invalid frameGuard mode: ' + v);
+        setFrameGuard({ ...state.frameGuard, mode });
+        return true;
+      }
+      if (Object.prototype.hasOwnProperty.call(DISCRETE_SWITCHES, k)) {
+        if (strictPrefix) {
+          throw new Error('Discrete switch "' + k + '" is global and cannot take channel prefix "' + ch + ':"');
+        }
+        const spec = DISCRETE_SWITCHES[k];
+        if (spec.kind === "bool") {
+          const s = typeof v === "string" ? v.trim().toLowerCase() : null;
+          const bv = s !== null ? (s === "true" || s === "on" || s === "1") : (v === true || Number(v) >= 0.5);
+          state.switches[k] = bv;
+        } else {
+          const nv = Number(v);
+          if (!Number.isInteger(nv) || (spec.min !== undefined && nv < spec.min) || (spec.max !== undefined && nv > spec.max)) {
+            throw new Error('Invalid value for discrete switch "' + k + '": ' + v);
+          }
+          state.switches[k] = nv;
+        }
+        bumpParams();
+        hooks.refreshToggles();
+        return true;
+      }
       const c = ch || state.activeChan;
       if (k in state.mBase) {
         if (strictPrefix) {
@@ -272,6 +304,14 @@ export function createHeadlessBridge() {
     setSource: (ch, mode, o) => {
       const c = ch || "A", S = SRC[c];
       if (!S) return;
+      if (mode !== "cam") stopCam(c);
+      if (mode !== "file" && S.video) {
+        try { S.video.pause(); } catch (_) {}
+      }
+      if (mode !== "file" && mode !== "cam") {
+        S.still = false;
+        S.stillAnim = false;
+      }
       if (mode !== "raw") clearRawInput(c);
       S.mode = mode;
       S.name = mode;
@@ -283,11 +323,16 @@ export function createHeadlessBridge() {
     setSize: (w, h) => {
       state.procW = w;
       state.procH = h;
+      state.procAR = w / Math.max(1, h);
+      const big = Math.max(w, h);
+      targets.RING_N = big >= 3840 ? 6 : big >= 2560 ? 12 : big >= 1920 ? 20 : 30;
       allocRTs();
+      sizePatCanvases();
+      hooks.setThumbSize();
       const canvas = getCanvas();
       if (canvas) { canvas.width = w; canvas.height = h; }
     },
-    loadPatch: (st) => restoreState(JSON.parse(JSON.stringify(st))),
+    loadPatch: (st) => loadPatchState(JSON.parse(JSON.stringify(st))),
     savePatch: () => captureState(),
     pauseAtZero: async () => {
       for (const ch of CHANNELS) {
@@ -356,25 +401,37 @@ export function createHeadlessBridge() {
       let err = null;
       try {
         for (let i = 0; i < sess.total; i++) {
-          for (const ic of inChs) {
-            if (i === 0 && ic.initialUploaded) continue;
+          const toFetch = inChs.filter((ic) => !(i === 0 && ic.initialUploaded));
+          if (toFetch.length === 1) {
+            const ic = toFetch[0];
             const inUrl = `${cfg.pipeBase}/pipe/in/${cfg.jobId}/${ic.ch}/${i}`;
             const res = await fetch(inUrl, { headers: hdrs });
             if (res.status === 200) {
-              const ab = await res.arrayBuffer();
-              uploadRawFrame(ic.ch, ab, ic.w, ic.h, Boolean(ic.want16));
+              uploadRawFrame(ic.ch, await res.arrayBuffer(), ic.w, ic.h, Boolean(ic.want16));
             } else if (res.status !== 204) {
               throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
+            }
+          } else if (toFetch.length > 1) {
+            const fetched = await Promise.all(toFetch.map(async (ic) => {
+              const inUrl = `${cfg.pipeBase}/pipe/in/${cfg.jobId}/${ic.ch}/${i}`;
+              const res = await fetch(inUrl, { headers: hdrs });
+              if (res.status === 200) return { ic, ab: await res.arrayBuffer() };
+              if (res.status === 204) return { ic, ab: null };
+              throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
+            }));
+            for (const { ic, ab } of fetched) {
+              if (ab) uploadRawFrame(ic.ch, ab, ic.w, ic.h, Boolean(ic.want16));
             }
           }
           await stepRawSession(i);
           const px = readFrameBytes(Boolean(cfg.outWant16), false);
           lastFloat16 = px.float16;
           const outUrl = `${cfg.pipeBase}/pipe/out/${cfg.jobId}/${i}`;
+          // Wrap in Blob so Chromium transfers via shared-memory DataPipe instead of inline Mojo body chunks (~45x faster at 1080p).
           const outRes = await fetch(outUrl, {
             method: "POST",
             headers: { ...hdrs, "Content-Type": "application/octet-stream" },
-            body: px.bytes,
+            body: new Blob([px.bytes]),
           });
           if (!outRes.ok) {
             throw new Error(`Output pipe error (frame ${i}): ${outRes.status} ${await outRes.text()}`);
@@ -490,11 +547,11 @@ export function createHeadlessBridge() {
       setSyncSeed(seed);
       _seededRng = (getSyncSeed() !== null) ? createPrng(getSyncSeed()) : null;
     },
-    setFloat16: (on) => {
+    setFloat16: (on, opts) => {
       const next = Boolean(on) && hasFloatRT();
       if (state.floatRT !== next) {
         state.floatRT = next;
-        allocRTs();
+        if (!opts || opts.alloc !== false) allocRTs();
       }
       return state.floatRT;
     },
@@ -508,6 +565,7 @@ export function createHeadlessBridge() {
     },
     endRawRender: () => endRawSession(),
     renderAt: (t, dt) => {
+      const prevOffline = state.offline;
       state.offline = true;
       const canvas = getCanvas();
       if (canvas) { canvas.width = state.procW; canvas.height = state.procH; }
@@ -517,7 +575,7 @@ export function createHeadlessBridge() {
         renderFrame(t, dt || 1 / 30);
       } finally {
         Math.random = nativeRandom;
-        state.offline = false;
+        state.offline = prevOffline;
       }
     },
     grabPNG: () => {

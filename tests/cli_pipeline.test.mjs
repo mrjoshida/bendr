@@ -439,3 +439,65 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
 });
+
+test("--serve auto-generates auth token, blocks CSRF/Host rebinding, and enforces --work-dir sandbox", { skip: skipFull }, async () => {
+  const net = await import("node:net");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-serve-sec-"));
+  const child = spawn(process.execPath, [CLI, "--serve", "--port", "0", "--work-dir", dir], {
+    cwd: ROOT,
+    env: process.env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => { stderr += d.toString(); });
+  try {
+    const ready = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error(`--serve timeout:\n${stderr}`)), 30000);
+      child.stdout.on("data", (d) => {
+        buf += d.toString();
+        const nl = buf.indexOf("\n");
+        if (nl >= 0) { clearTimeout(timer); resolve(JSON.parse(buf.slice(0, nl))); }
+      });
+      child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`exited ${code}:\n${stderr}`)); });
+    });
+    assert.equal(ready.authGenerated, true);
+    assert.ok(typeof ready.authToken === "string" && ready.authToken.length >= 32);
+    const hdr = { Authorization: `Bearer ${ready.authToken}` };
+
+    assert.equal((await fetch(`${ready.url}/describe`)).status, 401);
+    assert.equal((await fetch(`${ready.url}/render`, {
+      method: "POST",
+      headers: { ...hdr, "Content-Type": "text/plain" },
+      body: JSON.stringify({ preset: "CLEAN FEED", png: "x.png" }),
+    })).status, 415);
+    assert.equal((await fetch(`${ready.url}/render`, {
+      method: "POST",
+      headers: { ...hdr, "Content-Type": "application/json", Origin: "https://evil.example" },
+      body: JSON.stringify({ preset: "CLEAN FEED", png: "x.png" }),
+    })).status, 403);
+    assert.equal((await fetch(`${ready.url}/render`, {
+      method: "POST",
+      headers: { ...hdr, "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "CLEAN FEED", png: "/tmp/bendr-escape-test.png" }),
+    })).status, 403);
+
+    const hostResp = await new Promise((resolve, reject) => {
+      const sock = net.createConnection({ host: "127.0.0.1", port: ready.port }, () => {
+        sock.write(`GET /describe HTTP/1.1\r\nHost: evil.example:${ready.port}\r\nAuthorization: Bearer ${ready.authToken}\r\nConnection: close\r\n\r\n`);
+      });
+      let out = "";
+      sock.on("data", (d) => { out += d.toString("ascii"); });
+      sock.on("end", () => resolve(out.split("\r\n")[0]));
+      sock.on("error", reject);
+    });
+    assert.ok(hostResp.includes("403"), `expected 403 on bad Host, got ${hostResp}`);
+
+    const exitP = new Promise((r) => child.once("exit", r));
+    assert.equal((await fetch(`${ready.url}/shutdown`, { method: "POST", headers: hdr })).status, 200);
+    assert.equal(await exitP, 0);
+  } finally {
+    try { child.kill("SIGKILL"); } catch (_) {}
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+});

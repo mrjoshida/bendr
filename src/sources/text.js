@@ -96,7 +96,7 @@ export function drawTextSource(S, t) {
   const body = (T.body || "").split("\n");
   if (body.length && body.join("").length) {
     const px = Math.max(4, T.size * H);
-    g.font = "bold " + px + "px " + FONTS[T.font];
+    g.font = "bold " + px + "px " + (FONTS[T.font] || FONTS.mono);
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillStyle = T.ink;

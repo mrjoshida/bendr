@@ -1,7 +1,7 @@
 /* Media probing, lockstep ffmpeg raw input frame pipes (video, ProRes, EXR/PNG sequences, stills), and unified ffmpeg output encoders. */
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 
 const STILL_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr", ".bmp", ".dpx"]);
 const SEQ_RE = /%0?\d*d/;
@@ -214,15 +214,24 @@ function capDims(w, h, maxTex) {
   };
 }
 
+function ffmpegFps(fps) {
+  const f = Number(fps) || 30;
+  if (Math.abs(f - 23.976) < 0.01) return "24000/1001";
+  if (Math.abs(f - 29.97) < 0.01) return "30000/1001";
+  if (Math.abs(f - 59.94) < 0.01) return "60000/1001";
+  if (Math.abs(f - Math.round(f)) < 1e-6) return String(Math.round(f));
+  return String(f);
+}
+
 function buildInputVf(targetW, targetH, scaled, fps, includeFps) {
   const parts = [];
-  if (includeFps && fps > 0) parts.push(`fps=${fps}`);
+  if (includeFps && fps > 0) parts.push(`fps=${ffmpegFps(fps)}`);
   if (scaled) parts.push(`scale=${targetW}:${targetH}:flags=lanczos+accurate_rnd+full_chroma_int`);
   parts.push("vflip");
   return parts.join(",");
 }
 
-function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
+function buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
   const pixFmt = want16 ? "rgba64le" : "rgba";
   const ffArgs = ["-hide_banner", "-loglevel", "error"];
   if (probe.isExr) ffArgs.push("-apply_trc", "iec61966_2_1");
@@ -238,13 +247,34 @@ function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec 
   ffArgs.push("-vf", buildInputVf(targetW, targetH, scaled, 0, false));
   if (want16) ffArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
   ffArgs.push("-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pixFmt, "pipe:1");
+  return { ffArgs, expected: targetW * targetH * (want16 ? 8 : 4) };
+}
 
-  const expected = targetW * targetH * (want16 ? 8 : 4);
+function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
+  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop);
   const buf = execFileSync("ffmpeg", ffArgs, { maxBuffer: Math.max(expected + 65536, 64 * 1024 * 1024) });
   if (buf.length < expected) {
     throw new Error(`ffmpeg decoded short still frame for "${probe.path}": expected ${expected} bytes, got ${buf.length}`);
   }
   return buf.subarray(0, expected);
+}
+
+function decodeSingleFrameAsync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
+  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop);
+  return new Promise((resolve, reject) => {
+    execFile("ffmpeg", ffArgs, { encoding: "buffer", maxBuffer: Math.max(expected + 65536, 64 * 1024 * 1024) }, (err, stdout, stderr) => {
+      if (err) {
+        const msg = stderr ? stderr.toString("utf8").trim() : err.message;
+        reject(new Error(`ffmpeg still decode failed for "${probe.path}": ${msg || err.message}`));
+        return;
+      }
+      if (!stdout || stdout.length < expected) {
+        reject(new Error(`ffmpeg decoded short still frame for "${probe.path}": expected ${expected} bytes, got ${stdout ? stdout.length : 0}`));
+        return;
+      }
+      resolve(stdout.subarray(0, expected));
+    });
+  });
 }
 
 /**
@@ -367,7 +397,8 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
   const fps = opts.fps || 30;
   const loop = Boolean(opts.loop);
   const maxTex = opts.maxTex || 8192;
-  const { w, h, scaled } = capDims(probe.width, probe.height, maxTex);
+  const targetMax = (opts.targetW > 0 && opts.targetH > 0) ? Math.max(opts.targetW, opts.targetH) : maxTex;
+  const { w, h, scaled } = capDims(probe.width, probe.height, Math.min(maxTex, targetMax));
   const frameBytes = w * h * (want16 ? 8 : 4);
 
   let reader = null;
@@ -375,6 +406,7 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
   let frame0Buf = null;
   let framesServed = 0;
   let heldCount = 0;
+  let expectedIdx = 0;
 
   const startStream = () => {
     if (probe.kind === "still") {
@@ -387,7 +419,7 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
     if (loop) ffArgs.push("-stream_loop", "-1");
     if (probe.kind === "sequence") {
       // Image sequences map 1:1 at the job's target fps (never resampled from ffprobe's dummy 25fps).
-      ffArgs.push("-framerate", String(fps));
+      ffArgs.push("-framerate", ffmpegFps(fps));
       if (probe.startNumber !== undefined) ffArgs.push("-start_number", String(probe.startNumber));
     }
     ffArgs.push("-i", probe.path);
@@ -410,22 +442,23 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
     loop,
     pipeKind: `${probe.kind}-${want16 ? "16bit" : "8bit"}`,
 
-    /** Decode a single frame at `timeSec` (for --png, --png-at, or --contact-sheet). */
-    decodeAt(timeSec = 0) {
+    /** Decode a single frame asynchronously at `timeSec` (for --png, --png-at, or --contact-sheet). */
+    async decodeAt(timeSec = 0) {
       if (probe.kind === "still") {
-        if (!stillBuf) stillBuf = decodeSingleFrameSync(probe, w, h, scaled, want16, 0, fps, loop);
+        if (!stillBuf) stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop);
         return stillBuf;
       }
       let t = Math.max(0, timeSec);
       if (probe.kind === "video" && probe.duration && probe.duration > 0) {
         t = loop ? (t % probe.duration) : Math.min(t, Math.max(0, probe.duration - 1 / fps));
       }
-      return decodeSingleFrameSync(probe, w, h, scaled, want16, t, fps, loop);
+      return await decodeSingleFrameAsync(probe, w, h, scaled, want16, t, fps, loop);
     },
 
     /** Start streaming from frame 0 and return frame 0's Buffer (so warmup & frame 0 share it). */
     async startAndGetFrame0() {
       startStream();
+      expectedIdx = 0;
       if (probe.kind === "still") {
         framesServed = 1;
         return stillBuf;
@@ -440,13 +473,22 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
     async getFrame(idx) {
       if (probe.kind === "still") {
         if (idx === 0) {
-          if (!stillBuf) stillBuf = decodeSingleFrameSync(probe, w, h, scaled, want16, 0, fps, loop);
+          if (!stillBuf) {
+            stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop);
+          }
+          if (framesServed === 0) framesServed = 1;
+          expectedIdx = 1;
           return stillBuf;
         }
         heldCount++;
+        expectedIdx = idx + 1;
         return null;
       }
       if (!reader) await this.startAndGetFrame0();
+      if (idx !== expectedIdx) {
+        throw new Error(`Non-sequential frame request on channel ${ch}: expected ${expectedIdx}, got ${idx}`);
+      }
+      expectedIdx = idx + 1;
       if (idx === 0 && frame0Buf) {
         const b = frame0Buf;
         frame0Buf = null;
@@ -478,6 +520,7 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
     close() {
       if (reader) { reader.close(); reader = null; }
       frame0Buf = null;
+      expectedIdx = 0;
     },
   };
 }
@@ -541,7 +584,7 @@ export function createOutputWriters(job, sess, probeMap = {}) {
       "-y", "-hide_banner", "-loglevel", "error",
       "-f", "rawvideo", "-pix_fmt", pixFmt,
       "-s", `${sess.width}x${sess.height}`,
-      "-r", String(sess.fps),
+      "-r", ffmpegFps(sess.fps),
       "-i", "pipe:0",
     ];
     if (flipFilter) ffArgs.push("-vf", flipFilter);
@@ -556,7 +599,7 @@ export function createOutputWriters(job, sess, probeMap = {}) {
       "-y", "-hide_banner", "-loglevel", "error",
       "-f", "rawvideo", "-pix_fmt", pixFmt,
       "-s", `${sess.width}x${sess.height}`,
-      "-r", String(sess.fps),
+      "-r", ffmpegFps(sess.fps),
       "-i", "pipe:0",
     ];
     if (audio) {
@@ -571,6 +614,7 @@ export function createOutputWriters(job, sess, probeMap = {}) {
       "-c:v", "libx264",
       "-preset", "fast",
       "-crf", "16",
+      "-x264-params", "no-mbtree=1:rc-lookahead=0",
       "-pix_fmt", "yuv420p",
       "-colorspace", "bt709",
       "-color_primaries", "bt709",
@@ -591,7 +635,7 @@ export function createOutputWriters(job, sess, probeMap = {}) {
       "-y", "-hide_banner", "-loglevel", "error",
       "-f", "rawvideo", "-pix_fmt", pixFmt,
       "-s", `${sess.width}x${sess.height}`,
-      "-r", String(sess.fps),
+      "-r", ffmpegFps(sess.fps),
       "-i", "pipe:0",
     ];
     if (audio) {

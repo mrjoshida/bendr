@@ -291,6 +291,7 @@ export function validateJobSpec(job, opts = {}) {
   }
 
   // Params validation against canonical schema
+  const allowFcpVirtual = Boolean(opts.allowFcpVirtual || job.exportFcpMoef || job.exportFcpxmlRig);
   const params = job.params || [];
   for (const p of params) {
     if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, p.key)) {
@@ -298,6 +299,34 @@ export function validateJobSpec(job, opts = {}) {
         throw new Error(`Discrete mixer key "${p.key}" is global and cannot take channel prefix "${p.ch}:"`);
       }
       parseDiscreteValue(p.key, p.val, false);
+      continue;
+    }
+    if (p.key === "frameGuard") {
+      if (p.hasPrefix) throw new Error(`frameGuard is global and cannot take channel prefix "${p.ch}:"`);
+      const ok = (p.val === 0 || p.val === 1 || p.val === 2 || p.val === "free" || p.val === "protected" || p.val === "strict");
+      if (!ok) throw new Error(`Invalid frameGuard value: ${p.val}`);
+      continue;
+    }
+    if (allowFcpVirtual && (p.key === "gradePalettePreset" || p.key === "gradePalPreset" || p.key === "genShape" || p.key === "genWave" || p.key === "genCol")) {
+      if (!Number.isFinite(Number(p.val))) throw new Error(`Non-numeric value for parameter ${p.key}: ${p.val}`);
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(DISCRETE_SWITCHES, p.key)) {
+      if (p.hasPrefix) {
+        throw new Error(`Discrete switch "${p.key}" is global and cannot take channel prefix "${p.ch}:"`);
+      }
+      const spec = DISCRETE_SWITCHES[p.key];
+      if (spec.kind === "bool") {
+        const s = typeof p.val === "string" ? p.val.trim().toLowerCase() : null;
+        const ok = typeof p.val === "boolean" || p.val === 0 || p.val === 1
+          || (s !== null && (s === "true" || s === "false" || s === "on" || s === "off" || s === "0" || s === "1"));
+        if (!ok) throw new Error(`Invalid boolean value for discrete switch "${p.key}": ${p.val}`);
+      } else {
+        const nv = Number(p.val);
+        if (!Number.isInteger(nv) || (spec.min !== undefined && nv < spec.min) || (spec.max !== undefined && nv > spec.max)) {
+          throw new Error(`Invalid value for discrete switch "${p.key}": ${p.val}`);
+        }
+      }
       continue;
     }
     const def = P[p.key];
@@ -363,6 +392,9 @@ export function validateJobSpec(job, opts = {}) {
     if (opts.probe !== false) {
       probedChannels[ch] = probeMedia(resolved, opts.probeCache || null);
     } else {
+      if (!/%0?\d*d/.test(resolved) && !fs.existsSync(resolved)) {
+        throw new Error(`Media file not found for channel ${ch}: ${src}`);
+      }
       probedChannels[ch] = { path: resolved };
     }
   }

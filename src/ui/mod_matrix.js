@@ -232,7 +232,9 @@ export function openModMenu(ev, p) {
       const row = document.createElement("div");
       row.className = "mmrow existing";
       const nm = modState.MODSRC.find((x) => x.id === r.src);
-      row.innerHTML = "<span>\u25cf " + (nm ? nm.name : r.src) + "</span>";
+      const sp = document.createElement("span");
+      sp.textContent = "\u25cf " + (nm ? nm.name : r.src);
+      row.appendChild(sp);
       const amt = document.createElement("input");
       amt.type = "range"; amt.min = -1; amt.max = 1; amt.step = 0.01; amt.value = r.amt;
       amt.addEventListener("input", () => {
