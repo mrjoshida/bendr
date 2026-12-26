@@ -19,24 +19,25 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const CLI = path.join(ROOT, "cli/bendr-render.js");
 
-test("dist/fcp_mapping.json covers all 15 FxPlug 4 plugins and v39 parity params", () => {
+test("dist/fcp_mapping.json covers all 7 core stateless FxPlug 4 plugins and v39 parity params", () => {
   const map = loadFcpMapping();
-  assert.equal(map.counts.plugins, 15);
-  assert.equal(Object.keys(map.plugins).length, 15);
-  assert.ok(map.counts.fcpTotalParams >= 380, `expected >=380 FCP controls, got ${map.counts.fcpTotalParams}`);
-  assert.ok(map.counts.mappedBendrKeys >= 340, `expected >=340 mapped BENDR keys, got ${map.counts.mappedBendrKeys}`);
+  assert.equal(map.counts.plugins, 7);
+  assert.equal(Object.keys(map.plugins).length, 7);
+  assert.ok(map.counts.fcpTotalParams >= 190, `expected >=190 FCP controls, got ${map.counts.fcpTotalParams}`);
+  assert.ok(map.counts.mappedBendrKeys >= 175, `expected >=175 mapped BENDR keys, got ${map.counts.mappedBendrKeys}`);
 
-  // All 15 plugins have valid UUIDs and unique ascending signalOrder
+  // All 7 core plugins have valid UUIDs, effect type, and unique ascending signalOrder
   const orders = new Set();
   for (const pl of Object.values(map.plugins)) {
     assert.match(pl.uuid, /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i);
-    assert.ok(pl.signalOrder >= 0 && pl.signalOrder < 15);
+    assert.equal(pl.type, "effect");
+    assert.ok(pl.signalOrder >= 0 && pl.signalOrder < 7);
     assert.ok(!orders.has(pl.signalOrder), `duplicate signalOrder ${pl.signalOrder}`);
     orders.add(pl.signalOrder);
     assert.ok(pl.paramCount > 0, `${pl.name} has 0 params`);
   }
 
-  // Verify v39 parity & BENDR Grade mappings
+  // Verify v39 parity & core 7 mappings
   assert.equal(map.paramMap.gradeMix.plugin, "BENDR Grade");
   assert.equal(map.paramMap.gradeContrast.plugin, "BENDR Grade");
   assert.equal(map.paramMap.gradePalMethod.plugin, "BENDR Grade");
@@ -46,20 +47,15 @@ test("dist/fcp_mapping.json covers all 15 FxPlug 4 plugins and v39 parity params
   assert.equal(map.paramMap.grainModel.plugin, "BENDR CRT");
   assert.equal(map.paramMap.grainSize.plugin, "BENDR CRT");
   assert.equal(map.paramMap.grainChroma.plugin, "BENDR CRT");
-  assert.equal(map.paramMap.mixAlphaLaw.plugin, "BENDR Transition");
-  assert.equal(map.paramMap.edgeMode.plugin, "BENDR Spatial");
-  assert.equal(map.paramMap.scanLines.plugin, "BENDR Scan");
-  assert.equal(map.paramMap.scanSamples.plugin, "BENDR Scan");
-  assert.equal(map.paramMap.fbAuto.plugin, "BENDR Feedback");
-  assert.equal(map.paramMap.delayF.plugin, "BENDR Feedback");
-  assert.equal(map.paramMap.wipeBordCol.transform.op, "scaleInt");
-  assert.equal(map.paramMap.genShape.plugin, "BENDR Synth");
-  assert.equal(map.paramMap.genWave.plugin, "BENDR Synth");
-  assert.equal(map.paramMap.genCol.plugin, "BENDR Synth");
   assert.equal(map.paramMap.grain.bendrMaster, true);
   assert.equal(map.paramMap.gradeContrast.bendrMaster, true);
   assert.equal(map.paramMap.tear.bendrMaster, false);
   assert.equal(map.paramMap.osdMode.bendrDefault, 1);
+
+  // Stateful/temporal stages are explicitly categorized for headless baking
+  assert.equal(map.unmapped.fbAmount.reason, "statefulHeadlessOnly");
+  assert.equal(map.unmapped.mosh.reason, "statefulHeadlessOnly");
+  assert.equal(map.unmapped.scanAmt.reason, "statefulHeadlessOnly");
 });
 
 test("transformValueForFcp converts menu offsets, scaled colors, and toggles accurately", () => {
@@ -67,10 +63,9 @@ test("transformValueForFcp converts menu offsets, scaled colors, and toggles acc
   assert.equal(transformValueForFcp(1, map.paramMap.gradePalMethod), 0);
   assert.equal(transformValueForFcp(2, map.paramMap.gradePalMethod), 1);
   assert.equal(transformValueForFcp(5, map.paramMap.gradePalMethod), 4);
-  assert.equal(transformValueForFcp(0.5, map.paramMap.wipeBordCol), 4);
-  assert.equal(transformValueForFcp(1.0, map.paramMap.wipeBordCol), 7);
-  assert.equal(transformValueForFcp(true, map.paramMap.wipeInv), 1);
-  assert.equal(transformValueForFcp(0, map.paramMap.wipeInv), 0);
+  assert.equal(transformValueForFcp(true, { transform: { op: "boolToInt" }, fcpType: "toggle", fcpMin: 0, fcpMax: 1 }), 1);
+  assert.equal(transformValueForFcp(0, { transform: { op: "boolToInt" }, fcpType: "toggle", fcpMin: 0, fcpMax: 1 }), 0);
+  assert.equal(transformValueForFcp(0.5, { transform: { op: "scaleInt", factor: 7 }, fcpType: "menu", fcpMin: 0, fcpMax: 7 }), 4);
 });
 
 test("smart CRT vs Optics routing avoids double-application and unwanted CRT stacking", () => {
@@ -107,15 +102,15 @@ test("smart CRT vs Optics routing avoids double-application and unwanted CRT sta
   assert.equal(crtAnalysis.coverageRatio, 1);
 });
 
-test("multi-plugin signal chain ordering and unmapped coverage reporting", () => {
+test("multi-plugin signal chain ordering and unmapped stateful coverage reporting", () => {
   const analysis = analyzeFcpExport({
     fcpName: "Test & Rig <v1>",
     params: [
       { key: "scanlines", val: 0.4, ch: "A", hasPrefix: false },
       { key: "gradeContrast", val: 1.3, ch: "A", hasPrefix: false },
       { key: "chromaBleed", val: 0.5, ch: "A", hasPrefix: false },
-      { key: "kaleido", val: 1, ch: "A", hasPrefix: false },
-      { key: "edgeMode", val: 2, ch: "A", hasPrefix: false },
+      { key: "pixelSort", val: 0.7, ch: "A", hasPrefix: false },
+      { key: "fbAmount", val: 0.8, ch: "A", hasPrefix: false },
       { key: "txtSize", val: 0.8, ch: "A", hasPrefix: false },
       { key: "tear", val: 0.4, ch: "B", hasPrefix: true },
     ],
@@ -128,9 +123,10 @@ test("multi-plugin signal chain ordering and unmapped coverage reporting", () =>
 
   assert.deepEqual(
     analysis.activePlugins.map((p) => p.name),
-    ["BENDR Spatial", "BENDR VHS", "BENDR Grade", "BENDR CRT"]
+    ["BENDR VHS", "BENDR Corrupt", "BENDR Grade", "BENDR CRT"]
   );
   assert.equal(analysis.needsHeadlessBake, true);
+  assert.ok(analysis.unmappedActiveParams.some((u) => u.key === "fbAmount" && u.reason === "statefulHeadlessOnly"));
   assert.ok(analysis.unmappedActiveParams.some((u) => u.key === "txtSize" && u.reason === "textShapes"));
   assert.ok(analysis.unmappedActiveParams.some((u) => u.key === "B:tear" && u.reason === "multiChannelInput"));
   assert.ok(analysis.unmappedAutomationKeys.some((u) => u.key === "B:tear"));
@@ -139,11 +135,11 @@ test("multi-plugin signal chain ordering and unmapped coverage reporting", () =>
   const moef = buildCompoundMoefXml(analysis, { width: 1920, height: 1080, fps: 24 });
   assert.ok(moef.includes('<ozml version="5.11">'));
   assert.ok(moef.includes("Test &amp; Rig &lt;v1&gt;"));
-  assert.ok(moef.includes('id="10010" factoryID="7" pluginUUID="F7A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A76"'));
-  assert.ok(moef.includes('id="10011" factoryID="7" pluginUUID="B4C2D1E0-4567-4890-ABCD-EF0123456780"'));
+  assert.ok(moef.includes('id="10010" factoryID="7" pluginUUID="B4C2D1E0-4567-4890-ABCD-EF0123456780"'));
+  assert.ok(moef.includes('id="10011" factoryID="7" pluginUUID="C3A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A7A"'));
   assert.ok(moef.includes('id="10012" factoryID="7" pluginUUID="F9A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A78"'));
   assert.ok(moef.includes('id="10013" factoryID="7" pluginUUID="B4C2D1E0-4567-4890-ABCD-EF0123456781"'));
-  assert.ok(moef.includes('name="Spatial - Edge Mode"'));
+  assert.ok(moef.includes('name="Corrupt - Pixel Sort"'));
   assert.ok(moef.includes('name="Grade - Contrast"'));
 
   // Validate FCPXML v1.11 rig XML + keyframes
@@ -160,8 +156,8 @@ test("multi-plugin signal chain ordering and unmapped coverage reporting", () =>
 test("--describe fcp and zero-browser CLI --export-fcp-moef / --export-fcpxml-rig end-to-end", () => {
   const desc = describeEngine("fcp");
   assert.equal(desc.ok, true);
-  assert.equal(desc.counts.plugins, 15);
-  assert.equal(desc.plugins.length, 15);
+  assert.equal(desc.counts.plugins, 7);
+  assert.equal(desc.plugins.length, 7);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-fcp-export-"));
   try {
@@ -223,7 +219,7 @@ test("runFcpExport returns XML strings directly for HTTP API usage without writi
   assert.equal(res.coverage.activePlugins[0].name, "BENDR Grade");
 });
 
-test("adversarial regressions: default sync, FCPXML DTD <video>, .motr exclusion, URL encoding, 4K format, sorted keyframes, string params", () => {
+test("adversarial regressions: default sync, FCPXML DTD <video>, URL encoding, 4K format, sorted keyframes, string params", () => {
   // 1. Non-neutral FxPlug default sync prevents BENDR CRT bloom=0.3 / outModel=1 bleed on CLEAN FEED
   const cleanRes = runFcpExport({ preset: "CLEAN FEED" }, { returnXml: true });
   const crt = cleanRes.coverage.activePlugins.find((p) => p.name === "BENDR CRT");
@@ -238,13 +234,12 @@ test("adversarial regressions: default sync, FCPXML DTD <video>, .motr exclusion
   assert.ok(!cleanRes.fcpxmlXml.includes("<gap"));
   assert.ok(cleanRes.fcpxmlXml.includes("<video "));
 
-  // 3. Transition (.motr) is never mounted inside <filter-video>
+  // 3. Multi-channel / transition params cleanly flag needsHeadlessBake without emitting .motr
   const transRes = runFcpExport({
     params: [{ key: "abMix", val: 0.5, ch: "A", hasPrefix: false }],
   }, { returnXml: true });
   assert.equal(transRes.coverage.needsHeadlessBake, true);
   assert.ok(!transRes.fcpxmlXml.includes(".motr"));
-  assert.ok(transRes.warnings.some((w) => w.includes("BENDR Transition")));
 
   // 4. 4K UHD format name, special chars (#, %) in file:// URL, and unsorted/duplicate keyframe normalization
   const specialAnalysis = analyzeFcpExport({
@@ -269,4 +264,20 @@ test("adversarial regressions: default sync, FCPXML DTD <video>, .motr exclusion
   const kf2 = xml4k.indexOf('time="4800/2400s" value="0.7"');
   assert.ok(kf0 > 0 && kf2 > kf0, "keyframes must be sorted ascending and deduplicated to last value per frame");
   assert.ok(!xml4k.includes('value="0.9"'), "duplicate frame keyframe should be deduplicated");
+
+  // 5. Stacking BENDR Optics + BENDR CRT must zero BENDR Optics's built-in vignette=0.3 so vignette never double-applies
+  const bothRes = runFcpExport({
+    params: [
+      { key: "scanlines", val: 0.5, ch: "A", hasPrefix: false },
+      { key: "lensCA", val: 0.35, ch: "A", hasPrefix: false },
+      { key: "vignette", val: 0.25, ch: "A", hasPrefix: false },
+    ],
+  }, { returnXml: true });
+  const optPl = bothRes.coverage.activePlugins.find((p) => p.name === "BENDR Optics");
+  const crtPl = bothRes.coverage.activePlugins.find((p) => p.name === "BENDR CRT");
+  assert.ok(optPl && crtPl, "both Optics and CRT should be active");
+  const optVig = optPl.overrides.find((o) => o.enumCase === "vignette");
+  const crtVig = crtPl.overrides.find((o) => o.enumCase === "vignette");
+  assert.ok(optVig && optVig.fcpValue === 0 && optVig.fromDefaultSync, "BENDR Optics vignette must be zeroed when CRT owns vignette");
+  assert.ok(crtVig && Math.abs(crtVig.fcpValue - 0.25) < 1e-5, "BENDR CRT owns vignette=0.25");
 });

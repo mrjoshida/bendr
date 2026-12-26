@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Generates dist/fcp_mapping.json: the canonical crosswalk between BENDR's
- * parameter/discrete schema (dist/params_schema.json) and the 15 native
- * Final Cut Pro FxPlug 4 plugins in bendr-fcp.
+ * parameter/discrete schema (dist/params_schema.json) and the 7 core stateless
+ * Final Cut Pro FxPlug 4 plugins in bendr-fcp (BENDRService.pluginkit).
  *
  * Usage:
  *   node scripts/build_fcp_mapping.mjs [--fcp-dir ../bendr-fcp] [--out dist/fcp_mapping.json]
@@ -16,64 +16,27 @@ const ROOT = path.resolve(HERE, "..");
 
 const GROUP_UUID = "B4C2D1E0-4567-4890-ABCD-EF0123456789";
 
-// Canonical BENDR signal-chain order for stacking FxPlug filters in FCP
+// Canonical BENDR signal-chain order for the 7 stateless FxPlug 4 effects in BENDRService.pluginkit
 const SIGNAL_ORDER = [
-  "BENDR Synth",
-  "BENDR Spatial",
-  "BENDR Feedback",
   "BENDR VHS",
   "BENDR Colour",
   "BENDR Corrupt",
   "BENDR Signal Lab",
-  "BENDR Flow",
-  "BENDR Melt",
-  "BENDR Scan",
-  "BENDR Dirty",
-  "BENDR Transition",
   "BENDR Grade",
   "BENDR Optics",
   "BENDR CRT",
 ];
 
 // Explicit BENDR param/switch name -> { plugin, enumCase, transform? } overrides
-// Handles naming aliases, discrete switches, and primary ownership for shared params
 const EXPLICIT_ALIASES = {
-  // Synth discrete switches
-  genShape: { plugin: "BENDR Synth", enumCase: "shape" },
-  genWave: { plugin: "BENDR Synth", enumCase: "wave" },
-  genCol: { plugin: "BENDR Synth", enumCase: "colmode" },
-  // Feedback aliases
-  delayF: { plugin: "BENDR Feedback", enumCase: "delayFrames" },
   // Grade palette preset (virtual/export knob)
   gradePalettePreset: { plugin: "BENDR Grade", enumCase: "gradePalettePreset" },
-  // Transition value transforms (0..1 -> 0..7 menu)
-  wipeBordCol: { plugin: "BENDR Transition", enumCase: "wipeBordCol", transform: { op: "scaleInt", factor: 7 } },
-  mixKeyEdgeCol: { plugin: "BENDR Transition", enumCase: "mixKeyEdgeCol", transform: { op: "scaleInt", factor: 7 } },
   // Grade palette method transform (BENDR 1..5 -> FCP 0..4 popup)
   gradePalMethod: { plugin: "BENDR Grade", enumCase: "gradePalMethod", transform: { op: "offsetInt", delta: -1, min: 0, max: 4 } },
 };
 
 // Preferred primary plugin when multiple FCP plugins expose the same BENDR parameter
 const PREFERRED_OWNER = {
-  // Spatial owns framing / geometry / mirror / kaleidoscope (avoids double-transform with Feedback)
-  srcZoom: "BENDR Spatial",
-  srcX: "BENDR Spatial",
-  srcY: "BENDR Spatial",
-  srcRot: "BENDR Spatial",
-  flipMode: "BENDR Spatial",
-  mirrorMode: "BENDR Spatial",
-  multiN: "BENDR Spatial",
-  edgeMode: "BENDR Spatial",
-  kaleido: "BENDR Spatial",
-  kaleidoN: "BENDR Spatial",
-  kaleidoRot: "BENDR Spatial",
-  kaleidoX: "BENDR Spatial",
-  kaleidoY: "BENDR Spatial",
-  shake: "BENDR Spatial",
-  shakeRate: "BENDR Spatial",
-  // Flow owns meltDir / meltGate when both Flow and Melt expose them; Melt owns edge* + meltMode/meltZoom/meltSoft/meltHue
-  meltDir: "BENDR Flow",
-  meltGate: "BENDR Flow",
   // Optics owns pure lens/HUD/film effects; CRT owns display + shared CRT/Optics defaults (with dynamic Optics fallback in exporter)
   lensCA: "BENDR Optics",
   lensStreak: "BENDR Optics",
@@ -95,14 +58,13 @@ const PREFERRED_OWNER = {
   grainSize: "BENDR CRT",
   grainChroma: "BENDR CRT",
   osdShow: "BENDR CRT",
-  osdGlow: "BENDR CRT",
 };
 
 // Parameters shared between BENDR CRT and BENDR Optics that can route cleanly to
 // BENDR Optics when no CRT-exclusive display controls are active.
 const CRT_OPTICS_SHARED = [
   "bloom", "bloomRad", "halation", "vignette", "dust", "scratches",
-  "grain", "grainModel", "grainSize", "grainChroma", "osdShow", "osdGlow",
+  "grain", "grainModel", "grainSize", "grainChroma", "osdShow",
 ];
 
 function parseArgs(argv) {
@@ -230,11 +192,16 @@ function parseSwiftPluginParams(fcpDir, pluginName) {
 function classifyUnmapped(key, section) {
   if (section === "layers" || /^lay/.test(key)) return "layerStack";
   if (section === "mixer2" || section === "mixerM" || /^busSrc/.test(key) || /2$|M$/.test(key)) return "multiChannelMixer";
+  if (section === "mixer") {
+    if (/^(edge|melt)/.test(key)) return "statefulHeadlessOnly";
+    return "multiChannelMixer";
+  }
+  if (section === "feedback" || section === "flow" || section === "scan" || section === "time" || /^melt/.test(key)) return "statefulHeadlessOnly";
+  if (section === "frame" || section === "gen") return "spatialOrSynthHeadlessOnly";
   if (section === "txt") return "textShapes";
   if (section === "field" || /^il[A-Z]/.test(key) || (/^field/.test(key) && section !== "lab")) return "interlaceField";
   if (section === "codec" || /^codec/.test(key)) return "codecSim";
   if (section === "key" || section === "keyer") return "channelKeyer";
-  if (section === "time") return "timeBase";
   if (section === "audio") return "audioReactive";
   return "noNativePlugin";
 }
@@ -245,8 +212,8 @@ function run() {
   const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
 
   const pluginList = parseMakeTemplatesPlugins(fcpDir);
-  if (pluginList.length !== 15) {
-    throw new Error(`Expected 15 plugins in bendr-fcp/Scripts/make_templates.py, found ${pluginList.length}`);
+  if (pluginList.length !== 7) {
+    throw new Error(`Expected 7 core plugins in bendr-fcp/Scripts/make_templates.py, found ${pluginList.length}`);
   }
 
   const plugins = {};
@@ -310,18 +277,6 @@ function run() {
       values: spec.values || null,
     });
   }
-  // Ensure virtual synth mode switches (genMode.A -> genShape / genWave / genCol) are included
-  for (const [k, def] of [["genShape", 0], ["genWave", 0], ["genCol", 0]]) {
-    if (!bendrKeys.some((x) => x.key === k)) {
-      bendrKeys.push({
-        key: k,
-        kind: "virtual",
-        section: "gen",
-        master: false,
-        default: def,
-      });
-    }
-  }
 
   const paramMap = {};
   const unmapped = {};
@@ -358,6 +313,8 @@ function run() {
           name: c.param.name,
           type: c.param.type,
           default: c.param.default,
+          min: c.param.min,
+          max: c.param.max,
         }));
     }
 
