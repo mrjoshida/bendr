@@ -352,6 +352,8 @@ export function analyzeFcpExport(job, opts = {}) {
           fcpName: optAlt.name,
           fcpType: optAlt.type,
           fcpDefault: optAlt.default,
+          ...(optAlt.min !== undefined ? { fcpMin: optAlt.min } : {}),
+          ...(optAlt.max !== undefined ? { fcpMax: optAlt.max } : {}),
         };
       }
     }
@@ -420,26 +422,66 @@ export function analyzeFcpExport(job, opts = {}) {
 
   // Sync non-neutral FxPlug defaults on every active plugin so built-in plugin defaults
   // (e.g., BENDR CRT bloom=0.3 / outModel=1, BENDR Optics vignette=0.3) never bleed into
-  // exported looks when BENDR's resolved value is neutral/different.
+  // exported looks, AND zero out overlapping secondary controls (e.g., BENDR Optics vignette
+  // when both BENDR Optics and BENDR CRT are stacked) so shared effects are never double-applied.
   for (const [bKey, rawEntry] of Object.entries(mapping.paramMap)) {
     const entry = resolveEffectiveMapping(bKey);
-    if (!entry || !perPlugin.has(entry.plugin)) continue;
-    const bucket = perPlugin.get(entry.plugin);
-    if (Object.prototype.hasOwnProperty.call(bucket.overrides, entry.enumCase)) continue;
-    const resolvedVal = (bKey in resolved.values) ? resolved.values[bKey] : entry.bendrDefault;
-    const fcpVal = transformValueForFcp(resolvedVal, entry);
-    if (Math.abs(fcpVal - entry.fcpDefault) > 1e-5) {
-      bucket.overrides[entry.enumCase] = fcpVal;
-      bucket.overrideList.push({
-        bendrKey: bKey,
-        bendrValue: resolvedVal,
-        paramID: entry.paramID,
-        enumCase: entry.enumCase,
-        fcpName: entry.fcpName,
-        fcpType: entry.fcpType,
-        fcpValue: fcpVal,
-        fromDefaultSync: true,
-      });
+    if (!entry) continue;
+    // 1. Primary owner default sync
+    if (perPlugin.has(entry.plugin)) {
+      const bucket = perPlugin.get(entry.plugin);
+      if (!Object.prototype.hasOwnProperty.call(bucket.overrides, entry.enumCase)) {
+        const resolvedVal = (bKey in resolved.values) ? resolved.values[bKey] : entry.bendrDefault;
+        const fcpVal = transformValueForFcp(resolvedVal, entry);
+        if (Math.abs(fcpVal - entry.fcpDefault) > 1e-5) {
+          bucket.overrides[entry.enumCase] = fcpVal;
+          bucket.overrideList.push({
+            bendrKey: bKey,
+            bendrValue: resolvedVal,
+            paramID: entry.paramID,
+            enumCase: entry.enumCase,
+            fcpName: entry.fcpName,
+            fcpType: entry.fcpType,
+            fcpValue: fcpVal,
+            fromDefaultSync: true,
+          });
+        }
+      }
+    }
+    // 2. Neutralize non-primary alternate owners if BOTH primary and alternate plugins are active
+    const SECONDARY_BYPASS_ZERO_KEYS = new Set([
+      "bloom", "halation", "vignette", "dust", "scratches", "grain", "osdShow", "osdGlow",
+    ]);
+    const altList = [
+      ...(rawEntry.alternateOwners || []),
+      ...(entry.plugin !== rawEntry.plugin ? [{
+        plugin: rawEntry.plugin,
+        paramID: rawEntry.paramID,
+        enumCase: rawEntry.enumCase,
+        name: rawEntry.fcpName,
+        type: rawEntry.fcpType,
+        default: rawEntry.fcpDefault,
+      }] : []),
+    ];
+    for (const alt of altList) {
+      if (alt.plugin === entry.plugin || !perPlugin.has(alt.plugin)) continue;
+      const altBucket = perPlugin.get(alt.plugin);
+      if (Object.prototype.hasOwnProperty.call(altBucket.overrides, alt.enumCase)) continue;
+      const rawNeutral = SECONDARY_BYPASS_ZERO_KEYS.has(bKey) ? 0 : getCanonicalDefault(bKey);
+      const neutralVal = transformValueForFcp(rawNeutral, { ...rawEntry, fcpDefault: alt.default, fcpType: alt.type });
+      if (Math.abs(neutralVal - alt.default) > 1e-5) {
+        altBucket.overrides[alt.enumCase] = neutralVal;
+        altBucket.overrideList.push({
+          bendrKey: bKey,
+          bendrValue: rawNeutral,
+          paramID: alt.paramID,
+          enumCase: alt.enumCase,
+          fcpName: alt.name,
+          fcpType: alt.type,
+          fcpValue: neutralVal,
+          fromDefaultSync: true,
+        });
+      }
     }
   }
 

@@ -286,7 +286,7 @@ In addition to upstream `BENDR_API` and `BENDR_INTERCHANGE`, this fork exposes a
 
 Every `npm run build` emits `dist/params_schema.json` containing the build `version`, `sections`, all 493 `params` (`id`, `label`, `section`, `scope`, `min`, `max`, `default`), default `discrete` switches, the 32 `cliDiscrete` mixer/routing specs, and all 103 built-in `presets`. External scripts and agents can import this JSON directly or query subsets via `node cli/bendr-render.js --describe [filter]`.
 
-`dist/fcp_mapping.json` (regenerated via `npm run build:fcp-map`) provides the canonical crosswalk between BENDR's schema and all 15 native Final Cut Pro FxPlug 4 plugins in `bendr-fcp` (`--describe fcp`), powering zero-browser `--export-fcp-moef` and `--export-fcpxml-rig` exports.
+`dist/fcp_mapping.json` (regenerated via `npm run build:fcp-map`) provides the canonical crosswalk between BENDR's schema and all 7 core stateless Final Cut Pro FxPlug 4 plugins in `bendr-fcp` (`BENDRService.pluginkit`, `--describe fcp`), powering zero-browser `--export-fcp-moef` and `--export-fcpxml-rig` exports.
 
 ### Fork parameters & migration
 
