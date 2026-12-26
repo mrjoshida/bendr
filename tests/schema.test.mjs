@@ -11,6 +11,7 @@ test("src/core/params.js & dist/params_schema.json expose valid schema", async (
   const { BENDR_VERSION } = await import("../src/core/version.js");
   const { SECTIONS, PDEF, P, PLIST, CLIST, MLIST, buildParamsSchema } = await import("../src/core/params.js");
   const { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS } = await import("../src/core/discrete.js");
+  const { PRESETS } = await import("../src/presets/builtins.js");
 
   assert.equal(BENDR_VERSION, "v39.0");
   assert.ok(SECTIONS.length >= 25);
@@ -39,7 +40,9 @@ test("src/core/params.js & dist/params_schema.json expose valid schema", async (
   assert.equal(schema.version, BENDR_VERSION);
   assert.equal(schema.params.length, PLIST.length);
   assert.equal(Object.keys(schema.cliDiscrete).length, 32);
-  assert.deepEqual(schema, buildParamsSchema({ discrete: DISCRETE_SWITCHES, cliDiscrete: CLI_DISCRETE_SPECS }));
+  const presets = PRESETS.map((p, index) => ({ index, name: p[0] }));
+  assert.deepEqual(schema, buildParamsSchema({ discrete: DISCRETE_SWITCHES, cliDiscrete: CLI_DISCRETE_SPECS, presets }));
+  assert.equal(schema.presets.length, PRESETS.length);
 });
 
 test("src/core/discrete.js covers all 32 CLI discrete specs and validates cleanly", async () => {
@@ -115,7 +118,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
   const expectedShaders = [
     "VS", "FS_FB", "FS_MIX", "VS_SCAN", "FS_SCAN", "FS_PHOS", "FS_FIELD",
     "FS_DCT", "FS_TDISP", "FS_SIG", "FS_COL", "FS_CRT", "FS_GLITCH",
-    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE",
+    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE", "FS_UNPACK16",
   ];
   for (const name of expectedShaders) {
     assert.equal(typeof S[name], "string", `${name} must be a string`);
@@ -125,7 +128,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
   }
   const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
-  assert.equal(glslCount, 25);
+  assert.equal(glslCount, 26);
 });
 
 test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
@@ -500,4 +503,103 @@ test("declarative __flush cut events parse and validate across discrete, offline
   assert.equal(state.mBase.codecRate, 0.91);
   assert.equal(state.chanBase.A.moshRate, 0.33);
   assert.equal("moshRate" in state.mBase, false, "perfApply(M:moshRate) must not pollute state.mBase");
+});
+
+test("cli/lib/fcpxml_cuts.js extracts rational spine cuts accurately", async () => {
+  const { parseFcpTime, extractFcpxmlCuts } = await import("../cli/lib/fcpxml_cuts.js");
+  assert.equal(parseFcpTime("0s"), 0);
+  assert.equal(parseFcpTime("3600/2400s"), 1.5);
+  assert.ok(Math.abs(parseFcpTime("1001/24000s") - (1001 / 24000)) < 1e-9);
+  assert.equal(parseFcpTime("12.5s"), 12.5);
+  assert.equal(parseFcpTime("bad/0s"), null);
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <fcpxml version="1.11">
+    <resources>
+      <media id="r2" name="CompoundClip"><sequence duration="10/1s"><spine>
+        <asset-clip offset="0s" duration="3/1s"/><asset-clip offset="3/1s" duration="7/1s"/>
+      </spine></sequence></media>
+    </resources>
+    <library><event name="E"><project name="MainCut"><sequence duration="14400/2400s">
+      <spine>
+        <asset-clip name="Intro > Main" offset="3600/1s" duration="4800/2400s">
+          <video offset="0s" duration="4800/2400s"/>
+        </asset-clip>
+        <asset-clip name="Shot2" offset="3602/1s" duration="6000/2400s"/>
+        <gap name="Gap" offset="7209/2s" duration="3600/2400s"/>
+      </spine>
+    </sequence></project></event></library>
+  </fcpxml>`;
+  const res = extractFcpxmlCuts(xml);
+  assert.equal(res.clipCount, 3, "must pick <project> spine over <resources> compound clip spine");
+  assert.equal(res.spineDuration, 6);
+  assert.deepEqual(res.cuts, [2, 4.5]);
+  assert.throws(() => extractFcpxmlCuts(xml, { project: "NoSuchProject" }), /not found/);
+
+  // Transition collapses adjacent clip boundaries to a single midpoint flush
+  const transXml = `<fcpxml version="1.11"><library><event><project name="T"><sequence><spine>
+    <asset-clip offset="0s" duration="1.5s"/>
+    <transition offset="1.5s" duration="1s"/>
+    <asset-clip offset="2.5s" duration="1.5s"/>
+  </spine></sequence></project></event></library></fcpxml>`;
+  assert.deepEqual(extractFcpxmlCuts(transXml).cuts, [2]);
+
+  // Self-closing empty <spine/>
+  assert.deepEqual(extractFcpxmlCuts(`<fcpxml><project><sequence><spine/></sequence></project></fcpxml>`).cuts, []);
+});
+
+test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly without browser", async () => {
+  const { describeEngine, validateJobSpec } = await import("../cli/lib/describe.js");
+  const { parseArgs } = await import("../cli/bendr-render.js");
+  const { normalizeJobSpec } = await import("../cli/lib/worker.js");
+
+  const full = describeEngine();
+  assert.equal(full.ok, true);
+  assert.equal(full.counts.params, 493);
+  assert.ok(full.counts.presets >= 100);
+  const grain = describeEngine("param=grain");
+  assert.ok(grain.params.some((p) => p.id === "grainModel"));
+  assert.ok(grain.params.some((p) => p.id === "grainStage"));
+  const crt = describeEngine("section=crt");
+  assert.ok(crt.params.length > 5);
+  assert.throws(() => describeEngine("bogus=1"), /Unknown --describe filter/);
+
+  // Dry-run validation catches bad params/prefixes and warns on out-of-range
+  const good = validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED",
+    params: ["A:saturation=3.5", "grainModel=1"],
+    width: 320, height: 180, fps: 10, duration: 1,
+    png: "/tmp/out.png",
+  }), { probe: false });
+  assert.equal(good.ok, true);
+  assert.equal(good.resolved.preset, "CLEAN FEED");
+  assert.ok(good.warnings.some((w) => w.includes("saturation")), "out-of-range param should emit warning");
+
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    params: ["noSuchKnob=1"], png: "/tmp/out.png",
+  }), { probe: false }), /Unknown BENDR parameter/);
+
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    params: ["A:grainModel=1"], png: "/tmp/out.png",
+  }), { probe: false }), /global/);
+
+  // New CLI flags & non-loopback --serve guard
+  const d = parseArgs(["node", "cli/bendr-render.js", "--describe", "presets"]);
+  assert.equal(d.describe, "presets");
+  const s = parseArgs(["node", "cli/bendr-render.js", "--serve", "--port", "0", "--idle-timeout", "30"]);
+  assert.equal(s.serve, true);
+  assert.equal(s.port, 0);
+  assert.equal(s.idleTimeout, 30);
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--serve", "--host", "0.0.0.0"]), /allow-remote/);
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--serve", "--host", "0.0.0.0", "--allow-remote"]), /auth-token/);
+  assert.doesNotThrow(() => parseArgs(["node", "cli/bendr-render.js", "--serve", "--host", "0.0.0.0", "--allow-remote", "--auth-token", "secret"]));
+
+  const cs = parseArgs(["node", "cli/bendr-render.js", "--contact-sheet", "/tmp/g.png", "--sweep", "grain=0,0.5,1", "--fps", "23.976", "--json"]);
+  assert.equal(cs.json, true);
+  assert.equal(cs.fps, 23.976);
+  assert.deepEqual(cs.sweep, { param: "grain", values: ["0", "0.5", "1"] });
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--contact-sheet", "/tmp/g.png", "--sheet-cols", "-2"]), /sheet-cols/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ width: 161, height: 90, out: "/tmp/a.mp4" }), { probe: false }), /Even/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweep: "bogusParam=0,1", contactSheet: "/tmp/g.png" }), { probe: false }), /Unknown BENDR parameter/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweepPresets: ["NO_SUCH_PRESET_XYZ"], contactSheet: "/tmp/g.png" }), { probe: false }), /Preset not found/);
 });

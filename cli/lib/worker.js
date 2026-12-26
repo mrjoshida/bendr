@@ -1,0 +1,912 @@
+/* Warm Chromium + ANGLE/Metal render worker powering single-shot CLI, --batch, and --serve. */
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../../src/core/discrete.js";
+import { PipeServer } from "./pipe_server.js";
+import { createInputChannelPipe, createOutputWriters } from "./media_pipe.js";
+import { validateJobSpec } from "./describe.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "../..");
+const require = createRequire(import.meta.url);
+
+export function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    "playwright",
+    path.resolve(ROOT, "node_modules/playwright"),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      return require(c);
+    } catch (_) {}
+  }
+  throw new Error(
+    "Could not find playwright. Install it (`npm i -D playwright`) or set PLAYWRIGHT_PATH=/path/to/playwright."
+  );
+}
+
+export function parseParamSpec(kv) {
+  const eq = kv.indexOf("=");
+  if (eq < 0) throw new Error(`Invalid --param (expected [CH:]key=val): ${kv}`);
+  const lhs = kv.slice(0, eq);
+  const rawVal = kv.slice(eq + 1);
+  let ch = "A", key = lhs, hasPrefix = false;
+  const colon = lhs.indexOf(":");
+  if (colon >= 0) {
+    hasPrefix = true;
+    const rawCh = lhs.slice(0, colon);
+    ch = rawCh.toUpperCase();
+    if (!VALID_CHANNELS.has(ch)) {
+      throw new Error(`Unknown channel "${rawCh}" in --param (expected A, B, C, or D): ${kv}`);
+    }
+    key = lhs.slice(colon + 1);
+  }
+  if (!key) throw new Error(`Missing parameter name in --param: ${kv}`);
+  if (Object.prototype.hasOwnProperty.call(CLI_DISCRETE_SPECS, key)) {
+    if (hasPrefix) {
+      throw new Error(`Discrete mixer key "${key}" is global and cannot take channel prefix "${ch}:"`);
+    }
+    return { ch: "A", key, val: parseDiscreteValue(key, rawVal, true), raw: lhs };
+  }
+  const val = parseFloat(rawVal);
+  if (!Number.isFinite(val)) throw new Error(`Non-numeric value for --param ${lhs}: ${rawVal}`);
+  return { ch, key, val, hasPrefix, raw: lhs };
+}
+
+export function parseSweepSpec(raw) {
+  if (!raw) return null;
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    if (!raw.param || !Array.isArray(raw.values) || !raw.values.length) {
+      throw new Error("Sweep object requires { param: string, values: [...] }");
+    }
+    return {
+      param: String(raw.param),
+      values: raw.values.map((v) => String(v)),
+    };
+  }
+  const s = String(raw);
+  const eq = s.indexOf("=");
+  if (eq <= 0 || eq === s.length - 1) {
+    throw new Error(`Invalid --sweep "${s}" (expected [CH:]key=v1,v2,...)`);
+  }
+  const param = s.slice(0, eq).trim();
+  const values = s.slice(eq + 1).split(",").map((x) => x.trim()).filter(Boolean);
+  if (!values.length) throw new Error(`Empty value list in --sweep "${s}"`);
+  return { param, values };
+}
+
+function normalizeParamsList(rawParams) {
+  if (!rawParams) return [];
+  if (Array.isArray(rawParams)) {
+    return rawParams.map((item) => {
+      if (typeof item === "string") return parseParamSpec(item);
+      if (item && typeof item === "object" && "key" in item && "val" in item) {
+        return {
+          ch: (item.ch || "A").toUpperCase(),
+          key: item.key,
+          val: item.val,
+          hasPrefix: Boolean(item.hasPrefix),
+          raw: item.raw || (item.hasPrefix ? `${item.ch}:${item.key}` : item.key),
+        };
+      }
+      throw new Error(`Invalid param entry: ${JSON.stringify(item)}`);
+    });
+  }
+  if (typeof rawParams === "object") {
+    return Object.entries(rawParams).map(([k, v]) => parseParamSpec(`${k}=${v}`));
+  }
+  throw new Error("params must be an array or object map");
+}
+
+function normalizeLoops(rawLoops) {
+  const out = new Set();
+  if (!rawLoops) return out;
+  if (typeof rawLoops === "string") {
+    for (const part of rawLoops.split(",").map((s) => s.trim()).filter(Boolean)) {
+      const u = part.toUpperCase();
+      if (!VALID_CHANNELS.has(u)) throw new Error(`Unknown channel "${part}" in loops`);
+      out.add(u);
+    }
+    return out;
+  }
+  if (rawLoops instanceof Set || Array.isArray(rawLoops)) {
+    for (const c of rawLoops) {
+      const u = String(c).toUpperCase();
+      if (!VALID_CHANNELS.has(u)) throw new Error(`Unknown channel "${c}" in loops`);
+      out.add(u);
+    }
+  } else if (typeof rawLoops === "object") {
+    for (const [c, on] of Object.entries(rawLoops)) {
+      if (!on) continue;
+      const u = String(c).toUpperCase();
+      if (!VALID_CHANNELS.has(u)) throw new Error(`Unknown channel "${c}" in loops`);
+      out.add(u);
+    }
+  }
+  return out;
+}
+
+function normalizeChannelsMap(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== "object") return out;
+  for (const [k, v] of Object.entries(rawMap)) {
+    if (!v) continue;
+    const u = k.toUpperCase();
+    if (!VALID_CHANNELS.has(u)) throw new Error(`Unknown channel "${k}"`);
+    out[u] = v;
+  }
+  return out;
+}
+
+/**
+ * Normalize a JSON or CLI job spec merged with optional batch defaults.
+ */
+export function normalizeJobSpec(rawJob, defaults = {}) {
+  const merged = { ...defaults, ...rawJob };
+  const defCh = normalizeChannelsMap(defaults.channels);
+  if (defaults.video && !defCh.A) defCh.A = defaults.video;
+  const jobCh = normalizeChannelsMap(rawJob.channels);
+  if (rawJob.video) jobCh.A = rawJob.video;
+  const normCh = { ...defCh, ...jobCh };
+
+  const defParams = normalizeParamsList(defaults.params);
+  const jobParams = normalizeParamsList(rawJob.params);
+
+  const defLoops = normalizeLoops(defaults.loops);
+  const jobLoops = normalizeLoops(rawJob.loops);
+  const loops = new Set([...defLoops, ...jobLoops]);
+
+  const proresProfile = String(merged.proresProfile || "hq").toLowerCase();
+  if (proresProfile !== "hq" && proresProfile !== "4444") {
+    throw new Error(`Invalid proresProfile "${merged.proresProfile}" (expected hq or 4444)`);
+  }
+
+  let sheetTimes = null;
+  if (Array.isArray(merged.sheetTimes)) {
+    sheetTimes = merged.sheetTimes.map(Number);
+  } else if (typeof merged.sheetTimes === "string" && merged.sheetTimes.trim()) {
+    sheetTimes = merged.sheetTimes.split(",").map((s) => Number(s.trim()));
+  }
+  if (sheetTimes && sheetTimes.some((t) => !Number.isFinite(t) || t < 0)) {
+    throw new Error(`Invalid --sheet-times: ${JSON.stringify(merged.sheetTimes)}`);
+  }
+
+  let sweepPresets = null;
+  if (Array.isArray(merged.sweepPresets)) {
+    sweepPresets = merged.sweepPresets.map((s) => String(s).trim()).filter(Boolean);
+  } else if (typeof merged.sweepPresets === "string" && merged.sweepPresets.trim()) {
+    sweepPresets = merged.sweepPresets.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+
+  return {
+    id: merged.id || null,
+    preset: merged.preset,
+    patch: merged.patch,
+    channels: normCh,
+    loops,
+    audio: merged.audio,
+    audioChannel: merged.audioChannel ? String(merged.audioChannel).toUpperCase() : undefined,
+    source: merged.source,
+    text: merged.text,
+    font: merged.font,
+    textSize: merged.textSize !== undefined ? Number(merged.textSize) : undefined,
+    ink: merged.ink,
+    bg: merged.bg,
+    params: [...defParams, ...jobParams],
+    automate: merged.automate,
+    fcpxmlCuts: merged.fcpxmlCuts,
+    fcpxmlProject: merged.fcpxmlProject,
+    width: merged.width !== undefined ? Number(merged.width) : 1280,
+    height: merged.height !== undefined ? Number(merged.height) : 960,
+    fps: merged.fps !== undefined ? Number(merged.fps) : 30,
+    duration: (typeof merged.duration === "string" && merged.duration.toLowerCase() === "auto")
+      ? "auto"
+      : (merged.duration !== undefined ? Number(merged.duration) : 4),
+    warmup: merged.warmup !== undefined ? Number(merged.warmup) : 24,
+    seed: merged.seed !== undefined && merged.seed !== null ? Number(merged.seed) : undefined,
+    float16: Boolean(merged.float16 || merged.outProres),
+    strict: Boolean(merged.strict),
+    timeout: merged.timeout !== undefined ? Number(merged.timeout) : 0,
+    png: merged.png,
+    pngAt: merged.pngAt !== undefined && merged.pngAt !== null ? Number(merged.pngAt) : undefined,
+    out: merged.out,
+    outFrames: merged.outFrames,
+    outProres: merged.outProres,
+    proresProfile,
+    contactSheet: merged.contactSheet,
+    sheetFrames: merged.sheetFrames !== undefined ? Number(merged.sheetFrames) : 6,
+    sheetTimes,
+    sheetCols: merged.sheetCols !== undefined ? Number(merged.sheetCols) : undefined,
+    sheetTileWidth: merged.sheetTileWidth !== undefined ? Number(merged.sheetTileWidth) : 480,
+    sweep: parseSweepSpec(merged.sweep),
+    sweepPresets,
+    legacyWebcodecs: Boolean(merged.legacyWebcodecs),
+    returnContactSheetPng: Boolean(merged.returnContactSheetPng),
+  };
+}
+
+export class BendrWorker {
+  constructor(opts = {}) {
+    this.indexHtml = opts.indexHtml || path.resolve(ROOT, "index.html");
+    this.pipeServer = new PipeServer(this.indexHtml);
+    this.browser = null;
+    this.context = null;
+    this.page = null;
+    this.pageErrors = [];
+    this.capabilities = null;
+    this.probeCache = new Map();
+    this.startedAt = 0;
+    this.jobsCompleted = 0;
+    this._queue = Promise.resolve();
+    this._busy = false;
+    this._queueDepth = 0;
+    this._closing = false;
+  }
+
+  get busy() { return this._busy; }
+  get queueLength() { return this._queueDepth; }
+
+  async start() {
+    if (!fs.existsSync(this.indexHtml)) {
+      throw new Error(`Built bundle not found: ${this.indexHtml}. Run \`npm run build\` first.`);
+    }
+    await this.pipeServer.start();
+    await this._launchBrowser();
+    this.startedAt = Date.now();
+    return this.capabilities;
+  }
+
+  async _launchBrowser() {
+    const { chromium } = loadPlaywright();
+    const glArgs = process.platform === "darwin"
+      ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
+      : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-watchdog"];
+
+    this.browser = await chromium.launch({
+      headless: true,
+      args: ["--autoplay-policy=no-user-gesture-required", ...glArgs],
+    });
+    this.context = await this.browser.newContext({
+      viewport: { width: 1280, height: 960 },
+      acceptDownloads: true,
+    });
+    this.page = await this.context.newPage();
+    this.pageErrors = [];
+    this.page.on("pageerror", (e) => this.pageErrors.push(String(e)));
+
+    await this.page.addInitScript(() => {
+      try { localStorage.setItem("bendr.seen", "1"); } catch (_) {}
+    });
+    await this.page.goto(`${this.pipeServer.baseUrl}/`, { waitUntil: "load" });
+    await this.page.waitForFunction(() => Boolean(window.__bendr), { timeout: 20000 });
+    this.capabilities = await this.page.evaluate(() => {
+      window.__bendr.setHeadlessPaused(true);
+      return window.__bendr.capabilities();
+    });
+  }
+
+  async _ensureHealthy() {
+    let healthy = false;
+    if (this.browser && this.browser.isConnected() && this.page && !this.page.isClosed()) {
+      try {
+        const cap = await this.page.evaluate(() => window.__bendr && window.__bendr.capabilities());
+        healthy = Boolean(cap && !cap.ctxLost);
+      } catch (_) {
+        healthy = false;
+      }
+    }
+    if (!healthy) {
+      await this._closeBrowserOnly();
+      await this._launchBrowser();
+    }
+  }
+
+  async _closeBrowserOnly() {
+    try { if (this.browser) await this.browser.close(); } catch (_) {}
+    this.browser = null;
+    this.context = null;
+    this.page = null;
+  }
+
+  /**
+   * Queue a job for serialized execution on the warm GPU page.
+   */
+  runJob(rawJob, opts = {}) {
+    if (this._closing) return Promise.reject(new Error("Worker is shutting down"));
+    this._queueDepth++;
+    const p = this._queue.then(async () => {
+      this._busy = true;
+      try {
+        return await this._executeJob(rawJob, opts);
+      } finally {
+        this._busy = false;
+        this._queueDepth = Math.max(0, this._queueDepth - 1);
+      }
+    });
+    this._queue = p.catch(() => {});
+    return p;
+  }
+
+  async _executeJob(rawJob, opts = {}) {
+    const tStart = Date.now();
+    const baseDir = opts.baseDir || process.cwd();
+    const job = normalizeJobSpec(rawJob);
+
+    // Validate and resolve duration (including "auto") via shared validateJobSpec
+    const probeCache = this.probeCache;
+    const valOpts = { baseDir, probe: true, probeCache, allowNoOutputs: Boolean(job.returnContactSheetPng) };
+    const validated = validateJobSpec(job, valOpts);
+    const preJob = { ...job, duration: validated.resolved.duration };
+    const warnings = [...validated.warnings];
+
+    if (preJob.legacyWebcodecs && (preJob.outFrames || preJob.outProres || preJob.contactSheet)) {
+      throw new Error("--legacy-webcodecs only supports --out (MP4) and --png; remove --out-frames, --out-prores, and --contact-sheet");
+    }
+
+    await this._ensureHealthy();
+    this.pageErrors = [];
+
+    const vp = this.page.viewportSize();
+    const needW = Math.max(1280, preJob.width);
+    const needH = Math.max(960, preJob.height);
+    if (!vp || vp.width < needW || vp.height < needH) {
+      await this.page.setViewportSize({ width: needW, height: needH });
+    }
+
+    if (preJob.legacyWebcodecs && preJob.out) {
+      return await this._executeLegacyWebCodecs(preJob, validated, warnings, baseDir, tStart);
+    }
+
+    const jobId = crypto.randomBytes(8).toString("hex");
+    const resolveOut = (p) => (p ? (path.isAbsolute(p) ? p : path.resolve(baseDir, p)) : null);
+    const outPng = resolveOut(preJob.png);
+    const outMp4 = resolveOut(preJob.out);
+    const outProres = resolveOut(preJob.outProres);
+    const outFrames = resolveOut(preJob.outFrames);
+    const outSheet = resolveOut(preJob.contactSheet);
+
+    // Step 1: Full factory reset + load preset / patch / params / source / size / float16
+    const initInfo = await this.page.evaluate((cfg) => {
+      const B = window.__bendr;
+      B.resetFull();
+      if (cfg.preset) {
+        const matched = B.loadPreset(cfg.preset);
+        if (!matched) throw new Error(`Preset not found: "${cfg.preset}"`);
+      }
+      if (cfg.patchObj) B.loadPatch(cfg.patchObj);
+      if (cfg.source || cfg.text !== undefined) {
+        const mode = cfg.source || (cfg.text !== undefined ? "text" : "synth");
+        const o = {};
+        if (cfg.text !== undefined) {
+          o.text = {
+            body: String(cfg.text).replace(/\\n/g, "\n"),
+            font: cfg.font || "mono",
+            size: cfg.textSize || 0.14,
+            ink: cfg.ink || "#d8ffe8",
+            bg: cfg.bg || "#000000",
+            track: 0.06,
+          };
+        }
+        B.setSource("A", mode, o);
+      }
+      for (const p of cfg.params) {
+        if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) {
+          throw new Error(`Unknown BENDR parameter: ${p.raw || p.key}`);
+        }
+      }
+      if (cfg.automate) B.validateAutomate(cfg.automate);
+      if (cfg.seed !== undefined) B.setSeed(cfg.seed);
+      const float16Active = cfg.float16 ? B.setFloat16(true) : B.setFloat16(false);
+      B.setSize(cfg.width, cfg.height);
+      return { float16Active, maxTex: B.capabilities().maxTex };
+    }, {
+      preset: preJob.preset,
+      patchObj: validated.patchObj,
+      source: preJob.source,
+      text: preJob.text,
+      font: preJob.font,
+      textSize: preJob.textSize,
+      ink: preJob.ink,
+      bg: preJob.bg,
+      params: preJob.params,
+      automate: validated.autoObj,
+      seed: preJob.seed,
+      float16: preJob.float16,
+      width: preJob.width,
+      height: preJob.height,
+    });
+
+    if (preJob.float16 && !initInfo.float16Active) {
+      warnings.push("WebGL EXT_color_buffer_float unavailable; falling back to promoted 8-bit readback");
+    }
+
+    // Step 2: Prepare ffmpeg binary input pipes for all media channels
+    const inPipes = {};
+    const stillCache = new Map();
+    const wantIn16 = Boolean(preJob.float16 && initInfo.float16Active);
+    for (const [ch, probe] of Object.entries(validated.probedChannels)) {
+      inPipes[ch] = createInputChannelPipe(ch, probe, {
+        want16: wantIn16,
+        fps: preJob.fps,
+        loop: preJob.loops.has(ch),
+        maxTex: initInfo.maxTex,
+      });
+    }
+
+    const estFrames = Math.max(1, Math.floor(preJob.duration * preJob.fps));
+    const timeoutMs = (preJob.timeout > 0 ? preJob.timeout : Math.max(240, estFrames * 0.5 + 60)) * 1000;
+    const deadline = Date.now() + timeoutMs;
+
+    let activeWriters = null;
+    let framesWritten = 0;
+    let pipeWriteErr = null;
+    const expectedOutBytes = preJob.width * preJob.height * (preJob.float16 ? 8 : 4);
+
+    this.pipeServer.registerJob(jobId, {
+      expectedOutBytes,
+      onInputFrame: async (ch, frameIdx) => {
+        const pipe = inPipes[ch];
+        if (!pipe) throw new Error(`No input pipe for channel ${ch}`);
+        return await pipe.getFrame(frameIdx);
+      },
+      onStillFrame: async (ch, key) => {
+        const pipe = inPipes[ch];
+        if (!pipe) throw new Error(`No input pipe for channel ${ch}`);
+        const cacheKey = `${ch}:${key}`;
+        if (stillCache.has(cacheKey)) return stillCache.get(cacheKey);
+        const t = Number(key);
+        const buf = pipe.decodeAt(Number.isFinite(t) ? t : 0);
+        stillCache.set(cacheKey, buf);
+        return buf;
+      },
+      onOutputFrame: async (frameIdx, buf) => {
+        if (Date.now() > deadline) {
+          throw Object.assign(new Error(`Render timed out after ${(timeoutMs / 1000).toFixed(1)}s at frame ${frameIdx}/${estFrames}`), { statusCode: 504 });
+        }
+        if (buf.length !== expectedOutBytes) {
+          throw Object.assign(new Error(`Output frame ${frameIdx} byte length mismatch: expected ${expectedOutBytes}, got ${buf.length}`), { statusCode: 400 });
+        }
+        if (!activeWriters) throw new Error("No active output writers");
+        try {
+          await activeWriters.writeFrame(buf);
+          framesWritten++;
+          if (opts.onProgress) opts.onProgress({ frame: frameIdx + 1, total: estFrames });
+        } catch (err) {
+          pipeWriteErr = err;
+          throw err;
+        }
+      },
+    });
+
+    const inChannelKeys = Object.keys(inPipes);
+    let initialFrame0Uploaded = false;
+    let didPreRender = false;
+    let contactSheetMeta = null;
+    let contactSheetPngBuf = null;
+    let timelineResult = null;
+
+    try {
+      const wantTimeline = Boolean(outMp4 || outProres || outFrames);
+
+      // Step 3: Still PNG (--png)
+      if (outPng) {
+        const useAt = preJob.pngAt !== undefined && preJob.pngAt > 0;
+        for (const ch of inChannelKeys) {
+          const pipe = inPipes[ch];
+          let url;
+          if (!useAt && wantTimeline) {
+            await pipe.startAndGetFrame0();
+            url = `${this.pipeServer.baseUrl}/pipe/in/${jobId}/${ch}/0`;
+            initialFrame0Uploaded = true;
+          } else {
+            const key = useAt ? String(preJob.pngAt) : "0";
+            url = `${this.pipeServer.baseUrl}/pipe/still/${jobId}/${ch}/${key}`;
+          }
+          await this.page.evaluate(async (c) => {
+            await window.__bendr.fetchRawFrame(c.ch, c.url, c.token, c.w, c.h, c.want16);
+          }, { ch, url, token: this.pipeServer.token, w: pipe.width, h: pipe.height, want16: pipe.want16 });
+        }
+
+        const pngDataUrl = await this.page.evaluate((cfg) => {
+          const B = window.__bendr;
+          if (cfg.seed !== undefined) B.resetEngine();
+          else B.flush();
+          const steps = Math.max(1, cfg.warmup);
+          for (let i = 0; i < steps; i++) {
+            B.renderAt(100 + (cfg.pngAt || 0) + i / cfg.fps, 1 / cfg.fps);
+          }
+          return B.grabPNG();
+        }, { seed: preJob.seed, warmup: preJob.warmup, fps: preJob.fps, pngAt: preJob.pngAt });
+
+        fs.mkdirSync(path.dirname(outPng), { recursive: true });
+        fs.writeFileSync(outPng, Buffer.from(pngDataUrl.replace(/^data:image\/png;base64,/, ""), "base64"));
+        didPreRender = true;
+      }
+
+      // Step 4: Lookdev contact sheet (--contact-sheet)
+      if (outSheet || preJob.returnContactSheetPng) {
+        const sheetTiles = this._buildContactSheetTiles(preJob, jobId, inPipes);
+        const sheetRes = await this.page.evaluate((cfg) => window.__bendr.renderContactSheet(cfg), {
+          tiles: sheetTiles,
+          cols: preJob.sheetCols,
+          tileW: preJob.sheetTileWidth,
+          fps: preJob.fps,
+          warmup: Math.min(preJob.warmup, 12),
+          seed: preJob.seed,
+          pipeBase: this.pipeServer.baseUrl,
+          token: this.pipeServer.token,
+        });
+        contactSheetPngBuf = Buffer.from(sheetRes.png.replace(/^data:image\/png;base64,/, ""), "base64");
+        if (outSheet) {
+          fs.mkdirSync(path.dirname(outSheet), { recursive: true });
+          fs.writeFileSync(outSheet, contactSheetPngBuf);
+        }
+        contactSheetMeta = {
+          path: outSheet,
+          width: sheetRes.width,
+          height: sheetRes.height,
+          cols: sheetRes.cols,
+          rows: sheetRes.rows,
+          tiles: sheetRes.tiles,
+        };
+        didPreRender = true;
+        // Contact sheet may have loaded frames at other timestamps; restart frame0 for timeline if needed
+        initialFrame0Uploaded = false;
+      }
+
+      // Step 5: Unified single-pass binary-piped timeline render (--out / --out-prores / --out-frames)
+      if (wantTimeline) {
+        const inChannelSpecs = [];
+        for (const ch of inChannelKeys) {
+          const pipe = inPipes[ch];
+          if (!initialFrame0Uploaded) {
+            pipe.close();
+            await pipe.startAndGetFrame0();
+          }
+          inChannelSpecs.push({
+            ch,
+            w: pipe.width,
+            h: pipe.height,
+            want16: pipe.want16,
+            initialUploaded: initialFrame0Uploaded,
+          });
+        }
+
+        const outFramesExisted = Boolean(outFrames && fs.existsSync(outFrames));
+        activeWriters = createOutputWriters(
+          {
+            ...preJob,
+            audio: resolveOut(preJob.audio),
+            out: outMp4,
+            outProres,
+            outFrames,
+          },
+          {
+            width: preJob.width,
+            height: preJob.height,
+            fps: preJob.fps,
+            total: estFrames,
+            want16: Boolean(preJob.float16),
+            flipOutput: true,
+          },
+          validated.probedChannels
+        );
+
+        let timer = null;
+        let timedOut = false;
+        const runPromise = this.page.evaluate((cfg) => window.__bendr.runPipedRender(cfg), {
+          pipeBase: this.pipeServer.baseUrl,
+          token: this.pipeServer.token,
+          jobId,
+          duration: preJob.duration,
+          fps: preJob.fps,
+          width: preJob.width,
+          height: preJob.height,
+          automate: validated.autoObj,
+          seed: preJob.seed,
+          resetEngine: true,
+          strict: preJob.strict,
+          outWant16: Boolean(preJob.float16),
+          inChannels: inChannelSpecs,
+        });
+        // Prevent unhandled rejection if timeout fires while browser evaluate is still unwinding
+        runPromise.catch(() => {});
+
+        try {
+          const timeoutPromise = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              reject(Object.assign(new Error(`Render timed out after ${(timeoutMs / 1000).toFixed(1)}s`), { statusCode: 504 }));
+            }, Math.max(1000, deadline - Date.now()));
+          });
+          timelineResult = await Promise.race([runPromise, timeoutPromise]);
+          clearTimeout(timer);
+          if (pipeWriteErr) throw pipeWriteErr;
+          await activeWriters.finish();
+        } catch (err) {
+          if (timer) clearTimeout(timer);
+          await activeWriters.abort();
+          if (timedOut) {
+            // Recycle browser so a hung/unwinding evaluate cannot corrupt subsequent warm jobs
+            await this._closeBrowserOnly();
+          }
+          if (outMp4) { try { fs.unlinkSync(outMp4); } catch (_) {} }
+          if (outProres) { try { fs.unlinkSync(outProres); } catch (_) {} }
+          if (outFrames) {
+            if (!outFramesExisted) {
+              try { fs.rmSync(outFrames, { recursive: true, force: true }); } catch (_) {}
+            } else {
+              // Never delete a pre-existing user directory; only remove partial frame_*.png files
+              try {
+                for (const f of fs.readdirSync(outFrames)) {
+                  if (/^frame_\d{6}\.png$/.test(f)) {
+                    try { fs.unlinkSync(path.join(outFrames, f)); } catch (_) {}
+                  }
+                }
+              } catch (_) {}
+            }
+          }
+          throw err;
+        }
+      }
+
+      if (this.pageErrors.length) {
+        throw new Error("Uncaught page errors:\n" + this.pageErrors.join("\n"));
+      }
+    } finally {
+      for (const pipe of Object.values(inPipes)) pipe.close();
+      stillCache.clear();
+      this.pipeServer.unregisterJob(jobId);
+    }
+
+    const elapsedMs = Date.now() - tStart;
+    const totalFrames = timelineResult ? timelineResult.total : (outPng ? 1 : 0);
+    this.jobsCompleted++;
+
+    const inputStats = {};
+    for (const [ch, pipe] of Object.entries(inPipes)) {
+      inputStats[ch] = pipe.stats();
+    }
+
+    const result = {
+      ok: true,
+      id: preJob.id,
+      version: validated.resolved.version,
+      preset: validated.resolved.preset,
+      width: preJob.width,
+      height: preJob.height,
+      fps: preJob.fps,
+      duration: preJob.duration,
+      frames: totalFrames,
+      float16: Boolean(preJob.float16 && initInfo.float16Active),
+      seed: preJob.seed ?? null,
+      flushes: timelineResult && timelineResult.stats ? (timelineResult.stats.flushes || 0) : validated.resolved.flushes,
+      elapsedMs,
+      fpsEffective: totalFrames > 0 && elapsedMs > 0 ? +((totalFrames * 1000) / elapsedMs).toFixed(2) : null,
+      inputs: inputStats,
+      outputs: {
+        png: outPng,
+        mp4: outMp4,
+        prores: outProres,
+        framesDir: outFrames,
+        contactSheet: contactSheetMeta,
+      },
+      warnings,
+    };
+    if (preJob.returnContactSheetPng && contactSheetPngBuf) {
+      result._contactSheetPngBuf = contactSheetPngBuf;
+    }
+    return result;
+  }
+
+  _buildContactSheetTiles(job, jobId, inPipes) {
+    const chList = Object.keys(inPipes);
+    const stillInputsAt = (t) => chList.map((ch) => ({
+      ch,
+      url: `/pipe/still/${jobId}/${ch}/${t.toFixed(4)}`,
+      w: inPipes[ch].width,
+      h: inPipes[ch].height,
+      want16: inPipes[ch].want16,
+    }));
+
+    if (job.sweep) {
+      const baseT = job.pngAt || 0;
+      return job.sweep.values.map((rawVal) => {
+        const parsed = parseParamSpec(`${job.sweep.param}=${rawVal}`);
+        return {
+          label: `${job.sweep.param}=${rawVal}`,
+          restoreBase: true,
+          params: [parsed],
+          time: baseT,
+          pipeInputs: chList.length ? stillInputsAt(baseT) : [],
+        };
+      });
+    }
+
+    if (job.sweepPresets && job.sweepPresets.length) {
+      const baseT = job.pngAt || 0;
+      return job.sweepPresets.map((name) => ({
+        label: name,
+        restoreBase: true,
+        preset: name,
+        time: baseT,
+        pipeInputs: chList.length ? stillInputsAt(baseT) : [],
+      }));
+    }
+
+    // Default: timeline sample strip
+    let times = job.sheetTimes;
+    if (!times || !times.length) {
+      const count = Math.max(1, Math.min(36, Math.round(job.sheetFrames || 6)));
+      times = [];
+      for (let i = 0; i < count; i++) {
+        const frac = count === 1 ? 0 : i / (count - 1);
+        const maxT = Math.max(0, job.duration - 1 / job.fps);
+        times.push(+(frac * maxT).toFixed(4));
+      }
+    }
+    return times.map((t) => ({
+      label: `t=${t.toFixed(2)}s`,
+      restoreBase: false,
+      time: t,
+      warmup: Math.max(1, Math.min(4, job.warmup)),
+      pipeInputs: chList.length ? stillInputsAt(t) : [],
+    }));
+  }
+
+  /**
+   * Opt-in legacy HTML5 <video> + in-browser WebCodecs download path (--legacy-webcodecs).
+   */
+  async _executeLegacyWebCodecs(job, validated, warnings, baseDir, tStart) {
+    const resolveOut = (p) => (p ? (path.isAbsolute(p) ? p : path.resolve(baseDir, p)) : null);
+    await this.page.evaluate((cfg) => {
+      const B = window.__bendr;
+      B.resetFull();
+      if (cfg.preset) B.loadPreset(cfg.preset);
+      if (cfg.patchObj) B.loadPatch(cfg.patchObj);
+    }, { preset: job.preset, patchObj: validated.patchObj });
+
+    for (const ch of ["A", "B", "C", "D"]) {
+      const vidPath = job.channels[ch];
+      if (!vidPath) continue;
+      const absVid = path.isAbsolute(vidPath) ? vidPath : path.resolve(baseDir, vidPath);
+      await this.page.evaluate((c) => {
+        const inp = document.getElementById("fileIn");
+        if (inp) inp.dataset.chan = c;
+        window.__bendr.setChannel(c);
+      }, ch);
+      await this.page.setInputFiles("#fileIn", absVid);
+      await this.page.waitForFunction((c) => window.__bendr.videoReady(c) || Boolean(window.__bendr.videoError(c)), ch, { timeout: 30000 });
+      const vErr = await this.page.evaluate((c) => window.__bendr.videoError(c), ch);
+      if (vErr) throw new Error(`Failed to decode video on channel ${ch}: ${vErr}`);
+      await this.page.evaluate(({ c, lp }) => window.__bendr.setLoop(c, lp), { c: ch, lp: job.loops.has(ch) });
+    }
+
+    if (job.audio) {
+      const absAud = path.isAbsolute(job.audio) ? job.audio : path.resolve(baseDir, job.audio);
+      const audioInput = await this.page.$('input[type="file"][accept*="audio"]');
+      if (audioInput) {
+        await audioInput.setInputFiles(absAud);
+        await this.page.waitForTimeout(400);
+      }
+    }
+
+    await this.page.evaluate(() => window.__bendr.pauseAtZero());
+    const estFrames = Math.ceil(job.duration * job.fps);
+    const timeoutMs = (job.timeout > 0 ? job.timeout : Math.max(240, estFrames * 0.5 + 60)) * 1000;
+    let dlErr = null;
+    const dlPromise = this.page.waitForEvent("download", { timeout: timeoutMs }).catch((e) => { dlErr = e; return null; });
+    const info = await this.page.evaluate((cfg) => {
+      const B = window.__bendr;
+      if (cfg.source || cfg.text !== undefined) {
+        const mode = cfg.source || (cfg.text !== undefined ? "text" : "synth");
+        const opts = {};
+        if (cfg.text !== undefined) {
+          opts.text = {
+            body: String(cfg.text).replace(/\\n/g, "\n"),
+            font: cfg.font || "mono",
+            size: cfg.textSize || 0.14,
+            ink: cfg.ink || "#d8ffe8",
+            bg: cfg.bg || "#000000",
+            track: 0.06,
+          };
+        }
+        B.setSource("A", mode, opts);
+      }
+      for (const p of cfg.params) {
+        if (!B.setParam(p.key, p.val, p.ch, p.hasPrefix)) throw new Error(`Unknown BENDR parameter: ${p.raw || p.key}`);
+      }
+      if (cfg.seed !== undefined) B.setSeed(cfg.seed);
+      B.setSize(cfg.width, cfg.height);
+      if (cfg.seed !== undefined) B.resetEngine();
+      else B.flush();
+      for (let i = 0; i < cfg.warmup; i++) B.renderAt(100 + i / cfg.fps, 1 / cfg.fps);
+      const png = cfg.wantPng ? B.grabPNG() : null;
+      window.__offlineRenderDone = B.offlineRender({
+        duration: cfg.duration,
+        fps: cfg.fps,
+        width: cfg.width,
+        height: cfg.height,
+        automate: cfg.automate,
+        audioChannel: cfg.audioChannel || null,
+        seed: cfg.seed,
+        strict: cfg.strict,
+        throwErrors: true,
+        skipPicker: true,
+      });
+      return { png };
+    }, {
+      source: job.source,
+      text: job.text,
+      font: job.font,
+      textSize: job.textSize,
+      ink: job.ink,
+      bg: job.bg,
+      params: job.params,
+      width: job.width,
+      height: job.height,
+      fps: job.fps,
+      duration: job.duration,
+      automate: validated.autoObj,
+      audioChannel: job.audioChannel || null,
+      seed: job.seed,
+      strict: job.strict,
+      warmup: job.warmup,
+      wantPng: Boolean(job.png),
+    });
+
+    const outPng = resolveOut(job.png);
+    const outMp4 = resolveOut(job.out);
+    if (outPng && info.png) {
+      fs.mkdirSync(path.dirname(outPng), { recursive: true });
+      fs.writeFileSync(outPng, Buffer.from(info.png.replace(/^data:image\/png;base64,/, ""), "base64"));
+    }
+
+    fs.mkdirSync(path.dirname(outMp4), { recursive: true });
+    const renderPromise = this.page.evaluate(() => window.__offlineRenderDone);
+    const first = await Promise.race([
+      dlPromise.then((dl) => ({ kind: "dl", dl })),
+      renderPromise.then(() => ({ kind: "done" }), (err) => ({ kind: "err", err })),
+    ]);
+    if (first.kind === "err") throw first.err;
+    if (first.kind === "dl" && !first.dl) throw dlErr || new Error("Render timed out waiting for download");
+    const dl = first.kind === "dl" ? first.dl : await dlPromise;
+    await renderPromise;
+    if (!dl) throw dlErr || new Error("Render finished without producing a download");
+    await dl.saveAs(outMp4);
+    const stats = await this.page.evaluate(() => window.__bendr.lastRenderStats());
+    this.jobsCompleted++;
+
+    const elapsedMs = Date.now() - tStart;
+    return {
+      ok: true,
+      id: job.id,
+      version: validated.resolved.version,
+      preset: validated.resolved.preset,
+      width: job.width,
+      height: job.height,
+      fps: job.fps,
+      duration: job.duration,
+      frames: stats.frames || estFrames,
+      float16: false,
+      seed: job.seed ?? null,
+      flushes: stats.flushes || 0,
+      elapsedMs,
+      fpsEffective: stats.frames && elapsedMs > 0 ? +((stats.frames * 1000) / elapsedMs).toFixed(2) : null,
+      inputs: validated.probedChannels,
+      outputs: { png: outPng, mp4: outMp4, prores: null, framesDir: null, contactSheet: null },
+      frameLock: stats.channels || {},
+      warnings,
+    };
+  }
+
+  async close() {
+    this._closing = true;
+    await this._closeBrowserOnly();
+    await this.pipeServer.close();
+  }
+}

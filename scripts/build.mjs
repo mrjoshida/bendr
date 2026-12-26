@@ -40,14 +40,17 @@ async function buildInterchange() {
 async function buildSchema() {
   const paramsUrl = new URL("../src/core/params.js?t=" + Date.now(), import.meta.url);
   const discreteUrl = new URL("../src/core/discrete.js?t=" + Date.now(), import.meta.url);
+  const presetsUrl = new URL("../src/presets/builtins.js?t=" + Date.now(), import.meta.url);
   const { buildParamsSchema } = await import(paramsUrl);
   const { CLI_DISCRETE_SPECS, DISCRETE_SWITCHES } = await import(discreteUrl);
-  const schema = buildParamsSchema({ discrete: DISCRETE_SWITCHES, cliDiscrete: CLI_DISCRETE_SPECS });
+  const { PRESETS } = await import(presetsUrl);
+  const presets = PRESETS.map((p, index) => ({ index, name: p[0] }));
+  const schema = buildParamsSchema({ discrete: DISCRETE_SWITCHES, cliDiscrete: CLI_DISCRETE_SPECS, presets });
   const distDir = path.join(ROOT, "dist");
   fs.mkdirSync(distDir, { recursive: true });
   const outPath = path.join(distDir, "params_schema.json");
   fs.writeFileSync(outPath, JSON.stringify(schema, null, 2) + "\n", "utf8");
-  console.log(`built dist/params_schema.json (${schema.params.length} params, ${Object.keys(schema.discrete).length} switches)`);
+  console.log(`built dist/params_schema.json (${schema.params.length} params, ${Object.keys(schema.discrete).length} switches, ${presets.length} presets)`);
 }
 
 async function buildApp() {

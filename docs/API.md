@@ -284,7 +284,7 @@ In addition to upstream `BENDR_API` and `BENDR_INTERCHANGE`, this fork exposes a
 
 ### Machine-readable parameter schema (`dist/params_schema.json`)
 
-Every `npm run build` emits `dist/params_schema.json` containing the build `version`, `sections`, all 493 `params` (`id`, `name`, `sec`, `min`, `max`, `def`, `master`), default `discrete` switches, and the 32 `cliDiscrete` mixer/routing specs. External scripts and Python orchestrators can import this JSON directly instead of parsing JS source.
+Every `npm run build` emits `dist/params_schema.json` containing the build `version`, `sections`, all 493 `params` (`id`, `label`, `section`, `scope`, `min`, `max`, `default`), default `discrete` switches, the 32 `cliDiscrete` mixer/routing specs, and all 103 built-in `presets`. External scripts and agents can import this JSON directly or query subsets via `node cli/bendr-render.js --describe [filter]`.
 
 ### Fork parameters & migration
 
@@ -310,7 +310,11 @@ Exposed on `window` alongside `BENDR_API` for Playwright and headless studio ren
 | `setSize(w, h)` | resize processing FBOs and canvas |
 | `setSeed(seed)` | seed the Mulberry32 PRNG across sync model, LFOs, `shake`, `stutter`, and `renderAt()` (`null` returns to live `Math.random()`) |
 | `setFloat16(on)`, `isFloat16()` | toggle `RGBA16F` half-float precision across channel FBOs, time-displace history, CRT, and GRADE |
-| `flush()`, `resetEngine()` | clear feedback/flow/time-displace/phosphor/field buffers (`resetEngine()` also resets modulators, clocks, and PRNG state) |
+| `flush()`, `resetEngine()`, `resetFull()` | clear self-feeding buffers (`resetEngine()` resets modulators, clocks, and PRNG; `resetFull()` restores full factory state across all 4 channels, master, switches, and raw inputs for warm batch/daemon job isolation) |
+| `capabilities()` | returns `{float16, maxTex, ctxLost, presetCount}` for the active WebGL2 context |
+| `uploadRawFrame(ch, bytes, w, h, want16)`, `fetchRawFrame(...)`, `clearRawInputs()` | upload raw binary frames (`RGBA8` or `RGBA16UI` -> GPU `UNPACK16` -> `RGBA16F`) directly to channel `ch` with content-analysis support (`bright`/`motion`/`cut`) |
+| `runPipedRender(cfg)` | execute a full frame loop inside the browser using same-origin loopback `fetch()` to pull raw input frames and push raw output frames with zero base64 CDP overhead |
+| `renderContactSheet(cfg)` | composite timeline samples, parameter sweeps, or preset galleries onto a labeled offscreen 2D canvas PNG |
 | `renderAt(t, dt)`, `grabPNG()` | render a deterministic frame and capture an 8-bit PNG data URL |
 | `readFrame16()`, `readFrame8()` | read back top-down pixels (`rgba64le` 16-bit from `RGBA16F` or 8-bit `rgba` as base64) |
 | `validateAutomate(obj)` | validate an automation JSON map (curves, 32 discrete keys, and `"__flush"`) |
@@ -330,5 +334,31 @@ Exposed on `window` alongside `BENDR_API` for Playwright and headless studio ren
 
 - **Continuous keys** (`[CH:]paramId`): linearly interpolated `[t, value]` keyframes.
 - **Discrete mixer/routing keys** (`mixTopo`, `mixMode/2/M`, `wipeInv/2/M`, `mixBlend/2/M`, `mixKey/2/M`, `meltMode/2/M`, `busSrc1A..2B`, `laySrc1..4`, `layBlend1..4`, `layKeyMode1..4`): step-held `[t, value]` pairs with `1e-6` frame-boundary tolerance.
-- **`__flush`**: array of timestamps (`[1.5, 3.0]`) or `[t, val]` pairs (`[[1.5, 1]]`); flushes feedback, flow, time-displace, phosphor persistence, and field buffers right before rendering the frame at each cut timestamp.
+- **`__flush`**: array of timestamps (`[1.5, 3.0]`) or `[t, val]` pairs (`[[1.5, 1]]`); flushes feedback, flow, time-displace, phosphor persistence, and field buffers right before rendering the frame at each cut timestamp. Pass `--fcpxml-cuts <edit.fcpxml>` to auto-extract spine cuts from FCPXML v1.9 through v1.11 files and merge them into `__flush`.
+
+### Warm Batch Manifest (`--batch <jobs.json>`)
+
+```json
+{
+  "defaults": { "width": 1920, "height": 1080, "fps": 24, "float16": true, "seed": 42 },
+  "jobs": [
+    { "id": "shot_01", "preset": "CLEAN FEED", "video": "shot_01.mov", "params": { "grain": 0.35, "grainModel": 1 }, "outProres": "out/shot_01.mov" },
+    { "id": "shot_02", "preset": "CRT REPHOTO", "video": "shot_02_%04d.exr", "fcpxmlCuts": "edit.fcpxml", "out": "out/shot_02.mp4" }
+  ]
+}
+```
+
+### Localhost HTTP Render Daemon (`--serve`)
+
+Launch with `node cli/bendr-render.js --serve --port 8765 [--auth-token <secret>] [--idle-timeout <sec>]`. The daemon binds strictly to `127.0.0.1` unless both `--allow-remote` and `--auth-token` are provided, and emits one JSON readiness line (`{"ready":true,"url":"http://127.0.0.1:8765",...}`) on stdout.
+
+| method & path | purpose |
+|---|---|
+| `GET /health` | returns `{ok, version, float16, maxTex, uptimeSec, busy, queueLength, jobsCompleted}` |
+| `GET /describe[?filter=...]` | same filtered JSON schema/preset discovery as `--describe` |
+| `POST /dry-run` | validates a JSON job spec (preset, params, automation, FCPXML cuts, media probes) without rendering |
+| `POST /render` | runs a JSON job spec synchronously (or pass `"async": true` to receive `202 {"ok":true,"jobId":"..."}`) |
+| `GET /jobs/:id` | polls status and frame progress (`queued`, `running`, `done`, `error`) for an async job |
+| `POST /contact-sheet` | renders a labeled sweep or timeline grid; returns raw `image/png` when `Accept: image/png` is set or no `contactSheet` file path is specified |
+| `POST /shutdown` | closes Chromium and exits cleanly with code `0` |
 

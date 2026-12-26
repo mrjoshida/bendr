@@ -11,6 +11,7 @@ import {
 import { setParamUniforms, drawQuad } from "./uniforms.js";
 import { updateSyncModel, resetSyncState } from "./sync_model.js";
 import { guardEdgeFor, gradePass } from "./grade_pass.js";
+import { getRawTex } from "./raw_input.js";
 
 const FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
 const LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -40,11 +41,24 @@ const shakeOff = { A: { x: 0, y: 0 }, B: { x: 0, y: 0 }, C: { x: 0, y: 0 }, D: {
 const shakeT = { A: 0, B: 0, C: 0, D: 0 };
 
 let anaC = null, anaCtx = null, anaGrid = null, anaWasOn = false;
+let anaRT = null, anaPix = null;
 const anaPrev = new Float32Array(576);
 let mdAvg = 0.02, motionPeak = 0.05, cutV = 0;
 
 let osdCanvas = null, osdCtx = null, osdTex = null;
 let osdBlink = 0, osdPrevNow = -1;
+let headlessPaused = false;
+
+export function setHeadlessPaused(on) {
+  headlessPaused = Boolean(on);
+}
+
+export function resetOsdState() {
+  osdPrevNow = -1;
+  osdBlink = 0;
+  state.osdCounter = 0;
+  state.osdLast = "";
+}
 
 const scopePix = new Uint8Array(SCOPE_W * SCOPE_H * 4);
 let scopeRT = null, scopeAt = 0;
@@ -141,6 +155,7 @@ export function srcReady(ch) {
   if (!SRC || !SRC[ch]) return false;
   const S = SRC[ch];
   if (S.mode === "pattern" || S.mode === "text" || S.mode === "synth" || S.mode === "feed" || S.mode === "glsl") return true;
+  if (S.mode === "raw") return S.rawW > 0 && S.rawH > 0;
   if (S.mode === "file" && S.still) return !!(S.img && S.img.complete && S.img.naturalWidth > 0);
   return S.video.readyState >= 2 && S.video.videoWidth > 0;
 }
@@ -166,18 +181,36 @@ function updateContentAnalysis(dt) {
   const first = !anaWasOn;
   anaWasOn = true;
   const S = SRC.A;
-  let src = null;
-  if (S.mode === "pattern" || S.mode === "text") src = S.patCanvas;
-  else if (S.mode === "file" && S.still) src = (S.img && S.img.complete && S.img.naturalWidth > 0) ? S.img : null;
-  else if (S.video.readyState >= 2 && S.video.videoWidth > 0) src = S.video;
-  if (!src) {
+  let d = null;
+  if (S.mode === "raw" && S.rawW > 0 && S.rawH > 0) {
+    const gl = getGL();
+    const progs = getPrograms();
+    if (gl && progs && progs.COPY) {
+      if (!anaRT) anaRT = makeRT(32, 18, false);
+      if (!anaPix) anaPix = new Uint8Array(32 * 18 * 4);
+      if (anaRT) {
+        runPass(progs.COPY, getRawTex("A"), anaRT.fbo, 32, 18, null, "A");
+        gl.bindFramebuffer(gl.FRAMEBUFFER, anaRT.fbo);
+        gl.readPixels(0, 0, 32, 18, gl.RGBA, gl.UNSIGNED_BYTE, anaPix);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        d = anaPix;
+      }
+    }
+  } else {
+    let src = null;
+    if (S.mode === "pattern" || S.mode === "text") src = S.patCanvas;
+    else if (S.mode === "file" && S.still) src = (S.img && S.img.complete && S.img.naturalWidth > 0) ? S.img : null;
+    else if (S.video.readyState >= 2 && S.video.videoWidth > 0) src = S.video;
+    if (src) {
+      try { anaCtx.drawImage(src, 0, 0, 32, 18); d = anaCtx.getImageData(0, 0, 32, 18).data; } catch (_) { return; }
+    }
+  }
+  if (!d) {
     mod.modVal.motion *= 1 - Math.min(1, dt * 4);
     cutV *= Math.exp(-dt * 5);
     mod.modVal.cut = cutV;
     return;
   }
-  try { anaCtx.drawImage(src, 0, 0, 32, 18); } catch (_) { return; }
-  const d = anaCtx.getImageData(0, 0, 32, 18).data;
   let sum = 0, diff = 0;
   for (let i = 0, j = 0; i < d.length; i += 4, j++) {
     const l = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
@@ -384,6 +417,7 @@ function uploadSource(ch, dt) {
   const SRC = hooks.getSources();
   const S = SRC[ch];
   if (sourceFrozen(ch)) return;
+  if (S.mode === "raw") return;
   if (S.mode === "synth" || S.mode === "feed" || S.mode === "glsl") {
     S.aspect = state.procW / state.procH;
     S.has = 1;
@@ -499,6 +533,7 @@ export function renderChannel(ch, now, dt) {
   const chanSrcTex = (S.mode === "synth") ? (sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now))
     : (S.mode === "glsl") ? (sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt))
     : (S.mode === "feed") ? feedTex(S.feed || "PGM")
+    : (S.mode === "raw") ? getRawTex(ch)
     : targets.srcTex[ch];
 
   const RING_N = targets.RING_N;
@@ -1156,6 +1191,8 @@ function updateThumbs(now) {
       idleTex[ch] = (S.mode === "synth") ? renderGen(ch, now) : renderGlsl(ch, now, 1 / 60);
     } else if (S.mode === "feed") {
       idleTex[ch] = feedTex(S.feed || "PGM");
+    } else if (S.mode === "raw") {
+      idleTex[ch] = getRawTex(ch);
     } else {
       idleTex[ch] = targets.srcTex[ch];
     }
@@ -1251,7 +1288,7 @@ function frameEnd(now, dt) {
 }
 
 export function doTick() {
-  if (state.offline) return;
+  if (state.offline || headlessPaused) return;
   const nowMs = performance.now();
   if (nowMs - lastTickMs < 6) return;
   lastTickMs = nowMs;

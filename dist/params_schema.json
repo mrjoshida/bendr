@@ -5014,5 +5014,419 @@
       "min": 0,
       "max": 3
     }
-  }
+  },
+  "presets": [
+    {
+      "index": 0,
+      "name": "CLEAN FEED"
+    },
+    {
+      "index": 1,
+      "name": "RAINBOW RITE"
+    },
+    {
+      "index": 2,
+      "name": "PSYCH WASH"
+    },
+    {
+      "index": 3,
+      "name": "ENHANCER BURN"
+    },
+    {
+      "index": 4,
+      "name": "BROADCAST DECAY"
+    },
+    {
+      "index": 5,
+      "name": "DEAD DECK"
+    },
+    {
+      "index": 6,
+      "name": "RAINBOW CEREMONY"
+    },
+    {
+      "index": 7,
+      "name": "TEMPLE OF MELT"
+    },
+    {
+      "index": 8,
+      "name": "SYNC DEATH"
+    },
+    {
+      "index": 9,
+      "name": "NEON HAZE"
+    },
+    {
+      "index": 10,
+      "name": "TOTAL COLLAPSE"
+    },
+    {
+      "index": 11,
+      "name": "DATAMOSH"
+    },
+    {
+      "index": 12,
+      "name": "PIXEL SORT"
+    },
+    {
+      "index": 13,
+      "name": "DOT MATRIX"
+    },
+    {
+      "index": 14,
+      "name": "LIQUID MELT"
+    },
+    {
+      "index": 15,
+      "name": "DATABENT"
+    },
+    {
+      "index": 16,
+      "name": "VOL I — ENHANCER LINES"
+    },
+    {
+      "index": 17,
+      "name": "VOL II — COLOURISER"
+    },
+    {
+      "index": 18,
+      "name": "VOL III — FULL BEND"
+    },
+    {
+      "index": 19,
+      "name": "TRIANGLES"
+    },
+    {
+      "index": 20,
+      "name": "80S TRIANGLE"
+    },
+    {
+      "index": 21,
+      "name": "BLADE RUNNER TRIANGLE"
+    },
+    {
+      "index": 22,
+      "name": "CRT REPHOTO"
+    },
+    {
+      "index": 23,
+      "name": "PSYCHEDELIC SUN"
+    },
+    {
+      "index": 24,
+      "name": "SYNTH · RAMP CROSS"
+    },
+    {
+      "index": 25,
+      "name": "SYNTH · SPIRAL DRIVE"
+    },
+    {
+      "index": 26,
+      "name": "SYNTH · HARD SHAPES"
+    },
+    {
+      "index": 27,
+      "name": "SYNTH · PLASMA BANDS"
+    },
+    {
+      "index": 28,
+      "name": "SYNTH · FOLDED RADIAL"
+    },
+    {
+      "index": 29,
+      "name": "SYNTH · TUNNEL RUN"
+    },
+    {
+      "index": 30,
+      "name": "MOSH · P-FRAME DRAG"
+    },
+    {
+      "index": 31,
+      "name": "MOSH · CONTOUR CRAWL"
+    },
+    {
+      "index": 32,
+      "name": "MOSH · VECTOR TRASH"
+    },
+    {
+      "index": 33,
+      "name": "MOSH · SLOW ORBIT"
+    },
+    {
+      "index": 34,
+      "name": "MOSH · GRAVITY DRIP"
+    },
+    {
+      "index": 35,
+      "name": "MOSH · EDGE PEEL"
+    },
+    {
+      "index": 36,
+      "name": "DECK · CHEWED TAPE"
+    },
+    {
+      "index": 37,
+      "name": "DECK · SIXTH GENERATION"
+    },
+    {
+      "index": 38,
+      "name": "DECK · HEAD CLOG"
+    },
+    {
+      "index": 39,
+      "name": "DECK · PAUSE / STILL"
+    },
+    {
+      "index": 40,
+      "name": "DECK · SHUTTLE SEARCH"
+    },
+    {
+      "index": 41,
+      "name": "DECK · DYING SPOOL"
+    },
+    {
+      "index": 42,
+      "name": "JPEGS"
+    },
+    {
+      "index": 43,
+      "name": "FB · DROSTE TUNNEL"
+    },
+    {
+      "index": 44,
+      "name": "FB · RAINBOW TUNNEL"
+    },
+    {
+      "index": 45,
+      "name": "FB · SLOW VORTEX"
+    },
+    {
+      "index": 46,
+      "name": "FB · OPEN SPIRAL ARMS"
+    },
+    {
+      "index": 47,
+      "name": "FB · 9-FOLD MANDALA"
+    },
+    {
+      "index": 48,
+      "name": "FB · 6-FOLD ROSETTE"
+    },
+    {
+      "index": 49,
+      "name": "FB · KALEIDOSCOPE"
+    },
+    {
+      "index": 50,
+      "name": "FB · ROLLING BOIL"
+    },
+    {
+      "index": 51,
+      "name": "FB · TURING LABYRINTH"
+    },
+    {
+      "index": 52,
+      "name": "FB · CELLULAR"
+    },
+    {
+      "index": 53,
+      "name": "FB · COMET TRAILS"
+    },
+    {
+      "index": 54,
+      "name": "FB · LONG TRAILS"
+    },
+    {
+      "index": 55,
+      "name": "FB · HOWL-AROUND"
+    },
+    {
+      "index": 56,
+      "name": "FB · PINWHEEL"
+    },
+    {
+      "index": 57,
+      "name": "FB · NOISE BURSTS"
+    },
+    {
+      "index": 58,
+      "name": "FB · FIRE COLUMN"
+    },
+    {
+      "index": 59,
+      "name": "FB · WATERFALL"
+    },
+    {
+      "index": 60,
+      "name": "FB · SOLARISED CELLS"
+    },
+    {
+      "index": 61,
+      "name": "FB · WRAPPED PSYCH"
+    },
+    {
+      "index": 62,
+      "name": "FB · CHROMATIC GHOST"
+    },
+    {
+      "index": 63,
+      "name": "FB · BREATHING RINGS"
+    },
+    {
+      "index": 64,
+      "name": "FB · ECHO STAIRCASE"
+    },
+    {
+      "index": 65,
+      "name": "FB · ROLLING UNTIMED"
+    },
+    {
+      "index": 66,
+      "name": "FB · TILING LATTICE"
+    },
+    {
+      "index": 67,
+      "name": "FB · CRYSTALLINE"
+    },
+    {
+      "index": 68,
+      "name": "FB · NEBULA"
+    },
+    {
+      "index": 69,
+      "name": "FB · EDGE WIREFRAME"
+    },
+    {
+      "index": 70,
+      "name": "FB · STROBED"
+    },
+    {
+      "index": 71,
+      "name": "FB · ASYMMETRIC PLUME"
+    },
+    {
+      "index": 72,
+      "name": "FB · QUAD MIRROR BLOOM"
+    },
+    {
+      "index": 73,
+      "name": "FB · NINE-FOLD LOCK"
+    },
+    {
+      "index": 74,
+      "name": "FB · SIX-FOLD LOCK"
+    },
+    {
+      "index": 75,
+      "name": "FB · DETUNED · SHEAR"
+    },
+    {
+      "index": 76,
+      "name": "FB · DISLOCATION DRIFT"
+    },
+    {
+      "index": 77,
+      "name": "FB · PINWHEEL LOCK"
+    },
+    {
+      "index": 78,
+      "name": "FB · LOG SPIRAL"
+    },
+    {
+      "index": 79,
+      "name": "FB · COUNTER SPIRAL"
+    },
+    {
+      "index": 80,
+      "name": "FB · ALTERNATING TUNNEL"
+    },
+    {
+      "index": 81,
+      "name": "FB · TRAVELLING WAVE"
+    },
+    {
+      "index": 82,
+      "name": "FB · STANDING LATTICE"
+    },
+    {
+      "index": 83,
+      "name": "FIELD · INTERLACED"
+    },
+    {
+      "index": 84,
+      "name": "FIELD · BAD DEINTERLACE"
+    },
+    {
+      "index": 85,
+      "name": "FIELD · 3:2 TELECINE"
+    },
+    {
+      "index": 86,
+      "name": "CODEC · KEYFRAME REMOVED"
+    },
+    {
+      "index": 87,
+      "name": "CODEC · BLOOM"
+    },
+    {
+      "index": 88,
+      "name": "CODEC · BITRATE STARVED"
+    },
+    {
+      "index": 89,
+      "name": "CODEC · OUT OF ORDER"
+    },
+    {
+      "index": 90,
+      "name": "CODEC · NEVER RECOVERS"
+    },
+    {
+      "index": 91,
+      "name": "MELT · TUNNEL"
+    },
+    {
+      "index": 92,
+      "name": "MELT · COMET TRAILS"
+    },
+    {
+      "index": 93,
+      "name": "MELT · LAYERS MELD"
+    },
+    {
+      "index": 94,
+      "name": "MELT · WET PAINT"
+    },
+    {
+      "index": 95,
+      "name": "MELT · BLEED THROUGH"
+    },
+    {
+      "index": 96,
+      "name": "STACK · FOUR UP"
+    },
+    {
+      "index": 97,
+      "name": "STACK · KEYED OVER"
+    },
+    {
+      "index": 98,
+      "name": "LINES · ENGRAVING"
+    },
+    {
+      "index": 99,
+      "name": "LINES · THREE COLOUR"
+    },
+    {
+      "index": 100,
+      "name": "MELT · CIRCLE BLEED"
+    },
+    {
+      "index": 101,
+      "name": "DIRTY MIXER · CROSSBAR FAULT"
+    },
+    {
+      "index": 102,
+      "name": "SCAN · DEFLECTION"
+    }
+  ]
 }

@@ -504,7 +504,7 @@ export function restoreState(st) {
   if (st.srcMode && SRC) {
     for (const ch of CHANNELS) {
       const m = st.srcMode[ch];
-      if (!m || !SRC[ch] || SRC[ch].mode === "file" || SRC[ch].mode === "cam") continue;
+      if (!m || !SRC[ch] || SRC[ch].mode === "file" || SRC[ch].mode === "cam" || SRC[ch].mode === "raw") continue;
       SRC[ch].mode = m.mode;
       SRC[ch].name = m.mode;
       if (m.pattern) SRC[ch].pattern = m.pattern;
