@@ -18,7 +18,7 @@ export const MIXP = [
   "edgeAmt", "edgeWidth", "edgeHold", "edgeSwirl", "edgeChroma", "edgeCreep",
   "wipeBord", "wipeBordCol", "wipeRep", "mixKeyGain", "mixKeyDens", "mixKeyEdge", "mixKeyEdgeCol", "mixKeyShadow",
   "mixDirt", "mixDirtRate", "mixDirtDrop", "mixDirtCut", "mixDirtKnock", "mixDirtNoise",
-  "meltZoom", "meltHue", "meltSoft",
+  "meltZoom", "meltHue", "meltSoft", "mixKeySrc",
 ];
 export const MIXP_EDGE = 13;
 
@@ -30,7 +30,7 @@ export const MIXBUS = {
     "edgeAmt2", "edgeWidth2", "edgeHold2", "edgeSwirl2", "edgeChroma2", "edgeCreep2",
     "wipeBord2", "wipeBordCol2", "wipeRep2", "mixKeyGain2", "mixKeyDens2", "mixKeyEdge2", "mixKeyEdgeCol2", "mixKeyShadow2",
     "mixDirt2", "mixDirtRate2", "mixDirtDrop2", "mixDirtCut2", "mixDirtKnock2", "mixDirtNoise2",
-    "meltZoom2", "meltHue2", "meltSoft2",
+    "meltZoom2", "meltHue2", "meltSoft2", "mixKeySrc2",
   ],
   bM: [
     "busMix", "wipeSoftM", "wipeDetailM", "wipeXM", "wipeYM", "mixKeyThreshM", "mixKeySoftM", "mixKeyInvM", "mixKeyHueM",
@@ -38,7 +38,7 @@ export const MIXBUS = {
     "edgeAmtM", "edgeWidthM", "edgeHoldM", "edgeSwirlM", "edgeChromaM", "edgeCreepM",
     "wipeBordM", "wipeBordColM", "wipeRepM", "mixKeyGainM", "mixKeyDensM", "mixKeyEdgeM", "mixKeyEdgeColM", "mixKeyShadowM",
     "mixDirtM", "mixDirtRateM", "mixDirtDropM", "mixDirtCutM", "mixDirtKnockM", "mixDirtNoiseM",
-    "meltZoomM", "meltHueM", "meltSoftM",
+    "meltZoomM", "meltHueM", "meltSoftM", "mixKeySrcM",
   ],
 };
 

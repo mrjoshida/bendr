@@ -2,14 +2,14 @@
 import BI from "../interchange/index.js";
 import { CHANNELS, P, CLIST, MLIST } from "../core/params.js";
 import { createPrng } from "../core/prng.js";
-import { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
+import { CHAIN_STAGES, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
-import { getCanvas, getGL, hasFloatRT, getMaxTex } from "../gl/context.js";
-import { targets, allocRTs, clearRT, flushBuffers, setProcRes } from "../gl/targets.js";
+import { getCanvas, getGL, getPrograms, hasFloatRT, getMaxTex } from "../gl/context.js";
+import { targets, allocRTs, ensureChanRT, clearRT, flushBuffers, setProcRes, makeSrcTex } from "../gl/targets.js";
 import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
-import { renderFrame, setHeadlessPaused, resetOsdState } from "../gl/renderer.js";
+import { renderFrame, runPass, setHeadlessPaused, resetOsdState } from "../gl/renderer.js";
 import { uploadRawFrame, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
 import { audioCfg, audioState } from "../audio/engine.js";
 import { stemsState } from "../audio/stems.js";
@@ -208,6 +208,116 @@ function resetFullState() {
   syncChanInputUI();
 }
 
+const BYPASS_SECS = new Set([
+  "mixer", "mixer2", "mixerM", "layers", "frame", "time", "feedback",
+  "keyer", "field", "codec", "crt", "overlay", "grade", "guard",
+]);
+
+function uploadToTex(tex, source, opts) {
+  const gl = getGL();
+  const flip = !(opts && opts.flipY === false);
+  const finishBuf = (buf, w, h) => {
+    const u8 = (buf instanceof Uint8Array) ? buf : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+    } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    }
+    return { w, h, buf: u8, el: null };
+  };
+  const finishEl = (el) => {
+    const w = el.naturalWidth || el.videoWidth || el.width || state.procW;
+    const h = el.naturalHeight || el.videoHeight || el.height || state.procH;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
+    } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    }
+    return { w, h, buf: null, el };
+  };
+  if (typeof source === "string") {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = source;
+    return img.decode().then(() => finishEl(img));
+  }
+  if (typeof HTMLImageElement !== "undefined" && source instanceof HTMLImageElement && !source.complete) {
+    return source.decode().then(() => finishEl(source));
+  }
+  if (typeof ImageData !== "undefined" && source instanceof ImageData) {
+    return finishBuf(source.data, source.width, source.height);
+  }
+  if (source && (source instanceof Uint8Array || source instanceof Uint8ClampedArray
+      || (source.data && (source.data instanceof Uint8Array || source.data instanceof Uint8ClampedArray)))) {
+    const raw = source.data || source;
+    const w = source.width || (opts && opts.width) || state.procW;
+    const h = source.height || (opts && opts.height) || state.procH;
+    return finishBuf(raw, w, h);
+  }
+  return finishEl(source);
+}
+
+function setGlobalOne(k, v) {
+  const sw = state.switches;
+  if (k === "mixTopo") {
+    sw.mixTopo = v ? 1 : 0;
+    hooks.refreshLayerUI();
+    return true;
+  }
+  if (Object.prototype.hasOwnProperty.call(DISCRETE_SWITCHES, k)) {
+    const spec = DISCRETE_SWITCHES[k];
+    if (spec.kind === "bool") {
+      sw[k] = Boolean(v);
+    } else {
+      const nv = Number(v) || 0;
+      sw[k] = nv;
+    }
+    return true;
+  }
+  if (k === "activeChan") {
+    if (CHANNELS.includes(v)) hooks.setActiveChan(v);
+    return true;
+  }
+  if (k === "linkChans") { state.linkChans = Boolean(v); return true; }
+  if (k === "busSrc") {
+    if (v && Array.isArray(v.b1)) sw.busSrc.b1 = v.b1.slice();
+    if (v && Array.isArray(v.b2)) sw.busSrc.b2 = v.b2.slice();
+    hooks.refreshBusUI();
+    return true;
+  }
+  if (k === "laySrc") { if (Array.isArray(v)) sw.laySrc = v.slice(); hooks.refreshLayerUI(); return true; }
+  if (k === "layBlend") { if (Array.isArray(v)) sw.layBlend = v.slice(); hooks.refreshLayerUI(); return true; }
+  if (k === "layKeyMode") { if (Array.isArray(v)) sw.layKeyMode = v.slice(); hooks.refreshLayerUI(); return true; }
+  if (k === "routes") {
+    if (Array.isArray(v)) { modState.routes = v.map((r) => ({ ch: "A", ...r })); hooks.renderRoutes(); }
+    return true;
+  }
+  if (k === "chainOrder") { if (Array.isArray(v)) { state.chainOrder = v.slice(); hooks.renderChain(); } return true; }
+  if (k === "stageEnabled") {
+    if (v && typeof v === "object") { Object.assign(state.stageEnabled, v); hooks.renderChain(); }
+    return true;
+  }
+  if (k === "secBypass") {
+    if (v && typeof v === "object") {
+      for (const bk in state.secBypass) delete state.secBypass[bk];
+      Object.assign(state.secBypass, v);
+      state.secBypassOn = Object.keys(state.secBypass).some((bk) => state.secBypass[bk]);
+      hooks.refreshBypassBtns();
+    }
+    return true;
+  }
+  if (k === "mixKeySrc" || k === "mixKeySrc2" || k === "mixKeySrcM") {
+    state.mBase[k] = Number(v) || 0;
+    return true;
+  }
+  if (k in state.mBase) { state.mBase[k] = v; return true; }
+  return false;
+}
+
 export function createHeadlessBridge() {
   return {
     presets: () => PRESETS.map((p, i) => ({ i, name: p[0] })),
@@ -215,7 +325,7 @@ export function createHeadlessBridge() {
       const i = typeof q === "number"
         ? q
         : PRESETS.findIndex((p) => p[0].toLowerCase().includes(String(q).toLowerCase()));
-      if (i >= 0) loadPreset(i);
+      if (i >= 0) { loadPreset(i); bumpParams(); }
       return i >= 0 ? PRESETS[i][0] : null;
     },
     setParam: (k, v, ch, strictPrefix) => {
@@ -280,6 +390,124 @@ export function createHeadlessBridge() {
       }
       return false;
     },
+    setParams: (obj, ch) => {
+      if (!obj || typeof obj !== "object") return false;
+      const c = ch || state.activeChan;
+      let ok = true;
+      for (const k in obj) {
+        if (k in state.mBase) state.mBase[k] = obj[k];
+        else if (state.chanBase[c] && k in state.chanBase[c]) state.chanBase[c][k] = obj[k];
+        else ok = false;
+      }
+      bumpParams();
+      hooks.refreshUI();
+      return ok;
+    },
+    setGlobal: (k, v) => {
+      const ok = setGlobalOne(k, v);
+      if (ok) { bumpParams(); hooks.refreshToggles(); hooks.refreshUI(); }
+      return ok;
+    },
+    setGlobals: (obj) => {
+      if (!obj || typeof obj !== "object") return false;
+      let ok = true;
+      for (const k in obj) if (!setGlobalOne(k, obj[k])) ok = false;
+      bumpParams();
+      hooks.refreshToggles();
+      hooks.refreshUI();
+      return ok;
+    },
+    setStageEnabled: (stage, enabled) => {
+      const on = Boolean(enabled);
+      if (stage === "melt") { state.stageEnabled.melt = on; bumpParams(); return true; }
+      if (stage === "mix") stage = "mixer";
+      if (CHAIN_STAGES.indexOf(stage) >= 0) {
+        state.stageEnabled[stage] = on;
+        hooks.renderChain();
+        hooks.refreshBypassBtns();
+        bumpParams();
+        return true;
+      }
+      if (BYPASS_SECS.has(stage)) {
+        state.secBypass[stage] = !on;
+        state.secBypassOn = Object.keys(state.secBypass).some((k) => state.secBypass[k]);
+        bumpParams();
+        hooks.refreshBypassBtns();
+        return true;
+      }
+      return false;
+    },
+    flushBuffers: () => { flushBuffers(); },
+    setChannelImage: (ch, source, opts) => {
+      const c = ch || "A", S = SRC[c];
+      if (!S) return Promise.resolve(false);
+      stopCam(c);
+      clearRawInput(c);
+      if (S.video) {
+        try { S.video.pause(); } catch (_) {}
+        S.video.srcObject = null;
+        S.video.removeAttribute("src");
+      }
+      S.mode = "file";
+      S.still = true;
+      S.stillAnim = false;
+      S.stillDirty = false;
+      const apply = (info) => {
+        S.stillReady = true;
+        S.has = 1;
+        S.stillW = info.w;
+        S.stillH = info.h;
+        S.aspect = info.w / Math.max(1, info.h);
+        S.stillBuf = info.buf;
+        S.stillEl = info.el;
+        if (typeof HTMLImageElement !== "undefined" && info.el instanceof HTMLImageElement) S.img = info.el;
+        S.name = (opts && opts.name) || ("image-" + c);
+        syncChanInputUI();
+        return true;
+      };
+      const res = uploadToTex(targets.srcTex[c], source, opts);
+      return (res && typeof res.then === "function") ? res.then(apply) : Promise.resolve(apply(res));
+    },
+    flowPrime: (source, ch, refSource) => {
+      const c = ch || state.activeChan || "A";
+      const gl = getGL();
+      const progs = getPrograms();
+      ensureChanRT(c);
+      const C = targets.chanRT[c];
+      const copyTex = (tex, dst) => {
+        runPass(progs.COPY, tex, dst.fbo, state.procW, state.procH, null, c);
+      };
+      const primePair = (texPrev, texRef) => {
+        copyTex(texPrev, C.flowA);
+        copyTex(texRef || texPrev, C.flowSrc);
+        C.flowLast = state.frameNo;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return true;
+      };
+      if (source === undefined || source === null) {
+        const curTex = C.outValid ? C.out.tex : targets.srcTex[c];
+        return Promise.resolve(primePair(curTex, curTex));
+      }
+      const t1 = makeSrcTex(gl);
+      const r1 = uploadToTex(t1, source);
+      const doRef = () => {
+        if (!refSource) {
+          const ok = primePair(t1, t1);
+          gl.deleteTexture(t1);
+          return ok;
+        }
+        const t2 = makeSrcTex(gl);
+        const r2 = uploadToTex(t2, refSource);
+        const fin = () => {
+          const ok = primePair(t1, t2);
+          gl.deleteTexture(t1);
+          gl.deleteTexture(t2);
+          return ok;
+        };
+        return (r2 && typeof r2.then === "function") ? r2.then(fin) : fin();
+      };
+      return (r1 && typeof r1.then === "function") ? r1.then(doRef) : Promise.resolve(doRef());
+    },
     setChannel: (ch) => {
       if (CHANNELS.indexOf(ch) < 0) return false;
       hooks.setActiveChan(ch);
@@ -311,6 +539,9 @@ export function createHeadlessBridge() {
       if (mode !== "file" && mode !== "cam") {
         S.still = false;
         S.stillAnim = false;
+        S.stillReady = false;
+        S.stillEl = null;
+        S.stillBuf = null;
       }
       if (mode !== "raw") clearRawInput(c);
       S.mode = mode;

@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-26T04:31:27.313Z",
+  "capturedAt": "2026-12-26T05:13:53.045Z",
   "scenes": {
     "01_grain_clean": {
       "file": "01_grain_clean.png",
@@ -18,8 +18,8 @@
     },
     "04_scan": {
       "file": "04_scan.png",
-      "bytes": 101005,
-      "sha256": "7221bd57303c5366611619cb99ed90ccb8fb2c6126a1b4d7d7dbe4d2cfa4cebe"
+      "bytes": 107701,
+      "sha256": "781fa9d555923e572c970ff65be75519df595b0eb2141bf590972ae9e6703b71"
     },
     "05_flow": {
       "file": "05_flow.png",

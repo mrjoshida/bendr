@@ -28,7 +28,7 @@
     "plugins": 7,
     "fcpTotalParams": 199,
     "mappedBendrKeys": 188,
-    "unmappedBendrKeys": 365
+    "unmappedBendrKeys": 368
   },
   "plugins": {
     "BENDR VHS": {
@@ -6004,6 +6004,12 @@
       "bendrSection": "mixer",
       "reason": "multiChannelMixer"
     },
+    "mixKeySrc": {
+      "bendrKey": "mixKeySrc",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "reason": "multiChannelMixer"
+    },
     "mixDirt": {
       "bendrKey": "mixDirt",
       "bendrKind": "param",
@@ -6226,6 +6232,12 @@
       "bendrSection": "mixer2",
       "reason": "multiChannelMixer"
     },
+    "mixKeySrc2": {
+      "bendrKey": "mixKeySrc2",
+      "bendrKind": "param",
+      "bendrSection": "mixer2",
+      "reason": "multiChannelMixer"
+    },
     "mixDirt2": {
       "bendrKey": "mixDirt2",
       "bendrKind": "param",
@@ -6438,6 +6450,12 @@
     },
     "mixKeyShadowM": {
       "bendrKey": "mixKeyShadowM",
+      "bendrKind": "param",
+      "bendrSection": "mixerM",
+      "reason": "multiChannelMixer"
+    },
+    "mixKeySrcM": {
+      "bendrKey": "mixKeySrcM",
       "bendrKind": "param",
       "bendrSection": "mixerM",
       "reason": "multiChannelMixer"

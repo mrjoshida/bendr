@@ -628,6 +628,15 @@
       "default": 0
     },
     {
+      "id": "mixKeySrc",
+      "label": "KEY SRC (B/A)",
+      "section": "mixer",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
       "id": "mixDirt",
       "label": "DIRT",
       "section": "mixer",
@@ -961,6 +970,15 @@
       "default": 0
     },
     {
+      "id": "mixKeySrc2",
+      "label": "KEY SRC (B/A)",
+      "section": "mixer2",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
       "id": "mixDirt2",
       "label": "DIRT",
       "section": "mixer2",
@@ -1278,6 +1296,15 @@
     {
       "id": "mixKeyShadowM",
       "label": "KEY SHADOW",
+      "section": "mixerM",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "mixKeySrcM",
+      "label": "KEY SRC (B/A)",
       "section": "mixerM",
       "scope": "master",
       "min": 0,

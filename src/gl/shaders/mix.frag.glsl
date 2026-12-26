@@ -2,7 +2,7 @@ uniform sampler2D u_texA; uniform sampler2D u_texB;
 uniform float u_mixMode,u_mixBlend,u_mixKey,u_hasB,u_abMix,u_mixAlphaLaw,u_time;
 uniform float u_wipeSoft,u_wipeDetail,u_wipeX,u_wipeY,u_wipeInv;
 uniform float u_wipeBord,u_wipeBordCol,u_wipeRep;
-uniform float u_mixKeyThresh,u_mixKeySoft,u_mixKeyInv,u_mixKeyHue;
+uniform float u_mixKeyThresh,u_mixKeySoft,u_mixKeyInv,u_mixKeyHue,u_mixKeySrc;
 uniform float u_mixKeyGain,u_mixKeyDens,u_mixKeyEdge,u_mixKeyEdgeCol,u_mixKeyShadow;
 uniform float u_pipX,u_pipY,u_pipSize,u_pipBorder;
 uniform sampler2D u_prev; uniform float u_hasPrev;
@@ -65,8 +65,10 @@ vec2 stretchUV(vec2 uv, float dir, float t, out float inside){
 }
 /* the keyer proper: clip and softness set where the matte turns over, GAIN
    sets how hard it turns, DENSITY sets how opaque it can ever get */
-float keyMatte(vec2 p){
-  float k = keyOf(texture(u_texB, clamp(p,0.0,1.0)).rgb,
+float keyMatte(vec2 pA, vec2 pB){
+  vec3 ks = (u_mixKeySrc > 0.5) ? texture(u_texA, clamp(pA,0.0,1.0)).rgb
+                                : texture(u_texB, clamp(pB,0.0,1.0)).rgb;
+  float k = keyOf(ks,
                   u_mixKey > 2.5 ? 1.0 : 0.0,
                   u_mixKeyHue, u_mixKeyThresh, u_mixKeySoft,
                   (u_mixKey < 1.5) ? 1.0-u_mixKeyInv : u_mixKeyInv);
@@ -91,7 +93,7 @@ float matteAt(vec2 uv, float mm, float t, float outA){
   }
   if(u_mixKey > 0.5){
     if(u_mixKey < 3.5){
-      m *= keyMatte(buv);
+      m *= keyMatte(uv, buv);
     } else {
       float sz = 0.08 + u_pipSize*0.62;
       vec2 ctr = vec2(0.5,0.5) + vec2(u_pipX, u_pipY)*0.42;
@@ -173,6 +175,10 @@ vec3 applyMelt(vec3 src, vec2 uv, float outA, float band, vec2 en){
     float mixAmt = (u_meltMode < 0.5) ? (band * u_edgeHold)
                   : (u_meltMode > 2.5) ? (w * u_edgeHold)
                                        : (w * u_edgeHold * u_edgeAmt);
+    if(u_meltMode > 4.5){
+      float bg = smoothstep(0.001, 0.02, u_abMix) * smoothstep(0.001, 0.02, 1.0 - u_abMix) * (4.0 * u_abMix * (1.0 - u_abMix));
+      mixAmt *= bg;
+    }
     src = mix(src, pv, clamp(mixAmt, 0.0, hcap));
   }
   return src;}
@@ -189,7 +195,7 @@ void main(){
      control that does not work. */
   if(u_hasB<0.5 || u_abMix<0.0005){
     vec4 s0 = texture(u_texA, uv);
-    if(u_meltMode > 0.5) s0.rgb = applyMelt(s0.rgb, uv, outA, 0.0, vec2(0.0));
+    if(u_meltMode > 0.5 && u_meltMode < 4.5) s0.rgb = applyMelt(s0.rgb, uv, outA, 0.0, vec2(0.0));
     O = s0; return;
   }
   float t = u_abMix;
@@ -251,21 +257,22 @@ void main(){
     if(u_mixKey < 3.5){
       /* 1 = white luma, 2 = black luma, 3 = chroma. The key is taken from the
          incoming picture, so its bright, dark or coloured parts drop out. */
-      float km = keyMatte(buv);
+      float km = keyMatte(duv, buv);
       /* BORDER and SHADOW are the title-edge treatments a bench mixer offers:
          the matte is grown outward for an outline, and offset down-right and
          darkened for a drop shadow. Both read from the same matte. */
       if(u_mixKeyEdge > 0.002){
         float r = (0.002 + u_mixKeyEdge*0.02);
         vec2 rx = vec2(r/outA, 0.0), ry = vec2(0.0, r);
-        float g = max(max(keyMatte(buv-rx), keyMatte(buv+rx)),
-                      max(keyMatte(buv-ry), keyMatte(buv+ry)));
-        g = max(g, max(keyMatte(buv-rx-ry), keyMatte(buv+rx+ry)));
+        float g = max(max(keyMatte(duv-rx, buv-rx), keyMatte(duv+rx, buv+rx)),
+                      max(keyMatte(duv-ry, buv-ry), keyMatte(duv+ry, buv+ry)));
+        g = max(g, max(keyMatte(duv-rx-ry, buv-rx-ry), keyMatte(duv+rx+ry, buv+rx+ry)));
         keyEdge = clamp(g - km, 0.0, 1.0);
       }
       if(u_mixKeyShadow > 0.002){
         float sh = u_mixKeyShadow*0.035;
-        keyShad = clamp(keyMatte(buv - vec2(sh/outA, -sh)) - km, 0.0, 1.0);
+        vec2 so = vec2(sh/outA, -sh);
+        keyShad = clamp(keyMatte(duv - so, buv - so) - km, 0.0, 1.0);
       }
       m *= km;
     } else {
@@ -339,20 +346,28 @@ void main(){
       float mm2 = clamp((m + (acc-0.5)*amt*1.7 - 0.5)/sft + 0.5, 0.0, 1.0);
       m = mix(m, mm2, gt);
     } else {
-      /* BLEED: neither layer is sampled where it should be. Both are dragged
-         along the slope of what is already on screen, in opposite directions,
-         so each picture is pulled into the other's shapes and the two smear
-         through one another instead of meeting at a line. */
-      float r = 0.0025 + u_edgeWidth*0.012;
-      vec2 rx = vec2(r/outA, 0.0), ry = vec2(0.0, r);
-      vec2 g = vec2(dot(texture(u_prev, clamp(uv+rx,0.0,1.0)).rgb, lwv)
-                  - dot(texture(u_prev, clamp(uv-rx,0.0,1.0)).rgb, lwv),
-                    dot(texture(u_prev, clamp(uv+ry,0.0,1.0)).rgb, lwv)
-                  - dot(texture(u_prev, clamp(uv-ry,0.0,1.0)).rgb, lwv));
-      vec2 dsp = g * amt * 0.55;
-      a = texture(u_texA, clamp(duv - dsp, 0.0, 1.0)).rgb;
-      buv = clamp(buv + dsp, 0.0, 1.0);
-      m = clamp(m + (pl-0.5)*amt*0.6*gt, 0.0, 1.0);
+      /* BLEED: 9-tap Sobel smoothed luminance stencil (2..4px) + abMix auto-gate */
+      float bGate = smoothstep(0.001, 0.02, t) * smoothstep(0.001, 0.02, 1.0 - t) * (4.0 * t * (1.0 - t));
+      if(bGate > 0.0001){
+        vec2 px = 1.0 / u_res;
+        float rad = mix(2.0, 4.0, clamp(u_edgeWidth * 0.5, 0.0, 1.0));
+        vec2 sx = vec2(px.x * rad, 0.0), sy = vec2(0.0, px.y * rad);
+        float lTL = dot(texture(u_prev, clamp(puv - sx + sy, 0.0, 1.0)).rgb, lwv);
+        float lTC = dot(texture(u_prev, clamp(puv      + sy, 0.0, 1.0)).rgb, lwv);
+        float lTR = dot(texture(u_prev, clamp(puv + sx + sy, 0.0, 1.0)).rgb, lwv);
+        float lML = dot(texture(u_prev, clamp(puv - sx     , 0.0, 1.0)).rgb, lwv);
+        float lMR = dot(texture(u_prev, clamp(puv + sx     , 0.0, 1.0)).rgb, lwv);
+        float lBL = dot(texture(u_prev, clamp(puv - sx - sy, 0.0, 1.0)).rgb, lwv);
+        float lBC = dot(texture(u_prev, clamp(puv      - sy, 0.0, 1.0)).rgb, lwv);
+        float lBR = dot(texture(u_prev, clamp(puv + sx - sy, 0.0, 1.0)).rgb, lwv);
+        vec2 g = vec2((lTR + 2.0*lMR + lBR) - (lTL + 2.0*lML + lBL),
+                      (lTL + 2.0*lTC + lTR) - (lBL + 2.0*lBC + lBR)) * 0.25;
+        float plSm = (lTL + lTR + lBL + lBR + 2.0*(lTC + lML + lMR + lBC) + 4.0*pl) * 0.0625;
+        vec2 dsp = g * amt * 0.55 * bGate;
+        a = texture(u_texA, clamp(duv - dsp, 0.0, 1.0)).rgb;
+        buv = clamp(buv + dsp, 0.0, 1.0);
+        m = clamp(m + (plSm - 0.5) * amt * 0.6 * bGate, 0.0, 1.0);
+      }
     }
   }
   vec2 bd = en * band * u_edgeAmt * 0.055;

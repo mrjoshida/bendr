@@ -125,7 +125,7 @@ export function updateSyncChannel(ch, ci, dt, t) {
     const sm = fc * fc * (3 - 2 * fc);
     const ouv = S.ou[ic] * (1 - sm) + S.ou[ic + 1] * sm;
     const oufv = S.ouf[ic] * (1 - sm) + S.ouf[ic + 1] * sm;
-    d += ouv * 0.004 * (0.12 + jit);
+    if (jit > 0.0005) d += ouv * 0.004 * (0.12 + jit);
     const g0 = (fy - bandC) / bw;
     const bp = Math.exp(-g0 * g0);
     d += bp * trk * oufv * 0.02;

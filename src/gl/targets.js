@@ -56,7 +56,7 @@ export const targets = {
 function newChanRT() {
   return {
     fbNext: null, crt: null, flowA: null, flowB: null, flowSrc: null, gen: null, out: null,
-    ring: null, ringW: 0, ringFilled: 0, glslPrev: null, hist: null, allocated: false, flowLast: -99,
+    ring: null, ringW: 0, ringFilled: 0, glslPrev: null, hist: null, allocated: false, flowLast: -99, outValid: false,
   };
 }
 
@@ -220,6 +220,7 @@ export function allocChan(ch) {
     return;
   }
   c.allocated = true;
+  c.outValid = false;
 }
 
 export function ensureChanRT(ch) {
@@ -248,6 +249,7 @@ export function flushBuffers() {
       c.ringFilled = 0;
     }
     c.flowLast = -99;
+    c.outValid = false;
   }
   clearRT(targets.scratch1);
   clearRT(targets.scratch2);
@@ -341,7 +343,7 @@ export function setProcRes(res, ar) {
   return true;
 }
 
-function makeSrcTex(gl) {
+export function makeSrcTex(gl) {
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(16));

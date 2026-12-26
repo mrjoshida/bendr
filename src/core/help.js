@@ -15,6 +15,7 @@ export const PHELP = {
   mixKeyThresh:"For the LUMA KEY and CHROMA KEY transition modes: the brightness (or hue distance) at which the incoming channel starts to punch through.",
   mixKeySoft:"How gradual the key edge is. Small values give a hard cut-out; large values let the incoming picture bleed through the midtones.",
   mixKeyInv:"Flips the key so the incoming channel appears where it was previously hidden.",
+  mixKeySrc:"Which input drives the keyer matte: 0 = incoming Channel B (default), 1 = outgoing Channel A.",
   mixKeyHue:"For CHROMA KEY: which hue is treated as the key colour. 0.33 is green, 0.66 blue, 0 red.",
   pipX:"Horizontal position of the picture-in-picture subscreen, when KEY is set to PIP.",
   pipY:"Vertical position of the subscreen.",
@@ -447,7 +448,7 @@ for(const [suffix, note] of [["2"," (bus 2: channels C and D)"], ["M"," (master:
   for(const id of ["wipeSoft","wipeDetail","wipeX","wipeY","mixKeyThresh","mixKeySoft","mixKeyInv","mixKeyHue","pipX","pipY","pipSize","pipBorder",
                    "edgeAmt","edgeWidth","edgeHold","edgeSwirl","edgeChroma","edgeCreep",
                    "meltZoom","meltHue","meltSoft",
-                   "wipeBord","wipeBordCol","wipeRep","mixKeyGain","mixKeyDens","mixKeyEdge","mixKeyEdgeCol","mixKeyShadow","mixDirt","mixDirtRate","mixDirtDrop","mixDirtCut","mixDirtKnock","mixDirtNoise"]){
+                   "wipeBord","wipeBordCol","wipeRep","mixKeyGain","mixKeyDens","mixKeyEdge","mixKeyEdgeCol","mixKeyShadow","mixKeySrc","mixDirt","mixDirtRate","mixDirtDrop","mixDirtCut","mixDirtKnock","mixDirtNoise"]){
     PHELP[id+suffix] = PHELP[id] + note;
   }
 }

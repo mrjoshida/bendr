@@ -39,13 +39,19 @@ void main(){
   int ci = int(u_chanIdx);
   vec4 D = mix(texelFetch(u_dispT,ivec2(i0,ci),0), texelFetch(u_dispT,ivec2(i1,ci),0), fract(row));
   float dx = D.x, rowGain = D.y, noiseG = D.z, hfl = clamp(D.w,0.0,1.0);
+  float sigOn = abs(dx) + abs(1.0-rowGain) + noiseG + hfl + abs(u_vrollpos) + u_rollBar
+    + u_jitter + u_humBar + u_chromaBleed + abs(u_chromaDelay) + u_rainbow + u_dotCrawl
+    + u_ringing + u_signalNoise + u_chromaNoise + u_lumaBleed + u_vBleed + u_dropout
+    + u_genLoss + u_chromaLoss + u_tapeSpeed + u_edgeDmg + u_printThru + u_hiss
+    + u_stillNoise + u_shuttleNz + u_tpStill + abs(u_tpShuttle);
+  if(sigOn < 0.0001){ O = texture(u_tex, uv); return; }
   /* generation loss compounds: each dub costs bandwidth, adds noise, loses chroma */
   float gEff = 1.0 - pow(1.0 - clamp(u_genLoss,0.0,0.98)*0.5, max(u_genCount,1.0));
   float sp = u_tapeSpeed;
   float rowI = floor(uv.y*u_res.y);
   dx += (h21(vec2(rowI, floor(t*479.0)))-0.5)*0.0018*u_jitter;
-  /* interlace comb shimmer */
-  float dy = u_vrollpos + ((mod(u_frame,2.0)<1.0)?0.5:-0.5)*(0.25+0.75*u_jitter)/u_res.y;
+  /* interlace comb shimmer (only when jitter > 0) */
+  float dy = u_vrollpos + ((u_jitter > 0.0005) ? ((mod(u_frame,2.0)<1.0)?0.5:-0.5)*(0.25+0.75*u_jitter)/u_res.y : 0.0);
   vec2 suv = vec2(uv.x+dx, fract(uv.y+dy));
   /* ---- composite / NTSC decode ---- */
   float px = 1.0/u_res.x;
@@ -53,20 +59,23 @@ void main(){
   float y = c0.x;
   float yl = lum(suv-vec2(2.0*px,0.0)), yr = lum(suv+vec2(2.0*px,0.0));
   y += u_ringing*1.4*(y - 0.5*(yl+yr));
-  vec2 iq = vec2(0.0);
-  float spread = mix(0.6, 11.0, u_chromaBleed)*(1.0 + sp*1.7 + gEff*1.1 + hfl*2.2);
-  float cdel = u_chromaDelay*10.0*px;
-  /* taps that fall outside the frame contribute nothing rather than wrapping
-     round to the opposite edge, so the bleed fades out at the sides */
-  float iqw = 0.0;
-  for(int i=0;i<9;i++){
-    float fi = float(i)-4.0;
-    vec2 tp = suv + vec2(fi*spread*px - cdel, 0.0);
-    float inb = step(0.0, tp.x)*step(tp.x, 1.0);
-    iq += rgb2yiq(texture(u_tex, clamp(tp, 0.0, 1.0)).rgb).yz * inb;
-    iqw += inb;
+  vec2 iq = c0.yz;
+  if(u_chromaBleed > 0.0005 || abs(u_chromaDelay) > 0.0005 || sp > 0.0005 || gEff > 0.0005 || hfl > 0.0005){
+    iq = vec2(0.0);
+    float spread = mix(0.6, 11.0, u_chromaBleed)*(1.0 + sp*1.7 + gEff*1.1 + hfl*2.2);
+    float cdel = u_chromaDelay*10.0*px;
+    /* taps that fall outside the frame contribute nothing rather than wrapping
+       round to the opposite edge, so the bleed fades out at the sides */
+    float iqw = 0.0;
+    for(int i=0;i<9;i++){
+      float fi = float(i)-4.0;
+      vec2 tp = suv + vec2(fi*spread*px - cdel, 0.0);
+      float inb = step(0.0, tp.x)*step(tp.x, 1.0);
+      iq += rgb2yiq(texture(u_tex, clamp(tp, 0.0, 1.0)).rgb).yz * inb;
+      iqw += inb;
+    }
+    iq /= max(iqw, 1.0);
   }
-  iq /= max(iqw, 1.0);
   float edge = lum(suv+vec2(px,0.0)) - lum(suv-vec2(px,0.0));
   float ph = suv.x*u_res.x*1.85 + rowI*2.3 + t*10.0;
   iq += u_rainbow*edge*2.6*vec2(sin(ph), cos(ph*0.93));

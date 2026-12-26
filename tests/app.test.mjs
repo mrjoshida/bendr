@@ -1169,3 +1169,106 @@ test("review regressions: phosphor f0 non-black, cornerRound=0 full brightness, 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("7548714 upgrades: mixKeySrc, upright VS_SCAN, neutral FS_SIG, BLEED auto-gate, 16x16 flow, headless multi-channel API", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  const res = await page.evaluate(async () => {
+    const B = window.__bendr;
+    const gl = document.getElementById("glcanvas").getContext("webgl2");
+    const W = 64, H = 64;
+    B.resetFull();
+    B.setSize(W, H);
+    const readPx = () => {
+      const b = new Uint8Array(W * H * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const pxAt = (b, x, yTop) => {
+      const y = H - 1 - yTop;
+      const i = (y * W + x) * 4;
+      return [b[i], b[i + 1], b[i + 2]];
+    };
+    const mkSplit = (top, bot) => {
+      const d = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) {
+        const c = y < H / 2 ? top : bot;
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+        }
+      }
+      return { data: d, width: W, height: H };
+    };
+    // Zero everything to neutral defaults via setGlobals/setParams
+    const T = B._test;
+    const zeroCh = {}, zeroM = {};
+    for (const k in T.state.chanBase.A) zeroCh[k] = T.P[k].def;
+    for (const k in T.state.mBase) zeroM[k] = T.P[k].def;
+    for (const k of ["chromaBleed", "chromaNoise", "signalNoise", "hWobble", "jitter", "dotCrawl", "rainbow", "ringing", "genLoss", "tapeWow", "headSwitch", "glow"]) zeroCh[k] = 0;
+    for (const k of ["scanlines", "aperture", "curvature", "cornerRound", "vignette", "bloom", "halation", "defocus", "grain", "outWarmth", "phosphor", "osdShow", "bezel", "abMix", "edgeAmt"]) zeroM[k] = 0;
+    B.setGlobals({ routes: [], outModel: 0, osdMode: 0, mixMode: 0, mixBlend: 0, mixKey: 0, meltMode: 0, flowField: 0, scanRevH: false, scanRevV: false });
+    B.setParams(zeroCh, "A"); B.setParams(zeroCh, "B"); B.setParams(zeroM);
+    B.flushBuffers();
+
+    // 1. Neutral FS_SIG pass-through
+    await B.setChannelImage("A", mkSplit([220, 40, 20], [20, 60, 210]));
+    B.renderAt(1000, 1 / 24);
+    const sigOn = pxAt(readPx(), 32, 10)[0];
+    B.setStageEnabled("sig", false);
+    B.renderAt(1000, 1 / 24);
+    const sigOff = pxAt(readPx(), 32, 10)[0];
+    B.setStageEnabled("sig", true);
+
+    // 2. VS_SCAN upright orientation + scanRevV flip
+    B.setParams({ scanAmt: 0.05, scanLines: 64, scanWidth: 0.3, scanGain: 1.0 }, "A");
+    B.renderAt(1001, 1 / 24);
+    const sc = readPx();
+    const scanTopR = pxAt(sc, 32, 12)[0], scanBotR = pxAt(sc, 32, 52)[0];
+    B.setGlobal("scanRevV", true);
+    B.renderAt(1001, 1 / 24);
+    const scF = readPx();
+    const scanFlipTopR = pxAt(scF, 32, 12)[0], scanFlipBotR = pxAt(scF, 32, 52)[0];
+    B.setGlobal("scanRevV", false);
+    B.setParams({ scanAmt: 0 }, "A");
+
+    // 3. mixKeySrc=0 (key from B, luma ~0.68 > 0.5 -> B everywhere) vs mixKeySrc=1 (key from A split)
+    await B.setChannelImage("A", mkSplit([240, 240, 240], [10, 10, 10]));
+    await B.setChannelImage("B", mkSplit([60, 250, 60], [60, 250, 60]));
+    B.setGlobals({ mixKey: 2, mixKeySrc: 0 });
+    B.setParams({ abMix: 1, mixKeyThresh: 0.4, mixKeySoft: 0.05 });
+    B.renderAt(1002, 1 / 24);
+    const k0 = readPx();
+    const k0TopG = pxAt(k0, 32, 12)[1], k0BotG = pxAt(k0, 32, 52)[1];
+    B.setGlobal("mixKeySrc", 1);
+    B.renderAt(1002, 1 / 24);
+    const k1 = readPx();
+    const k1TopG = pxAt(k1, 32, 12)[1], k1BotG = pxAt(k1, 32, 52)[1];
+
+    // 4. stageEnabled.melt=false & BLEED auto-gate at abMix=0
+    B.setGlobals({ mixKey: 0, meltMode: 5 });
+    B.setParams({ abMix: 0, edgeAmt: 1.5, edgeHold: 0.9 });
+    B.renderAt(1003, 1 / 24);
+    const bleed0 = pxAt(readPx(), 32, 12)[0];
+    const meltSetOk = B.setStageEnabled("melt", false) && T.state.stageEnabled.melt === false;
+    B.setStageEnabled("melt", true);
+
+    // 5. flowPrime + 16x16 datamosh API
+    B.setParams({ abMix: 0, edgeAmt: 0 });
+    await B.flowPrime(mkSplit([200, 20, 20], [20, 20, 200]), "A");
+    const hasAll = ["setParams", "setGlobal", "setGlobals", "setStageEnabled", "flushBuffers", "setChannelImage", "flowPrime"]
+      .every((m) => typeof B[m] === "function");
+
+    return { sigOn, sigOff, scanTopR, scanBotR, scanFlipTopR, scanFlipBotR, k0TopG, k0BotG, k1TopG, k1BotG, bleed0, meltSetOk, hasAll };
+  });
+  assert.equal(res.hasAll, true);
+  assert.ok(Math.abs(res.sigOn - res.sigOff) <= 1, `neutral FS_SIG drifted: ${res.sigOn} vs ${res.sigOff}`);
+  assert.ok(res.scanTopR > res.scanBotR + 50, `VS_SCAN should be upright: top=${res.scanTopR} bot=${res.scanBotR}`);
+  assert.ok(res.scanFlipBotR > res.scanFlipTopR + 50, `VS_SCAN scanRevV should flip: top=${res.scanFlipTopR} bot=${res.scanFlipBotR}`);
+  assert.ok(Math.abs(res.k0TopG - res.k0BotG) < 20, `mixKeySrc=0 should key uniformly from B: ${res.k0TopG} vs ${res.k0BotG}`);
+  assert.ok(res.k1TopG > res.k1BotG + 100, `mixKeySrc=1 should key from A split: top=${res.k1TopG} bot=${res.k1BotG}`);
+  assert.ok(res.bleed0 > 220, `BLEED at abMix=0 must auto-gate clean (got ${res.bleed0})`);
+  assert.equal(res.meltSetOk, true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

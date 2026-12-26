@@ -14,7 +14,7 @@ float lum3v(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
    composes with everything else. */
 vec2 beamAt(float sx, float line, out vec3 col){
   float u = sx;
-  float v = line;
+  float v = 1.0 - line;
   if(u_scanRevH > 0.5) u = 1.0 - u;
   if(u_scanRevV > 0.5) v = 1.0 - v;
   col = texture(u_tex, vec2(u, v)).rgb;

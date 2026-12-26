@@ -156,7 +156,7 @@ export function srcReady(ch) {
   const S = SRC[ch];
   if (S.mode === "pattern" || S.mode === "text" || S.mode === "synth" || S.mode === "feed" || S.mode === "glsl") return true;
   if (S.mode === "raw") return S.rawW > 0 && S.rawH > 0;
-  if (S.mode === "file" && S.still) return !!(S.img && S.img.complete && S.img.naturalWidth > 0);
+  if (S.mode === "file" && S.still) return !!(S.stillReady || (S.img && S.img.complete && S.img.naturalWidth > 0));
   return S.video.readyState >= 2 && S.video.videoWidth > 0;
 }
 
@@ -435,7 +435,26 @@ function uploadSource(ch, dt) {
     S.aspect = S.patCanvas.width / S.patCanvas.height;
     S.has = 1;
   } else if (S.mode === "file" && S.still) {
-    if (S.img && S.img.complete && S.img.naturalWidth > 0 && (S.stillDirty || S.stillAnim)) {
+    if (S.stillDirty) {
+      if (S.stillBuf) {
+        try {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S.stillW, S.stillH, 0, gl.RGBA, gl.UNSIGNED_BYTE, S.stillBuf);
+          S.aspect = S.stillW / Math.max(1, S.stillH);
+          S.has = 1;
+          S.stillDirty = false;
+        } catch (_) {}
+      } else if (S.stillEl) {
+        try {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, S.stillEl);
+          const ew = S.stillEl.naturalWidth || S.stillEl.videoWidth || S.stillEl.width || state.procW;
+          const eh = S.stillEl.naturalHeight || S.stillEl.videoHeight || S.stillEl.height || state.procH;
+          S.aspect = ew / Math.max(1, eh);
+          S.has = 1;
+          S.stillDirty = false;
+        } catch (_) {}
+      }
+    }
+    if ((S.stillDirty || S.stillAnim) && S.img && S.img.complete && S.img.naturalWidth > 0) {
       try {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, S.img);
         S.aspect = S.img.naturalWidth / S.img.naturalHeight;
@@ -616,6 +635,7 @@ export function renderChannel(ch, now, dt) {
     si ^= 1;
   }
   if (active.length === 0) runPass(progs.COPY, srcT, C.out.fbo, state.procW, state.procH, null, ch);
+  C.outValid = true;
 }
 
 function mixLocs() {
@@ -712,7 +732,8 @@ export function renderFrame(now, dt) {
     renderChannel(ch, now, dt);
   }
 
-  function edgeLive(ids) { return mCur[ids[MIXP_EDGE]] > 0.002 && mCur[ids[MIXP_EDGE + 2]] > 0.002; }
+  const meltOff = state.stageEnabled.melt === false;
+  function edgeLive(ids) { return !meltOff && mCur[ids[MIXP_EDGE]] > 0.002 && mCur[ids[MIXP_EDGE + 2]] > 0.002; }
   function mixPass(dstRT, texA, texB, hasB, ids, mode, inv, blend, key, prevTex, melt) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fbo);
     gl.viewport(0, 0, state.procW, state.procH);
@@ -737,7 +758,7 @@ export function renderFrame(now, dt) {
     gl.uniform1f(U(progs.MIX, "u_meltMode"), melt || 0);
     gl.uniform1f(U(progs.MIX, "u_mixAlphaLaw"), mCur.mixAlphaLaw);
     const locs = mixLocs();
-    for (let i = 0; i < locs.length; i++) gl.uniform1f(locs[i], mCur[ids[i]]);
+    for (let i = 0; i < locs.length; i++) gl.uniform1f(locs[i], (meltOff && i >= MIXP_EDGE && i <= MIXP_EDGE + 5) ? 0 : mCur[ids[i]]);
     drawQuad();
   }
 

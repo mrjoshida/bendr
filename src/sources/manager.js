@@ -58,6 +58,7 @@ function newSource(ch) {
   return {
     ch, video: v, mode: "pattern", pattern: "bars", cam: null,
     img: null, still: false, stillAnim: false, stillDirty: false,
+    stillReady: false, stillEl: null, stillBuf: null, stillW: 0, stillH: 0,
     rawW: 0, rawH: 0, raw16: false,
     patCanvas: pc, pat: pc.getContext("2d"), patClock: 0,
     aspect: 16 / 9, has: 0, speed: 1, tpRate: 1, feed: "PGM", name: "", audioHooked: false,
@@ -95,6 +96,9 @@ export function handleImageFile(f, ch, opts) {
   S.img.onerror = () => { hooks.toast("Couldn't decode that image", true); };
   S.img.src = S.objUrl;
   S.still = true;
+  S.stillReady = false;
+  S.stillEl = null;
+  S.stillBuf = null;
   S.stillAnim = IMG_ANIM_RE.test(f.name) || /gif|apng/i.test(f.type || "");
   S.stillDirty = true;
   S.name = f.name;
@@ -116,6 +120,9 @@ export function handleFile(f, ch, opts) {
   clearRawInput(ch);
   S.still = false;
   S.stillAnim = false;
+  S.stillReady = false;
+  S.stillEl = null;
+  S.stillBuf = null;
   S.video.srcObject = null;
   const ent = mediaEnsure(f, opts);
   S.objUrl = ent.url;
@@ -492,7 +499,9 @@ export function initSources() {
         if (tr) {
           tr.addEventListener("ended", () => {
             if (SRC[ch].mode === "cam" && SRC[ch].name === "screen") {
-              SRC[ch].mode = "pattern"; SRC[ch].name = "pattern"; syncChanInputUI();
+              SRC[ch].mode = "pattern"; SRC[ch].name = "pattern";
+              SRC[ch].still = false; SRC[ch].stillReady = false; SRC[ch].stillEl = null; SRC[ch].stillBuf = null;
+              syncChanInputUI();
               hooks.toast("Channel " + ch + ": screen capture stopped");
             }
           });
@@ -506,7 +515,7 @@ export function initSources() {
     };
   }
   const btnPat = document.getElementById("btnPat");
-  if (btnPat) btnPat.onclick = () => { const ch = state.activeChan; stopCam(ch); clearRawInput(ch); SRC[ch].mode = "pattern"; SRC[ch].name = "pattern"; syncChanInputUI(); };
+  if (btnPat) btnPat.onclick = () => { const ch = state.activeChan; stopCam(ch); clearRawInput(ch); SRC[ch].mode = "pattern"; SRC[ch].name = "pattern"; SRC[ch].still = false; SRC[ch].stillReady = false; SRC[ch].stillEl = null; SRC[ch].stillBuf = null; syncChanInputUI(); };
   const btnFeed = document.getElementById("btnFeed");
   if (btnFeed) {
     btnFeed.onclick = () => {

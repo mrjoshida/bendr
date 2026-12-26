@@ -555,7 +555,7 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
 
   const full = describeEngine();
   assert.equal(full.ok, true);
-  assert.equal(full.counts.params, 493);
+  assert.equal(full.counts.params, 496);
   assert.ok(full.counts.presets >= 100);
   const grain = describeEngine("param=grain");
   assert.ok(grain.params.some((p) => p.id === "grainModel"));
