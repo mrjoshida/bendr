@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { BENDR_VERSION } from "../../src/core/version.js";
 import { describeEngine, validateJobSpec } from "./describe.js";
 import { BendrWorker, normalizeJobSpec } from "./worker.js";
+import { runFcpExport } from "./fcp_export.js";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MAX_JSON_BODY = 16 * 1024 * 1024;
@@ -174,6 +175,38 @@ export async function startServeDaemon(opts = {}) {
         const job = normalizeJobSpec(body);
         const val = validateJobSpec(job, { probe: true, probeCache: worker.probeCache });
         sendJson(res, 200, { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved });
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/export-fcp") {
+      const body = await readJsonBody(req);
+      try {
+        const outMoef = body.exportFcpMoef || body.outMoef || null;
+        const outFcpxml = body.exportFcpxmlRig || body.outFcpxml || null;
+        if (allowRemote && (outMoef || outFcpxml)) {
+          sendJson(res, 403, { ok: false, error: "Server-side file writes via /export-fcp are disabled when --allow-remote is enabled; omit outMoef/outFcpxml to receive XML in the JSON response." });
+          return;
+        }
+        if (outMoef && !/\.moef$/i.test(String(outMoef))) {
+          sendJson(res, 400, { ok: false, error: "outMoef / exportFcpMoef must end with .moef" });
+          return;
+        }
+        if (outFcpxml && !/\.fcpxml$/i.test(String(outFcpxml))) {
+          sendJson(res, 400, { ok: false, error: "outFcpxml / exportFcpxmlRig must end with .fcpxml" });
+          return;
+        }
+        const job = normalizeJobSpec(body);
+        job._explicitWidth = body.width !== undefined;
+        job._explicitHeight = body.height !== undefined;
+        job._explicitDuration = body.duration !== undefined;
+        if (outMoef) job.exportFcpMoef = outMoef;
+        if (outFcpxml) job.exportFcpxmlRig = outFcpxml;
+        if (body.fcpName) job.fcpName = body.fcpName;
+        const fcpRes = runFcpExport(job, { returnXml: Boolean(body.returnXml ?? (!outMoef && !outFcpxml)) });
+        sendJson(res, 200, fcpRes);
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });
       }

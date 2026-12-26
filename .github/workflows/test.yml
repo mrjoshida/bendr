@@ -34,4 +34,4 @@ jobs:
           npm install --no-save --no-package-lock playwright@1
           npx playwright install --with-deps chromium
       - name: Test
-        run: node --test --test-concurrency=1 tests/interchange.test.mjs tests/schema.test.mjs tests/app.test.mjs tests/cli_pipeline.test.mjs
+        run: node --test --test-concurrency=1 tests/interchange.test.mjs tests/schema.test.mjs tests/fcp_export.test.mjs tests/app.test.mjs tests/cli_pipeline.test.mjs

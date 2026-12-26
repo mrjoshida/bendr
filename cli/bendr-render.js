@@ -18,6 +18,7 @@ import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvent
 import { describeEngine, validateJobSpec, validateAutomateObject } from "./lib/describe.js";
 import { BendrWorker, parseParamSpec, parseSweepSpec, normalizeJobSpec } from "./lib/worker.js";
 import { startServeDaemon, validateServeSecurity } from "./lib/server.js";
+import { runFcpExport } from "./lib/fcp_export.js";
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -29,9 +30,12 @@ export function usage() {
     "",
     "Discovery & Validation (instant, no browser):",
     "  --describe [filter]     Print JSON schema, presets, and capabilities (filters: all, presets, params,",
-    "                          sections, discrete, capabilities, section=<id>, param=<q>, preset=<q>)",
+    "                          sections, discrete, capabilities, fcp, section=<id>, param=<q>, preset=<q>)",
     "  --dry-run               Validate args, patch, params, automation, FCPXML cuts, and media without rendering",
     "  --json                  Emit structured JSON summary to stdout (logs/warnings move to stderr)",
+    "  --export-fcp-moef <f>   Export compound Final Cut Pro Motion Effect Template (.moef) with zero browser",
+    "  --export-fcpxml-rig <f> Export FCPXML v1.11 project rig with FxPlug overrides & keyframes (zero browser)",
+    "  --fcp-name <title>      Custom title/description for exported FCP Motion Template or FCPXML rig",
     "",
     "Inputs & Styling:",
     "  --preset <name>         Preset name (exact or substring match)",
@@ -132,6 +136,7 @@ export function parseArgs(argv) {
   const args = {
     channels: {}, loops: new Set(), params: [],
     width: 1280, height: 960, fps: 30, duration: 4, warmup: 24,
+    _explicitWidth: false, _explicitHeight: false, _explicitDuration: false,
     strict: false, float16: false, proresProfile: "hq", timeout: 0,
     json: false, dryRun: false, describe: null,
     batch: null, continueOnError: false,
@@ -150,6 +155,7 @@ export function parseArgs(argv) {
     "--fcpxml-cuts", "--fcpxml-project",
     "--width", "--height", "--fps", "--duration", "--warmup", "--seed", "--timeout",
     "--out", "--png", "--png-at", "--out-frames", "--out-prores", "--prores-profile",
+    "--export-fcp-moef", "--export-fcpxml-rig", "--fcp-name",
     "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
     "--sweep", "--sweep-presets",
     "--batch", "--port", "--host", "--auth-token", "--idle-timeout",
@@ -226,10 +232,10 @@ export function parseArgs(argv) {
     else if (k === "--automate") args.automate = v;
     else if (k === "--fcpxml-cuts") args.fcpxmlCuts = v;
     else if (k === "--fcpxml-project") args.fcpxmlProject = v;
-    else if (k === "--width") args.width = parseStrictInt(k, v);
-    else if (k === "--height") args.height = parseStrictInt(k, v);
+    else if (k === "--width") { args.width = parseStrictInt(k, v); args._explicitWidth = true; }
+    else if (k === "--height") { args.height = parseStrictInt(k, v); args._explicitHeight = true; }
     else if (k === "--fps") args.fps = parseFloat(v);
-    else if (k === "--duration") args.duration = v.toLowerCase() === "auto" ? "auto" : parseFloat(v);
+    else if (k === "--duration") { args.duration = v.toLowerCase() === "auto" ? "auto" : parseFloat(v); args._explicitDuration = true; }
     else if (k === "--warmup") args.warmup = parseStrictInt(k, v);
     else if (k === "--seed") args.seed = parseStrictInt(k, v);
     else if (k === "--timeout") args.timeout = parseFloat(v);
@@ -242,7 +248,10 @@ export function parseArgs(argv) {
       const p = v.toLowerCase();
       if (p !== "hq" && p !== "4444") throw new Error(`Invalid --prores-profile "${v}" (expected hq or 4444)`);
       args.proresProfile = p;
-    } else if (k === "--contact-sheet") args.contactSheet = v;
+    } else if (k === "--export-fcp-moef") args.exportFcpMoef = v;
+    else if (k === "--export-fcpxml-rig") args.exportFcpxmlRig = v;
+    else if (k === "--fcp-name") args.fcpName = v;
+    else if (k === "--contact-sheet") args.contactSheet = v;
     else if (k === "--sheet-frames") args.sheetFrames = parseStrictInt(k, v);
     else if (k === "--sheet-times") args.sheetTimes = v;
     else if (k === "--sheet-cols") args.sheetCols = parseStrictInt(k, v);
@@ -260,6 +269,7 @@ export function parseArgs(argv) {
 
   // Non-render modes skip output presence requirement
   if (args.describe !== null) return args;
+  // 3. Persistent localhost HTTP daemon (--serve)
   if (args.serve) {
     if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) {
       throw new Error(`Invalid --port: ${args.port} (expected 0..65535)`);
@@ -277,8 +287,10 @@ export function parseArgs(argv) {
     return args;
   }
 
-  if (!args.dryRun && !args.png && !args.out && !args.outFrames && !args.outProres && !args.contactSheet) {
-    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, and/or --contact-sheet (or use --describe, --dry-run, --batch, --serve)");
+  const hasFcpExport = Boolean(args.exportFcpMoef || args.exportFcpxmlRig);
+  const hasRenderOutput = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet);
+  if (!args.dryRun && !hasRenderOutput && !hasFcpExport) {
+    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, --contact-sheet, --export-fcp-moef, and/or --export-fcpxml-rig (or use --describe, --dry-run, --batch, --serve)");
   }
 
   for (const numKey of ["width", "height", "fps", "warmup", "timeout", "sheetFrames", "sheetTileWidth"]) {
@@ -352,6 +364,26 @@ export async function runCli(argv = process.argv) {
     return out;
   }
 
+  // 2b. Zero-browser FCP export (--export-fcp-moef / --export-fcpxml-rig)
+  const hasRenderOutputs = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet);
+  if ((args.exportFcpMoef || args.exportFcpxmlRig) && !args.batch && !hasRenderOutputs) {
+    const fcpRes = runFcpExport(args);
+    if (args.json) {
+      console.log(JSON.stringify(fcpRes, null, 2));
+    } else {
+      if (fcpRes.outputs.moef) console.log("FCP Motion Template (.moef) saved:", fcpRes.outputs.moef);
+      if (fcpRes.outputs.fcpxml) console.log("FCPXML v1.11 rig saved:", fcpRes.outputs.fcpxml);
+      const cov = fcpRes.coverage;
+      const chain = cov.activePlugins.map((p) => `${p.name} (${p.overrideCount})`).join(" -> ") || "Passthrough";
+      console.log(`  Signal chain: ${chain}`);
+      console.log(`  Coverage: ${cov.mappedParamCount} mapped, ${cov.unmappedActiveParamCount} unmapped (${Math.round(cov.coverageRatio * 100)}%)`);
+      if (cov.needsHeadlessBake) {
+        console.log("  Note: Some active features require headless BENDR baking for exact parity.");
+      }
+      for (const w of fcpRes.warnings) console.warn("WARNING:", w);
+    }
+    return fcpRes;
+  }
   // 3. Persistent localhost HTTP daemon (--serve)
   if (args.serve) {
     const { readyInfo, closedPromise } = await startServeDaemon({
@@ -438,9 +470,24 @@ export async function runCli(argv = process.argv) {
   const worker = new BendrWorker();
   await worker.start();
   try {
-    const res = await worker.runJob(args);
+    const fcpVirtualKeys = new Set(["gradePalettePreset", "gradePalPreset", "frameGuard"]);
+    const renderJob = (args.exportFcpMoef || args.exportFcpxmlRig)
+      ? { ...args, params: (args.params || []).filter((p) => !fcpVirtualKeys.has(p.key)) }
+      : args;
+    const res = await worker.runJob(renderJob);
+    if (args.exportFcpMoef || args.exportFcpxmlRig) {
+      const fcpRes = runFcpExport(args);
+      res.outputs.moef = fcpRes.outputs.moef;
+      res.outputs.fcpxml = fcpRes.outputs.fcpxml;
+      res.fcpCoverage = fcpRes.coverage;
+      if (fcpRes.warnings.length) res.warnings = [...(res.warnings || []), ...fcpRes.warnings];
+    }
     if (args.json) console.log(JSON.stringify(res, null, 2));
-    else printHumanResult(res, log);
+    else {
+      printHumanResult(res, log);
+      if (res.outputs.moef) log("FCP Motion Template (.moef) saved:", res.outputs.moef);
+      if (res.outputs.fcpxml) log("FCPXML v1.11 rig saved:", res.outputs.fcpxml);
+    }
     return res;
   } finally {
     await worker.close();
