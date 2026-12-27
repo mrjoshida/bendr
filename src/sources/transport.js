@@ -29,6 +29,7 @@ export function fmtT(s) {
 
 export function srcCaps(S) {
   const m = S ? S.mode : "";
+  if (m === "raw") return { timeline: false, clock: false, audio: false, live: true, raw: true };
   if (m === "file" && S.still) return { timeline: false, clock: false, audio: false, live: false, still: true };
   if (m === "file") return { timeline: true, clock: true, audio: true, live: false };
   if (m === "pattern" || m === "text" || m === "synth" || m === "feed" || m === "glsl") {
@@ -70,6 +71,10 @@ export function setTransport(mode, ch) {
     return;
   }
   transport[ch] = mode;
+  if (caps.raw) {
+    hooks.refreshToggles();
+    return;
+  }
   if (caps.clock && !caps.timeline) {
     S.tpRate = TP_RATE[mode];
     hooks.refreshToggles();
@@ -77,9 +82,9 @@ export function setTransport(mode, ch) {
   }
   const v = S.video;
   try {
-    if (mode === "play") { v.playbackRate = videoRate(S.speed); if (v.paused) v.play(); }
+    if (mode === "play") { v.playbackRate = videoRate(S.speed); if (v.paused) { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); } }
     else if (mode === "still") { v.pause(); }
-    else if (mode === "ff") { v.playbackRate = videoRate(Math.abs(S.speed) * 4 || 4); if (v.paused) v.play(); }
+    else if (mode === "ff") { v.playbackRate = videoRate(Math.abs(S.speed) * 4 || 4); if (v.paused) { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); } }
     else { v.pause(); }
   } catch (_) {}
   hooks.refreshToggles();
@@ -137,7 +142,7 @@ export function initTransport() {
     btnPlay.onclick = () => {
       if (!capsOf().timeline) return;
       const v = cur().video;
-      if (v.paused) v.play();
+      if (v.paused) { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); }
       else v.pause();
     };
   }
