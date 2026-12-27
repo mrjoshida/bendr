@@ -502,7 +502,56 @@ test("--serve auto-generates auth token, blocks CSRF/Host rebinding, and enforce
   }
 });
 
-test("Warm --batch runs sequential piped-video jobs cleanly without resetFull video.play() AbortError", { skip: skipFull }, () => {
+test("srcCaps and setTransport keep raw channels non-shuttleable and never invoke video.play()", async () => {
+  const { srcCaps, setTransport, transportOf } = await import("../src/sources/transport.js");
+  const { hooks } = await import("../src/core/hooks.js");
+  assert.deepEqual(srcCaps({ mode: "raw" }), {
+    timeline: false,
+    clock: false,
+    audio: false,
+    live: true,
+    raw: true,
+  });
+
+  let playCalls = 0;
+  let pauseCalls = 0;
+  let toastCalls = 0;
+  const origGetSources = hooks.getSources;
+  const origToast = hooks.toast;
+  const origRefresh = hooks.refreshToggles;
+  try {
+    const fakeVideo = {
+      paused: true,
+      playbackRate: 1,
+      play() { playCalls++; return Promise.reject(new Error("should not call play on raw")); },
+      pause() { pauseCalls++; },
+    };
+    hooks.getSources = () => ({ A: { mode: "raw", speed: 1, video: fakeVideo } });
+    hooks.toast = () => { toastCalls++; };
+    hooks.refreshToggles = () => {};
+
+    setTransport("play", "A");
+    assert.equal(playCalls, 0, "setTransport('play') must not call video.play() on raw channels");
+    assert.equal(pauseCalls, 0);
+    assert.equal(transportOf("A"), "play");
+
+    setTransport("still", "A");
+    assert.equal(playCalls, 0);
+    assert.equal(pauseCalls, 0);
+    assert.equal(transportOf("A"), "still");
+
+    setTransport("ff", "A");
+    assert.equal(playCalls, 0);
+    assert.equal(toastCalls, 1, "shuttle/jog modes must remain blocked on raw live inputs");
+    assert.equal(transportOf("A"), "still");
+  } finally {
+    hooks.getSources = origGetSources;
+    hooks.toast = origToast;
+    hooks.refreshToggles = origRefresh;
+  }
+});
+
+test("Warm --batch runs sequential piped-video jobs cleanly with deterministic frame parity", { skip: skipFull }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-warm-raw-"));
   const inMp4 = path.join(dir, "in.mp4");
   const out1 = path.join(dir, "out1.mp4");
@@ -529,6 +578,18 @@ test("Warm --batch runs sequential piped-video jobs cleanly without resetFull vi
     assert.equal(res.failed, 0);
     assert.ok(fs.existsSync(out1) && fs.statSync(out1).size > 0);
     assert.ok(fs.existsSync(out2) && fs.statSync(out2).size > 0);
+
+    const probeCount = (p) => Number(execFileSync("ffprobe", [
+      "-v", "error", "-count_frames", "-select_streams", "v:0",
+      "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", p,
+    ], { encoding: "utf8" }).trim());
+    assert.equal(probeCount(out1), 5);
+    assert.equal(probeCount(out2), 5);
+
+    const rawPixels = (p) => execFileSync("ffmpeg", [
+      "-v", "error", "-i", p, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+    ], { maxBuffer: 16 * 1024 * 1024 });
+    assert.deepEqual(rawPixels(out1), rawPixels(out2), "Sequential warm piped-video renders must be bit-identical");
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }

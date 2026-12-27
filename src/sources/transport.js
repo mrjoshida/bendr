@@ -29,7 +29,7 @@ export function fmtT(s) {
 
 export function srcCaps(S) {
   const m = S ? S.mode : "";
-  if (m === "raw") return { timeline: false, clock: false, audio: false, live: false, raw: true };
+  if (m === "raw") return { timeline: false, clock: false, audio: false, live: true, raw: true };
   if (m === "file" && S.still) return { timeline: false, clock: false, audio: false, live: false, still: true };
   if (m === "file") return { timeline: true, clock: true, audio: true, live: false };
   if (m === "pattern" || m === "text" || m === "synth" || m === "feed" || m === "glsl") {
@@ -72,7 +72,6 @@ export function setTransport(mode, ch) {
   }
   transport[ch] = mode;
   if (caps.raw) {
-    S.tpRate = TP_RATE[mode];
     hooks.refreshToggles();
     return;
   }
