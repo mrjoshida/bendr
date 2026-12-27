@@ -501,3 +501,35 @@ test("--serve auto-generates auth token, blocks CSRF/Host rebinding, and enforce
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
 });
+
+test("Warm --batch runs sequential piped-video jobs cleanly without resetFull video.play() AbortError", { skip: skipFull }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-warm-raw-"));
+  const inMp4 = path.join(dir, "in.mp4");
+  const out1 = path.join(dir, "out1.mp4");
+  const out2 = path.join(dir, "out2.mp4");
+  const manifestPath = path.join(dir, "jobs.json");
+  try {
+    execFileSync("ffmpeg", [
+      "-y", "-v", "error",
+      "-f", "lavfi", "-i", "color=c=#203040:s=160x90:r=10:d=0.5",
+      "-c:v", "libx264", "-g", "1", "-pix_fmt", "yuv420p", inMp4,
+    ], { stdio: "pipe" });
+
+    fs.writeFileSync(manifestPath, JSON.stringify({
+      defaults: { preset: "CLEAN FEED", width: 160, height: 90, fps: 10, duration: 0.5, warmup: 2, seed: 42 },
+      jobs: [
+        { id: "raw_1", video: inMp4, out: out1 },
+        { id: "raw_2", video: inMp4, out: out2 },
+      ],
+    }, null, 2));
+
+    const res = JSON.parse(runCliSync(["--batch", manifestPath, "--json"]));
+    assert.equal(res.ok, true);
+    assert.equal(res.succeeded, 2);
+    assert.equal(res.failed, 0);
+    assert.ok(fs.existsSync(out1) && fs.statSync(out1).size > 0);
+    assert.ok(fs.existsSync(out2) && fs.statSync(out2).size > 0);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+});

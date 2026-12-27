@@ -11164,6 +11164,7 @@ ${log}`;
   }
   function srcCaps(S) {
     const m = S ? S.mode : "";
+    if (m === "raw") return { timeline: false, clock: false, audio: false, live: false, raw: true };
     if (m === "file" && S.still) return { timeline: false, clock: false, audio: false, live: false, still: true };
     if (m === "file") return { timeline: true, clock: true, audio: true, live: false };
     if (m === "pattern" || m === "text" || m === "synth" || m === "feed" || m === "glsl") {
@@ -11203,6 +11204,11 @@ ${log}`;
       return;
     }
     transport[ch] = mode;
+    if (caps.raw) {
+      S.tpRate = TP_RATE[mode];
+      hooks.refreshToggles();
+      return;
+    }
     if (caps.clock && !caps.timeline) {
       S.tpRate = TP_RATE[mode];
       hooks.refreshToggles();
@@ -11212,12 +11218,20 @@ ${log}`;
     try {
       if (mode === "play") {
         v.playbackRate = videoRate(S.speed);
-        if (v.paused) v.play();
+        if (v.paused) {
+          const p = v.play();
+          if (p && typeof p.catch === "function") p.catch(() => {
+          });
+        }
       } else if (mode === "still") {
         v.pause();
       } else if (mode === "ff") {
         v.playbackRate = videoRate(Math.abs(S.speed) * 4 || 4);
-        if (v.paused) v.play();
+        if (v.paused) {
+          const p = v.play();
+          if (p && typeof p.catch === "function") p.catch(() => {
+          });
+        }
       } else {
         v.pause();
       }
@@ -11276,8 +11290,11 @@ ${log}`;
       btnPlay.onclick = () => {
         if (!capsOf().timeline) return;
         const v = cur().video;
-        if (v.paused) v.play();
-        else v.pause();
+        if (v.paused) {
+          const p = v.play();
+          if (p && typeof p.catch === "function") p.catch(() => {
+          });
+        } else v.pause();
       };
     }
     SRC2.A.video.addEventListener("play", () => {
@@ -17232,7 +17249,6 @@ ${log}`;
     resetGlobals();
     for (const ch of CHANNELS2) {
       for (const p of CLIST) state.chanBase[ch][p.id] = p.def;
-      hooks.setTransport("play", ch);
     }
     for (const p of MLIST) state.mBase[p.id] = p.def;
     modState.routes = [];
@@ -17294,6 +17310,7 @@ ${log}`;
       S.glslErr = "";
       S.glslFrame = 0;
       S.text = { body: "BENDR", font: "mono", ink: "#ffffff", bg: "#000000", shape: "none", shpFill: "#ff2fa0" };
+      hooks.setTransport("play", ch);
     }
     sizePatCanvases();
     perfClear();

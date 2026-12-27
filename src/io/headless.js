@@ -139,7 +139,6 @@ function resetFullState() {
   resetGlobals();
   for (const ch of CHANNELS) {
     for (const p of CLIST) state.chanBase[ch][p.id] = p.def;
-    hooks.setTransport("play", ch);
   }
   for (const p of MLIST) state.mBase[p.id] = p.def;
   modState.routes = [];
@@ -190,6 +189,7 @@ function resetFullState() {
     S.glslErr = "";
     S.glslFrame = 0;
     S.text = { body: "BENDR", font: "mono", ink: "#ffffff", bg: "#000000", shape: "none", shpFill: "#ff2fa0" };
+    hooks.setTransport("play", ch);
   }
   sizePatCanvases();
   perfClear();
