@@ -116,6 +116,7 @@ export function initGLContext(canvasEl, shaders) {
     DISC_PSF: mp("FS_DISC_PSF"),
     PSF_MIX: mp("FS_PSF_MIX"),
     LEAK: mp("FS_LEAK"),
+    SHUTTER_ACC: mp("FS_SHUTTER_ACC"),
   };
   try {
     checkPrograms(gl);

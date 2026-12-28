@@ -9,7 +9,13 @@ import { getCanvas, getGL, getPrograms, hasFloatRT, getMaxTex } from "../gl/cont
 import { targets, allocRTs, ensureChanRT, clearRT, flushBuffers, setProcRes, makeSrcTex } from "../gl/targets.js";
 import { setSyncSeed, getSyncSeed, resetSyncState, setSyncModelOverrides } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
-import { renderFrame, runPass, setHeadlessPaused, resetOsdState, setCrtOverrides, resetTubeLagState } from "../gl/renderer.js";
+import { renderFrame, renderShutterFrame, renderPostShutterFromTex, runPass, setHeadlessPaused, resetOsdState, setCrtOverrides, resetTubeLagState } from "../gl/renderer.js";
+import { freeShutterTargets, accumulateRawFramesGpu, readShutterRTF32 } from "../gl/shutter_pass.js";
+import {
+  DEFAULT_PX_PER_SAMPLE, DEFAULT_SHUTTER_N_MIN, DEFAULT_SHUTTER_N_MAX, DEFAULT_SHUTTER_MAX_DEG,
+  sampleTimes, adaptiveN, evaluateMotionGuard, rowWeights, smoothstep01, computePanShutterAngle,
+  accumulateCpu, measureMultiLayerMotionPx,
+} from "../gl/shutter_model.js";
 import { uploadRawFrame, uploadRawToRT, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
 import { setTapeOverrides, resolveEffectiveTapeParams } from "../gl/tape_pass.js";
 import { tapeParamsFromWear, buildTapeKernels, rippleEnvelope, timeBaseErrorUs } from "../gl/tape_model.js";
@@ -162,6 +168,7 @@ function resetFullState() {
   setLeakOverrides(null);
   setCrtOverrides(null);
   resetTubeLagState();
+  freeShutterTargets();
   _seededRng = null;
   _readF32 = null;
   _readF32Flip = null;
@@ -736,6 +743,7 @@ export function createHeadlessBridge() {
         seed: cfg.seed,
         resetEngine: Boolean(cfg.resetEngine),
         strict: Boolean(cfg.strict),
+        shutter: cfg.shutter || null,
       });
       const outFormat = cfg.outFormat || (cfg.outWant16 ? "rgba16ui" : "rgba8");
       let lastFloat16 = false;
@@ -958,6 +966,20 @@ export function createHeadlessBridge() {
         state.offline = prevOffline;
       }
     },
+    renderShutterAt: (tCenter, dt, opts = {}) => {
+      const prevOffline = state.offline;
+      state.offline = true;
+      const canvas = getCanvas();
+      if (canvas) { canvas.width = state.procW; canvas.height = state.procH; }
+      const nativeRandom = Math.random;
+      if (_seededRng) Math.random = _seededRng;
+      try {
+        renderShutterFrame(tCenter, dt || 1 / 30, opts);
+      } finally {
+        Math.random = nativeRandom;
+        state.offline = prevOffline;
+      }
+    },
     grabPNG: () => {
       const canvas = getCanvas();
       return canvas ? canvas.toDataURL("image/png") : "";
@@ -994,6 +1016,70 @@ export function createHeadlessBridge() {
       perforationLeakField,
       transportStreak,
       rolloutSchedule,
+    },
+    shutter: {
+      DEFAULT_PX_PER_SAMPLE,
+      DEFAULT_SHUTTER_N_MIN,
+      DEFAULT_SHUTTER_N_MAX,
+      DEFAULT_SHUTTER_MAX_DEG,
+      sampleTimes: (tc, fps, ang, n) => Array.from(sampleTimes(tc, fps, ang, n)),
+      adaptiveN,
+      evaluateMotionGuard,
+      rowWeights: (n, h, ang, swp = 0) => {
+        const rw = rowWeights(n, h, ang, swp);
+        return { n: rw.n, h: rw.h, data: Array.from(rw.data) };
+      },
+      smoothstep01,
+      computePanShutterAngle,
+      accumulateCpu: (frames, wObj, w, h, ch = 3) => {
+        const arr = frames.map((f) => (f instanceof Float32Array ? f : new Float32Array(f)));
+        let wArg = wObj;
+        if (wObj && wObj.data && !ArrayBuffer.isView(wObj.data)) {
+          wArg = { n: wObj.n, h: wObj.h, data: new Float32Array(wObj.data) };
+        }
+        return Array.from(accumulateCpu(arr, wArg, w, h, ch));
+      },
+      measureMultiLayerMotionPx,
+      accumulateFramesGpu: (frames, w, h, opts = {}) => {
+        const arr = frames.map((f) => (f instanceof Float32Array ? f : new Float32Array(f)));
+        let wArg = opts.weights || null;
+        if (wArg && wArg.data && !ArrayBuffer.isView(wArg.data)) {
+          wArg = { n: wArg.n, h: wArg.h, data: new Float32Array(wArg.data) };
+        }
+        const acc = accumulateRawFramesGpu(arr, w, h, { weights: wArg, isLinear: opts.isLinear !== false });
+        if (opts.feedPostShutter) {
+          const prevOffline = state.offline;
+          const prevOdt = state.linearOdt;
+          const canvas = getCanvas();
+          state.offline = true;
+          if (canvas) { canvas.width = state.procW; canvas.height = state.procH; }
+          if (opts.outLinear) state.linearOdt = false;
+          const nativeRandom = Math.random;
+          if (_seededRng) Math.random = _seededRng;
+          try {
+            renderPostShutterFromTex(acc.tex, opts.now !== undefined ? opts.now : 100, opts.dt || 1 / 24, {
+              preIsLinear: true,
+              shutterActive: true,
+            });
+            if (opts.outLinear) {
+              const r = readFrameF32Bytes(true);
+              return { width: r.width, height: r.height, float32: true, b64: bytesToBase64(r.bytes) };
+            }
+            return readFramePixels(true);
+          } finally {
+            Math.random = nativeRandom;
+            state.linearOdt = prevOdt;
+            state.offline = prevOffline;
+          }
+        }
+        const f32 = readShutterRTF32(acc.rt, true);
+        return {
+          width: w,
+          height: h,
+          float32: true,
+          b64: bytesToBase64(new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength)),
+        };
+      },
     },
 
     /* Clean internal test inspection API for browser integration tests (tests/app.test.mjs). */

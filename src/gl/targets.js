@@ -62,7 +62,7 @@ export const targets = {
 
 function newChanRT() {
   return {
-    fbNext: null, crt: null, flowA: null, flowB: null, flowSrc: null, gen: null, out: null,
+    fbNext: null, crt: null, flowA: null, flowB: null, flowSrc: null, gen: null, out: null, subPrevSnap: null,
     ring: null, ringW: 0, ringFilled: 0, glslPrev: null, hist: null, allocated: false, flowLast: -99, outValid: false,
   };
 }
@@ -234,6 +234,8 @@ export function allocChan(ch) {
   freeHist(c);
   freeRT(c.glslPrev);
   c.glslPrev = null;
+  freeRT(c.subPrevSnap);
+  c.subPrevSnap = null;
   rtFailed = false;
   for (const k of CH_RTS) c[k] = makeRT(state.procW, state.procH);
   if (rtFailed) {
@@ -265,6 +267,7 @@ export function flushBuffers() {
     if (!c.allocated) continue;
     for (const k of CH_RTS) clearRT(c[k]);
     if (c.glslPrev) clearRT(c.glslPrev);
+    if (c.subPrevSnap) clearRT(c.subPrevSnap);
     if (c.ring) {
       for (const r of c.ring) clearRT(r);
       c.ringW = 0;
@@ -304,6 +307,8 @@ export function allocRTs() {
       for (const k of CH_RTS) freeRT(c[k]);
       freeRT(c.glslPrev);
       c.glslPrev = null;
+      freeRT(c.subPrevSnap);
+      c.subPrevSnap = null;
       clearRing(c);
       freeHist(c);
     }

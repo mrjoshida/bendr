@@ -121,7 +121,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE", "FS_UNPACK16", "FS_UNPACK_F32P",
     "FS_GAUSS1D", "FS_FILM_LIN_HDR", "FS_FILM_MTF", "FS_FILM_EXCITE",
     "FS_FILM_GRAIN_GEN", "FS_FILM_GRAIN_BLUR", "FS_FILM_FINAL",
-    "FS_TAPE", "FS_DISC_PSF", "FS_PSF_MIX", "FS_LEAK",
+    "FS_TAPE", "FS_DISC_PSF", "FS_PSF_MIX", "FS_LEAK", "FS_SHUTTER_ACC",
   ];
   for (const name of expectedShaders) {
     assert.equal(typeof S[name], "string", `${name} must be a string`);
@@ -131,7 +131,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
   }
   const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
-  assert.equal(glslCount, 38);
+  assert.equal(glslCount, 39);
 });
 
 test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
@@ -657,4 +657,61 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   assert.throws(() => validateJobSpec(normalizeJobSpec({
     preset: "CLEAN FEED", workingSpace: "rec2020_bogus", seed: 1985, png: "/tmp/x.png",
   }), { probe: false }), /Invalid workingSpace/);
+
+  // Phase 3 shutter flags & validation
+  const shParsed = parseArgs([
+    "node", "cli/bendr-render.js",
+    "--linear-hdr", "--seed", "42",
+    "--shutter-angle", "180", "--shutter-sweep", "90", "--shutter-subframes", "0",
+    "--px-per-sample", "0.35", "--shutter-n-min", "4", "--shutter-n-max", "64",
+    "--shutter-ramp", "10,34", "--shutter-strict",
+    "--out-frames", "/tmp/sh_out",
+  ]);
+  assert.equal(shParsed.shutterAngle, 180);
+  assert.equal(shParsed.shutterSweep, 90);
+  assert.equal(shParsed.shutterSubframes, 0);
+  assert.equal(shParsed.pxPerSample, 0.35);
+  assert.equal(shParsed.shutterNMin, 4);
+  assert.equal(shParsed.shutterNMax, 64);
+  assert.deepEqual(shParsed.shutterRamp, [10, 34]);
+  assert.equal(shParsed.shutterStrict, true);
+
+  assert.throws(() => parseArgs([
+    "node", "cli/bendr-render.js", "--seed", "42", "--shutter-ramp", "20,10", "--out-frames", "/tmp/sh",
+  ]), /--shutter-ramp/);
+  assert.throws(() => parseArgs([
+    "node", "cli/bendr-render.js", "--seed", "42", "--px-per-sample", "0", "--out-frames", "/tmp/sh",
+  ]), /--px-per-sample/);
+  assert.throws(() => parseArgs([
+    "node", "cli/bendr-render.js", "--seed", "42", "--shutter-n-min", "16", "--shutter-n-max", "8", "--out-frames", "/tmp/sh",
+  ]), /--shutter-n-max/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: -5, seed: 42, outFrames: "/tmp/sh",
+  }), { probe: false }), /--shutter-angle/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterRamp: [2, 10], seed: 42, outFrames: "/tmp/sh",
+  }), { probe: false }), /--shutter-angle/);
+  assert.throws(() => normalizeJobSpec({ shutterRamp: [null, 10] }), /--shutter-ramp/);
+  assert.throws(() => normalizeJobSpec({ shutterAngle: "" }), /shutterAngle/);
+  assert.equal(normalizeJobSpec({ shutterStrict: "false" }).shutterStrict, false);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: 180, shutterSubframes: 1, shutterStrict: true, seed: 42, outFrames: "/tmp/sh",
+  }), { probe: false }), /--shutter-subframes 1/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: 180, legacyWebcodecs: true, seed: 42, out: "/tmp/sh.mp4",
+  }), { probe: false }), /legacy-webcodecs/);
+  assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: 180, extraLayers: [{ id: "VH", pointsT0: [[10, 20, 30]], pointsT1: [[25, 20, 30]] }],
+    seed: 42, outFrames: "/tmp/sh",
+  }), { probe: false }));
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: 180, extraLayers: [{ id: "bad", pointsT0: [[0, 0]], pointsT1: [] }],
+    seed: 42, outFrames: "/tmp/sh",
+  }), { probe: false }), /extraLayers\[0\]/);
+  const shWarn = validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", shutterAngle: 240, shutterSweep: 180, seed: 42, png: "/tmp/sh.png",
+  }), { probe: false });
+  assert.ok(shWarn.warnings.some((w) => w.includes("exceeds 360")));
+  assert.ok(shWarn.warnings.some((w) => w.includes("linear-hdr")));
+  assert.ok(shWarn.warnings.some((w) => w.includes("timeline outputs")));
 });

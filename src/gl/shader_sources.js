@@ -37,6 +37,7 @@ import FS_TAPE_RAW from "./shaders/tape.frag.glsl";
 import FS_DISC_PSF_RAW from "./shaders/disc_psf.frag.glsl";
 import FS_PSF_MIX_RAW from "./shaders/psf_mix.frag.glsl";
 import FS_LEAK_RAW from "./shaders/leak.frag.glsl";
+import FS_SHUTTER_ACC_RAW from "./shaders/shutter_acc.frag.glsl";
 
 export const VS = VS_RAW;
 export const COMMON = COMMON_RAW;
@@ -76,6 +77,7 @@ export const FS_TAPE = COMMON + FS_TAPE_RAW;
 export const FS_DISC_PSF = COMMON + FS_DISC_PSF_RAW;
 export const FS_PSF_MIX = COMMON + FS_PSF_MIX_RAW;
 export const FS_LEAK = COMMON + FS_LEAK_RAW;
+export const FS_SHUTTER_ACC = COMMON + FS_SHUTTER_ACC_RAW;
 
 export const SHADER_FILES = {
   "VS": "quad.vert.glsl",
@@ -115,5 +117,6 @@ export const SHADER_FILES = {
   "FS_TAPE": "tape.frag.glsl",
   "FS_DISC_PSF": "disc_psf.frag.glsl",
   "FS_PSF_MIX": "psf_mix.frag.glsl",
-  "FS_LEAK": "leak.frag.glsl"
+  "FS_LEAK": "leak.frag.glsl",
+  "FS_SHUTTER_ACC": "shutter_acc.frag.glsl"
 };
