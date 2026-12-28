@@ -2,6 +2,7 @@
 import BI from "../interchange/index.js";
 import { BENDR_VERSION } from "../core/version.js";
 import { CHANNELS, CLIST, MLIST } from "../core/params.js";
+import { runtimeRandom } from "../core/prng.js";
 import { CHAIN_STAGES, RESTORE_SWITCH_KEYS, defaultSwitches } from "../core/discrete.js";
 import { state, setBase, bumpParams, BUSPAIR, SNAP_N, snapshotAll } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
@@ -55,6 +56,8 @@ export function resetGlobals() {
   Object.assign(state.switches, defaultSwitches());
   /* FRAME/MELD default (3) for new patches/presets; legacy pre-melt patches restore 0 in restoreState. */
   state.switches.meltMode = state.switches.meltMode2 = state.switches.meltModeM = 3;
+  state.workingSpace = "srgb8";
+  state.hdrBoost = 0;
   state.linkChans = false;
   for (const k in state.secBypass) delete state.secBypass[k];
   state.secBypassOn = false;
@@ -201,6 +204,8 @@ export function captureState() {
   st.stemResp = stemsState.stemResp;
   st.procAR = state.procAR;
   st.procRes = state.procRes;
+  if (state.workingSpace && state.workingSpace !== "srgb8") st.workingSpace = state.workingSpace;
+  if (state.hdrBoost > 0) st.hdrBoost = state.hdrBoost;
   Object.assign(st, gradeGuardState());
   const sf = {};
   if (SRC) {
@@ -308,7 +313,7 @@ export function applyExtras(extra) {
   if (extra.mods && extra.mods.length) {
     modState.mods = JSON.parse(JSON.stringify(extra.mods));
     for (const m of modState.mods) {
-      if (m.type === "lfo" && m.phase === undefined) m.phase = Math.random();
+      if (m.type === "lfo" && m.phase === undefined) m.phase = runtimeRandom();
       if (m.type === "env") { m.level = m.level || 0; m.stage = "d"; m.prevGate = false; }
     }
     let hi = modState.mods.length;
@@ -414,6 +419,13 @@ export function restoreState(st) {
   migrateMixMode(st);
   hooks.cancelGlide();
   resetGlobals();
+  if (st.workingSpace === "linear16f") {
+    state.workingSpace = "linear16f";
+    hooks.enableFloat16();
+  }
+  if (Number.isFinite(+st.hdrBoost) && +st.hdrBoost > 0) {
+    state.hdrBoost = +st.hdrBoost;
+  }
   const sw = state.switches;
   if (st.rescanMode !== undefined) sw.rescanMode = st.rescanMode;
   if (st.chainOrder && st.chainOrder.length >= 4) {

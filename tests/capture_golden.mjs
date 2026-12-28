@@ -11,6 +11,8 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
+import { resolveChromiumLaunchOpts } from "../cli/lib/worker.js";
+
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "..");
@@ -208,6 +210,7 @@ export function renderAutomateCliPng(outPngPath) {
       "--fps", "24",
       "--duration", "1",
       "--warmup", "4",
+      "--seed", "1337",
       "--param", "A:saturation=1.25",
       "--automate", tmpCurves,
       "--png", outPngPath,
@@ -262,7 +265,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   fs.mkdirSync(GOLDEN_DIR, { recursive: true });
-  const browser = await pw.chromium.launch({ args: chromiumArgs() });
+  const browser = await pw.chromium.launch(resolveChromiumLaunchOpts(pw.chromium, chromiumArgs()));
   const manifest = { capturedAt: new Date().toISOString(), scenes: {} };
   try {
     for (const scene of GOLDEN_SCENES) {

@@ -11,6 +11,7 @@ uniform sampler2D u_osd;
 uniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;
 uniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;
 uniform float u_osdShow,u_osdGlow;
+uniform float u_linearHdr,u_linearOdt;
 uniform sampler2D u_probeT; uniform float u_probe,u_rows;
 vec3 hsvOut(vec3 c){
   vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);
@@ -142,6 +143,42 @@ void main(){
       c += hot*u_bloom*1.5*tint;
     }
   }
+  if(u_linearHdr > 0.5){
+    if(u_lensStreak>0.003){
+      vec3 st = vec3(0.0); float sw = 0.0;
+      for(int i=1;i<=10;i++){
+        float o = float(i)*(0.006 + u_bloomRad*0.02);
+        float ww = 1.0/float(i);
+        vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);
+        float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);
+        st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;
+        st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;
+        sw += ww*2.0;
+      }
+      st /= max(sw, 0.0001);
+      c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);
+    }
+    if(u_linearOdt < 0.5){
+      /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */
+      c = max(c - u_blackLevel, 0.0);
+      if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));
+      if(abs(u_outContrast - 1.0) > 1e-4 || abs(u_outBright) > 1e-4) c = max((c - 0.5)*u_outContrast + 0.5 + u_outBright, 0.0);
+      if(abs(u_outSat - 1.0) > 1e-4){
+        float Llin = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = max(mix(vec3(Llin), c, u_outSat), 0.0);
+      }
+      if(abs(u_outWarmth) > 1e-4){
+        c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));
+      }
+      c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);
+      if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);
+      if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);
+      O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);
+      return;
+    }
+    /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */
+    c = linearToSrgb(clamp(c, 0.0, 1.0));
+  }
   /* ---- display model ---- */
   float model = u_outModel;
   if(model > 0.5){
@@ -191,7 +228,7 @@ void main(){
   }
   if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));
   /* ---- the lens and the room in front of the screen ---- */
-  if(u_lensStreak>0.003){
+  if(u_linearHdr <= 0.5 && u_lensStreak>0.003){
     /* anamorphic streak: a horizontal flare off anything hot enough to bloom,
        which is the one artefact that reads instantly as a lens rather than a
        filter, and it is blue because the coatings that cause it are */

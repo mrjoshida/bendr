@@ -13,6 +13,23 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
 const require = createRequire(import.meta.url);
 
+export function resolveChromiumLaunchOpts(chromium, extraArgs = []) {
+  const args = ["--autoplay-policy=no-user-gesture-required", ...extraArgs];
+  const opts = { headless: true, args };
+  const envExe = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (envExe && fs.existsSync(envExe)) {
+    opts.executablePath = envExe;
+    return opts;
+  }
+  let pwExe = "";
+  try { pwExe = typeof chromium.executablePath === "function" ? chromium.executablePath() : ""; } catch (_) {}
+  if ((!pwExe || !fs.existsSync(pwExe)) && process.platform === "darwin") {
+    const chromeApp = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    if (fs.existsSync(chromeApp)) opts.executablePath = chromeApp;
+  }
+  return opts;
+}
+
 export function loadPlaywright() {
   const rawEnv = process.env.PLAYWRIGHT_PATH;
   const resolvedEnv = rawEnv && (rawEnv.startsWith(".") || rawEnv.includes("/") || rawEnv.includes("\\"))
@@ -198,6 +215,10 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
     sweepPresets = merged.sweepPresets.split(",").map((s) => s.trim()).filter(Boolean);
   }
 
+  const workingSpace = merged.workingSpace || (merged.linearHdr || merged.outExr ? "linear16f" : "srgb8");
+  const linearHdr = workingSpace === "linear16f" || Boolean(merged.linearHdr) || Boolean(merged.outExr);
+  const float16 = Boolean(merged.float16 || merged.outProres || linearHdr);
+
   return {
     id: merged.id || null,
     preset: merged.preset,
@@ -213,6 +234,9 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
     ink: merged.ink,
     bg: merged.bg,
     params: [...defParams, ...jobParams],
+    neutralBase: Boolean(merged.neutralBase),
+    stageEnabled: merged.stageEnabled && typeof merged.stageEnabled === "object" ? { ...merged.stageEnabled } : null,
+    flowPrime: merged.flowPrime && typeof merged.flowPrime === "object" ? JSON.parse(JSON.stringify(merged.flowPrime)) : null,
     automate: merged.automate,
     fcpxmlCuts: merged.fcpxmlCuts,
     fcpxmlProject: merged.fcpxmlProject,
@@ -224,13 +248,26 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
       : (merged.duration !== undefined ? Number(merged.duration) : 4),
     warmup: merged.warmup !== undefined ? Number(merged.warmup) : 24,
     seed: merged.seed !== undefined && merged.seed !== null ? Number(merged.seed) : undefined,
-    float16: Boolean(merged.float16 || merged.outProres),
+    float16,
+    linearHdr,
+    workingSpace,
+    hdrBoost: merged.hdrBoost !== undefined ? Number(merged.hdrBoost) : 0,
     strict: Boolean(merged.strict),
     timeout: merged.timeout !== undefined ? Number(merged.timeout) : 0,
     png: merged.png,
     pngAt: merged.pngAt !== undefined && merged.pngAt !== null ? Number(merged.pngAt) : undefined,
     out: merged.out,
     outFrames: merged.outFrames,
+    outExr: merged.outExr,
+    outFramesStart: merged.outFramesStart !== undefined ? Number(merged.outFramesStart) : 1,
+    outFramesPattern: (() => {
+      if (merged.outFramesPattern === undefined || merged.outFramesPattern === null) return null;
+      const p = String(merged.outFramesPattern);
+      if (!/^[A-Za-z0-9._-]+%0?\d*d[A-Za-z0-9._-]*$/.test(p) || p.includes("..")) {
+        throw new Error(`Invalid outFramesPattern "${p}" (must be bare printf filename pattern)`);
+      }
+      return p;
+    })(),
     outProres: merged.outProres,
     proresProfile,
     contactSheet: merged.contactSheet,
@@ -253,6 +290,7 @@ export class BendrWorker {
     this.context = null;
     this.page = null;
     this.pageErrors = [];
+    this.consoleErrors = [];
     this.capabilities = null;
     this.probeCache = new Map();
     this.startedAt = 0;
@@ -284,17 +322,18 @@ export class BendrWorker {
       ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
       : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-watchdog"];
 
-    this.browser = await chromium.launch({
-      headless: true,
-      args: ["--autoplay-policy=no-user-gesture-required", ...glArgs],
-    });
+    this.browser = await chromium.launch(resolveChromiumLaunchOpts(chromium, glArgs));
     this.context = await this.browser.newContext({
       viewport: { width: 1280, height: 960 },
       acceptDownloads: true,
     });
     this.page = await this.context.newPage();
     this.pageErrors = [];
+    this.consoleErrors = [];
     this.page.on("pageerror", (e) => this.pageErrors.push(String(e)));
+    this.page.on("console", (m) => {
+      if (m.type() === "error") this.consoleErrors.push(m.text());
+    });
 
     await this.page.addInitScript(() => {
       try { localStorage.setItem("bendr.seen", "1"); } catch (_) {}
@@ -382,12 +421,13 @@ export class BendrWorker {
     const preJob = { ...job, duration: validated.resolved.duration };
     const warnings = [...validated.warnings];
 
-    if (preJob.legacyWebcodecs && (preJob.outFrames || preJob.outProres || preJob.contactSheet)) {
-      throw new Error("--legacy-webcodecs only supports --out (MP4) and --png; remove --out-frames, --out-prores, and --contact-sheet");
+    if (preJob.legacyWebcodecs && (preJob.outFrames || preJob.outProres || preJob.contactSheet || preJob.outExr)) {
+      throw new Error("--legacy-webcodecs only supports --out (MP4) and --png; remove --out-frames, --out-prores, --out-exr, and --contact-sheet");
     }
 
     await this._ensureHealthy();
     this.pageErrors = [];
+    this.consoleErrors = [];
 
     const vp = this.page.viewportSize();
     const needW = Math.max(1280, preJob.width);
@@ -406,12 +446,35 @@ export class BendrWorker {
     const outMp4 = resolveOut(preJob.out);
     const outProres = resolveOut(preJob.outProres);
     const outFrames = resolveOut(preJob.outFrames);
+    const outExr = resolveOut(preJob.outExr);
     const outSheet = resolveOut(preJob.contactSheet);
 
-    // Step 1: Full factory reset + load preset / patch / params / source / size / float16
+    // Step 1: Full factory reset + load preset / patch / params / source / size / float16 / workingSpace
     const initInfo = await this.page.evaluate((cfg) => {
       const B = window.__bendr;
       B.resetFull();
+      if (cfg.seed !== undefined) B.setSeed(cfg.seed);
+      if (cfg.neutralBase) {
+        B.setGlobals({
+          routes: [], outModel: 0, osdMode: 0, mixMode: 0, mixBlend: 0, mixKey: 0,
+          meltMode: 0, meltMode2: 0, meltModeM: 0, mixKeySrc: 0,
+          flowField: 0, flowEdge: 2, scanRevH: false, scanRevV: false,
+        });
+        const neutralChan = {
+          chromaBleed: 0, chromaDelay: 0, lumaBleed: 0, vBleed: 0,
+          rainbow: 0, dotCrawl: 0, ringing: 0, signalNoise: 0, chromaNoise: 0,
+          hWobble: 0, tear: 0, vRoll: 0, jitter: 0, humBar: 0,
+          tapeSpeed: 0, tracking: 0, trackPhase: 0, trackHunt: 0, dropout: 0,
+          chromaLoss: 0, crease: 0, headClog: 0, azimuth: 0, headSwitch: 0,
+          tapeWow: 0, flutter: 0, tapeStretch: 0, edgeDmg: 0, printThru: 0, hiss: 0,
+          stillNoise: 0, shuttleNz: 0, genLoss: 0, glow: 0, fbAmount: 0,
+        };
+        for (const ch of ["A", "B", "C", "D"]) B.setParams(neutralChan, ch);
+        B.setParams({
+          scanlines: 0, aperture: 0, curvature: 0, cornerRound: 0, vignette: 0,
+          bloom: 0, halation: 0, defocus: 0, grain: 0, meltZoom: 0,
+        });
+      }
       if (cfg.preset) {
         const matched = B.loadPreset(cfg.preset);
         if (!matched) throw new Error(`Preset not found: "${cfg.preset}"`);
@@ -437,14 +500,31 @@ export class BendrWorker {
           throw new Error(`Unknown BENDR parameter: ${p.raw || p.key}`);
         }
       }
+      if (cfg.stageEnabled) {
+        for (const [st, en] of Object.entries(cfg.stageEnabled)) {
+          B.setStageEnabled(st, en);
+        }
+      }
       if (cfg.automate) B.validateAutomate(cfg.automate);
       if (cfg.seed !== undefined) B.setSeed(cfg.seed);
-      const float16Active = cfg.float16 ? B.setFloat16(true, { alloc: false }) : B.setFloat16(false, { alloc: false });
+      let workingSpace = "srgb8";
+      let float16Active = false;
+      if (cfg.workingSpace === "linear16f") {
+        workingSpace = B.setWorkingSpace("linear16f", { alloc: false });
+        float16Active = B.isFloat16();
+      } else {
+        B.setWorkingSpace("srgb8", { float16: cfg.float16, alloc: false });
+        float16Active = cfg.float16 ? B.setFloat16(true, { alloc: false }) : B.setFloat16(false, { alloc: false });
+      }
+      B.setHdrBoost(cfg.hdrBoost || 0);
+      B.setLinearOdt(true);
       B.setSize(cfg.width, cfg.height);
-      return { float16Active, maxTex: B.capabilities().maxTex };
+      return { float16Active, workingSpace, maxTex: B.capabilities().maxTex };
     }, {
       preset: preJob.preset,
       patchObj: validated.patchObj,
+      neutralBase: preJob.neutralBase,
+      stageEnabled: preJob.stageEnabled,
       source: preJob.source,
       text: preJob.text,
       font: preJob.font,
@@ -455,6 +535,9 @@ export class BendrWorker {
       automate: validated.autoObj,
       seed: preJob.seed,
       float16: preJob.float16,
+      workingSpace: preJob.workingSpace,
+      hdrBoost: preJob.hdrBoost,
+      outExr: Boolean(outExr),
       width: preJob.width,
       height: preJob.height,
     });
@@ -463,19 +546,67 @@ export class BendrWorker {
       warnings.push("WebGL EXT_color_buffer_float unavailable; falling back to promoted 8-bit readback");
     }
 
-    // Step 2: Prepare ffmpeg binary input pipes for all media channels
+    // Step 2: Prepare ffmpeg binary input pipes for all media channels (+ optional flowPrime)
     const inPipes = {};
     this._activeInPipes = inPipes;
     const stillCache = new Map();
     const wantIn16 = Boolean(preJob.float16 && initInfo.float16Active);
+    const useLinearHdr = Boolean(initInfo.workingSpace === "linear16f");
     for (const [ch, probe] of Object.entries(validated.probedChannels)) {
       inPipes[ch] = createInputChannelPipe(ch, probe, {
         want16: wantIn16,
+        linearHdr: useLinearHdr,
         fps: preJob.fps,
         loop: preJob.loops.has(ch),
         maxTex: initInfo.maxTex,
         targetW: preJob.width,
         targetH: preJob.height,
+      });
+    }
+
+    const primeBuffers = new Map();
+    const flowPrimes = [];
+    for (const [ch, pair] of Object.entries(validated.probedPrimes || {})) {
+      const pPrev = createInputChannelPipe(ch, pair.prev, {
+        want16: wantIn16,
+        linearHdr: useLinearHdr,
+        fps: preJob.fps,
+        maxTex: initInfo.maxTex,
+        targetW: preJob.width,
+        targetH: preJob.height,
+      });
+      const prevBuf = await pPrev.decodeAt(0);
+      pPrev.close();
+      primeBuffers.set(`${ch}:prev`, prevBuf);
+      let pRefMeta = null;
+      if (pair.ref) {
+        const pRef = createInputChannelPipe(ch, pair.ref, {
+          want16: wantIn16,
+          linearHdr: useLinearHdr,
+          fps: preJob.fps,
+          maxTex: initInfo.maxTex,
+          targetW: preJob.width,
+          targetH: preJob.height,
+        });
+        const refBuf = await pRef.decodeAt(0);
+        pRef.close();
+        primeBuffers.set(`${ch}:ref`, refBuf);
+        pRefMeta = {
+          refUrl: `${this.pipeServer.baseUrl}/pipe/prime/${jobId}/${ch}/ref`,
+          refW: pRef.width,
+          refH: pRef.height,
+          refFormat: pRef.uploadFormat,
+          refLinear: pRef.isLinear,
+        };
+      }
+      flowPrimes.push({
+        ch,
+        prevUrl: `${this.pipeServer.baseUrl}/pipe/prime/${jobId}/${ch}/prev`,
+        prevW: pPrev.width,
+        prevH: pPrev.height,
+        prevFormat: pPrev.uploadFormat,
+        prevLinear: pPrev.isLinear,
+        ...(pRefMeta || {}),
       });
     }
 
@@ -486,7 +617,8 @@ export class BendrWorker {
     let activeWriters = null;
     let framesWritten = 0;
     let pipeWriteErr = null;
-    const expectedOutBytes = preJob.width * preJob.height * (preJob.float16 ? 8 : 4);
+    const outFormat = outExr ? "rgba32f" : (preJob.float16 ? "rgba16ui" : "rgba8");
+    const expectedOutBytes = preJob.width * preJob.height * (outFormat === "rgba32f" ? 16 : (outFormat === "rgba16ui" ? 8 : 4));
 
     this.pipeServer.registerJob(jobId, {
       expectedOutBytes,
@@ -505,6 +637,7 @@ export class BendrWorker {
         stillCache.set(cacheKey, buf);
         return buf;
       },
+      onPrimeFrame: async (ch, slot) => primeBuffers.get(`${ch}:${slot}`) || null,
       onOutputFrame: async (frameIdx, buf) => {
         if (Date.now() > deadline) {
           throw Object.assign(new Error(`Render timed out after ${(timeoutMs / 1000).toFixed(1)}s at frame ${frameIdx}/${estFrames}`), { statusCode: 504 });
@@ -532,7 +665,7 @@ export class BendrWorker {
     let timelineResult = null;
 
     try {
-      const wantTimeline = Boolean(outMp4 || outProres || outFrames);
+      const wantTimeline = Boolean(outMp4 || outProres || outFrames || outExr);
 
       // Step 3: Still PNG (--png)
       if (outPng) {
@@ -549,20 +682,33 @@ export class BendrWorker {
             url = `${this.pipeServer.baseUrl}/pipe/still/${jobId}/${ch}/${key}`;
           }
           await this.page.evaluate(async (c) => {
-            await window.__bendr.fetchRawFrame(c.ch, c.url, c.token, c.w, c.h, c.want16);
-          }, { ch, url, token: this.pipeServer.token, w: pipe.width, h: pipe.height, want16: pipe.want16 });
+            await window.__bendr.fetchRawFrame(c.ch, c.url, c.token, c.w, c.h, { format: c.format, linear: c.linear });
+          }, { ch, url, token: this.pipeServer.token, w: pipe.width, h: pipe.height, format: pipe.uploadFormat, linear: pipe.isLinear });
         }
 
-        const pngDataUrl = await this.page.evaluate((cfg) => {
+        const pngDataUrl = await this.page.evaluate(async (cfg) => {
           const B = window.__bendr;
+          const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
           if (cfg.seed !== undefined) B.resetEngine();
           else B.flush();
+          for (const fp of (cfg.flowPrimes || [])) {
+            const r1 = await fetch(fp.prevUrl, { headers: hdrs });
+            if (!r1.ok) throw new Error(`flowPrime prev fetch failed (${fp.ch}): ${r1.status}`);
+            const ab1 = await r1.arrayBuffer();
+            let ab2 = null;
+            if (fp.refUrl) {
+              const r2 = await fetch(fp.refUrl, { headers: hdrs });
+              if (!r2.ok) throw new Error(`flowPrime ref fetch failed (${fp.ch}): ${r2.status}`);
+              ab2 = await r2.arrayBuffer();
+            }
+            B.flowPrimeRaw(fp.ch, ab1, fp.prevW, fp.prevH, { format: fp.prevFormat, linear: fp.prevLinear }, ab2, fp.refW || 0, fp.refH || 0, ab2 ? { format: fp.refFormat, linear: fp.refLinear } : null);
+          }
           const steps = Math.max(1, cfg.warmup);
           for (let i = 0; i < steps; i++) {
             B.renderAt(100 + (cfg.pngAt || 0) + i / cfg.fps, 1 / cfg.fps);
           }
           return B.grabPNG();
-        }, { seed: preJob.seed, warmup: preJob.warmup, fps: preJob.fps, pngAt: preJob.pngAt });
+        }, { seed: preJob.seed, warmup: preJob.warmup, fps: preJob.fps, pngAt: preJob.pngAt, flowPrimes, token: this.pipeServer.token });
 
         fs.mkdirSync(path.dirname(outPng), { recursive: true });
         fs.writeFileSync(outPng, Buffer.from(pngDataUrl.replace(/^data:image\/png;base64,/, ""), "base64"));
@@ -600,8 +746,14 @@ export class BendrWorker {
         initialFrame0Uploaded = false;
       }
 
-      // Step 5: Unified single-pass binary-piped timeline render (--out / --out-prores / --out-frames)
+      // Step 5: Unified single-pass binary-piped timeline render (--out / --out-prores / --out-frames / --out-exr)
       if (wantTimeline) {
+        if (outExr) {
+          await this.page.evaluate(() => window.__bendr.setLinearOdt(false));
+          if (outMp4 || outProres || outFrames) {
+            warnings.push("Combining --out-exr with MP4/ProRes/PNG outputs applies a clean linear-to-sRGB ODT to display outputs and bypasses post-ODT CRT/grade styling; render display outputs without --out-exr for full post-ODT styling.");
+          }
+        }
         const inChannelSpecs = [];
         for (const ch of inChannelKeys) {
           const pipe = inPipes[ch];
@@ -614,11 +766,14 @@ export class BendrWorker {
             w: pipe.width,
             h: pipe.height,
             want16: pipe.want16,
+            format: pipe.uploadFormat,
+            linear: pipe.isLinear,
             initialUploaded: initialFrame0Uploaded,
           });
         }
 
         const outFramesExisted = Boolean(outFrames && fs.existsSync(outFrames));
+        const outExrExisted = Boolean(outExr && fs.existsSync(outExr));
         activeWriters = createOutputWriters(
           {
             ...preJob,
@@ -626,6 +781,7 @@ export class BendrWorker {
             out: outMp4,
             outProres,
             outFrames,
+            outExr,
           },
           {
             width: preJob.width,
@@ -633,6 +789,7 @@ export class BendrWorker {
             fps: preJob.fps,
             total: estFrames,
             want16: Boolean(preJob.float16),
+            outFormat,
             flipOutput: true,
           },
           validated.probedChannels
@@ -654,6 +811,8 @@ export class BendrWorker {
           resetEngine: true,
           strict: preJob.strict,
           outWant16: Boolean(preJob.float16),
+          outFormat,
+          flowPrimes,
           inChannels: inChannelSpecs,
         });
         // Prevent unhandled rejection if timeout fires while browser evaluate is still unwinding
@@ -693,6 +852,19 @@ export class BendrWorker {
               } catch (_) {}
             }
           }
+          if (outExr) {
+            if (!outExrExisted) {
+              try { fs.rmSync(outExr, { recursive: true, force: true }); } catch (_) {}
+            } else {
+              try {
+                for (const f of fs.readdirSync(outExr)) {
+                  if (/^frame_\d{6}\.exr$/.test(f)) {
+                    try { fs.unlinkSync(path.join(outExr, f)); } catch (_) {}
+                  }
+                }
+              } catch (_) {}
+            }
+          }
           throw err;
         }
       }
@@ -700,11 +872,15 @@ export class BendrWorker {
       if (this.pageErrors.length) {
         throw new Error("Uncaught page errors:\n" + this.pageErrors.join("\n"));
       }
+      if (this.consoleErrors.length) {
+        throw new Error("Browser console.error:\n" + this.consoleErrors.join("\n"));
+      }
     } finally {
       if (this._activeWriters === activeWriters) this._activeWriters = null;
       if (this._activeInPipes === inPipes) this._activeInPipes = null;
       for (const pipe of Object.values(inPipes)) pipe.close();
       stillCache.clear();
+      primeBuffers.clear();
       this.pipeServer.unregisterJob(jobId);
     }
 
@@ -728,6 +904,7 @@ export class BendrWorker {
       duration: preJob.duration,
       frames: totalFrames,
       float16: Boolean(preJob.float16 && initInfo.float16Active),
+      workingSpace: initInfo.workingSpace,
       seed: preJob.seed ?? null,
       flushes: timelineResult && timelineResult.stats ? (timelineResult.stats.flushes || 0) : validated.resolved.flushes,
       elapsedMs,
@@ -738,6 +915,7 @@ export class BendrWorker {
         mp4: outMp4,
         prores: outProres,
         framesDir: outFrames,
+        exrDir: outExr,
         contactSheet: contactSheetMeta,
       },
       warnings,
@@ -756,6 +934,8 @@ export class BendrWorker {
       w: inPipes[ch].width,
       h: inPipes[ch].height,
       want16: inPipes[ch].want16,
+      format: inPipes[ch].uploadFormat,
+      linear: inPipes[ch].isLinear,
     }));
 
     if (job.sweep) {

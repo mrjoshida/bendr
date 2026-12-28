@@ -11,6 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
+import { resolveChromiumLaunchOpts } from "../cli/lib/worker.js";
+import { probeMedia, countVideoFramesViaFfmpeg } from "../cli/lib/media_pipe.js";
 
 const require = createRequire(import.meta.url);
 let chromium = null;
@@ -47,12 +49,7 @@ test.before(async () => {
     const glArgs = process.platform === "darwin"
       ? ["--use-gl=angle", "--use-angle=metal", "--enable-webgl", "--ignore-gpu-blocklist"]
       : ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
-    browser = await chromium.launch({
-      args: [
-        ...glArgs,
-        "--autoplay-policy=no-user-gesture-required",
-      ],
-    });
+    browser = await chromium.launch(resolveChromiumLaunchOpts(chromium, glArgs));
   }
 });
 test.after(async () => { if (browser) await browser.close(); });
@@ -825,6 +822,7 @@ test("CLI scripts/bendr-render.js end-to-end smoke test (--text-size, --automate
         "--fps", "10",
         "--duration", "0.4",
         "--warmup", "2",
+        "--seed", "42",
         "--png", pngOut,
         "--out", mp4Out,
       ],
@@ -1035,18 +1033,13 @@ test("RGBA16F mode preserves >8-bit precision through CRT + GRADE and CLI export
     assert.equal(hdr[24], 16, `expected 16-bit PNG output (IHDR bit depth=${hdr[24]})`);
     assert.deepEqual(fs.readFileSync(png3), fs.readFileSync(png3b), "CLI --seed 42 with LFO preset + shake must be bit-identical across runs");
     assert.ok(fs.existsSync(movOut) && fs.statSync(movOut).size > 2000, "CLI must emit ProRes MOV");
-    const probe = execFileSync(
-      "ffprobe",
-      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,nb_frames,color_space,color_primaries,color_transfer", "-of", "json", movOut],
-      { encoding: "utf8" }
-    );
-    const info = JSON.parse(probe).streams[0];
-    assert.equal(info.codec_name, "prores");
-    assert.equal(info.pix_fmt, "yuv422p10le");
-    assert.equal(info.color_space, "bt709");
-    assert.equal(info.color_primaries, "bt709");
-    assert.equal(info.color_transfer, "bt709");
-    assert.equal(Number(info.nb_frames), 3);
+    const info = probeMedia(movOut);
+    assert.equal(info.codec, "prores");
+    assert.equal(info.pixFmt, "yuv422p10le");
+    assert.equal(info.colorSpace, "bt709");
+    assert.equal(info.colorPrimaries, "bt709");
+    assert.equal(info.colorTransfer, "bt709");
+    assert.equal(countVideoFramesViaFfmpeg(movOut), 3);
   } finally {
     try { fs.rmSync(framesDir, { recursive: true, force: true }); } catch (_) {}
     try { fs.rmSync(framesDir2, { recursive: true, force: true }); } catch (_) {}
@@ -1271,4 +1264,140 @@ test("7548714 upgrades: mixKeySrc, upright VS_SCAN, neutral FS_SIG, BLEED auto-g
   assert.equal(res.meltSetOk, true);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test("Phase 1: HTTP boot emits zero /favicon.ico 404 or console errors, and linear16f preserves unbounded HDR (>1.0) within 1e-4", { skip }, async () => {
+  const indexHtml = fs.readFileSync(path.resolve(HERE, "..", "index.html"));
+  assert.ok(indexHtml.includes('<link rel="icon" href="data:,">'), "built index.html must inline favicon data URI");
+
+  const requests404 = [];
+  const srv = http.createServer((req, res) => {
+    const u = (req.url || "/").split("?")[0];
+    if (u === "/" || u === "/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(indexHtml);
+      return;
+    }
+    requests404.push(u);
+    res.writeHead(404);
+    res.end("Not found");
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+
+  try {
+    await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+    await page.waitForFunction(() => Boolean(window.__bendr && window.BENDR_API));
+
+    const res = await page.evaluate(() => {
+      const B = window.__bendr;
+      const T = B._test;
+      const gl = T.getGL();
+
+      // IEEE-754 float32 -> float16 encoder for exact dyadic HDR values
+      const f32ToF16 = (val) => {
+        const buf = new ArrayBuffer(4);
+        const f = new Float32Array(buf);
+        const u = new Uint32Array(buf);
+        f[0] = val;
+        const x = u[0];
+        const s = (x >>> 16) & 0x8000;
+        const e = ((x >>> 23) & 0xff) - 127 + 15;
+        const m = (x >>> 13) & 0x3ff;
+        if (e <= 0) return s;
+        if (e >= 31) return s | 0x7c00;
+        return s | (e << 10) | m;
+      };
+
+      const W = 16, H = 16, N = W * H;
+      B.resetFull();
+      const defaultWs = B.getWorkingSpace();
+      const patchDefault = B.savePatch();
+
+      B.setSize(W, H);
+      B.setWorkingSpace("linear16f");
+      B.setLinearOdt(false);
+      B.setStageEnabled("sig", false);
+      B.setParams({ scanlines: 0, aperture: 0, curvature: 0, cornerRound: 0, vignette: 0, chromaBleed: 0, ringing: 0, glow: 0 });
+      B.setParam("glow", 0, "B");
+      B.setGlobals({ outModel: 0, osdMode: 0, mixMode: 0, mixBlend: 0, mixKey: 0, meltMode: 0 });
+
+      // 1. Direct RGBA16F half-float upload with HDR values [2.5, 4.0, 8.0, 1.0]
+      const f16Data = new Uint16Array(N * 4);
+      const hr = f32ToF16(2.5), hg = f32ToF16(4.0), hb = f32ToF16(8.0), ha = f32ToF16(1.0);
+      for (let i = 0; i < f16Data.length; i += 4) {
+        f16Data[i] = hr; f16Data[i + 1] = hg; f16Data[i + 2] = hb; f16Data[i + 3] = ha;
+      }
+      const up16f = B.uploadRawFrame("A", f16Data, W, H, { format: "rgba16f", linear: true });
+      B.renderAt(100, 1 / 24);
+      const outA = B.readFrameF32();
+      const bA = Uint8Array.from(atob(outA.b64), (c) => c.charCodeAt(0));
+      const fA = new Float32Array(bA.buffer);
+      const mid = (8 * W + 8) * 4;
+      const singleSample = [fA[mid], fA[mid + 1], fA[mid + 2], fA[mid + 3]];
+
+      // 2. Planar gbrapf32le upload on B ([6.0, 0.0, 2.0, 1.0]) + linear lap_dissolve (abMix = 0.5)
+      const f16A = new Uint16Array(N * 4);
+      const aR = f32ToF16(0.0), aG = f32ToF16(4.0), aB = f32ToF16(0.0);
+      for (let i = 0; i < f16A.length; i += 4) {
+        f16A[i] = aR; f16A[i + 1] = aG; f16A[i + 2] = aB; f16A[i + 3] = ha;
+      }
+      B.uploadRawFrame("A", f16A, W, H, { format: "rgba16f", linear: true });
+
+      const f32B = new Float32Array(N * 4); // G, B, R, A planes
+      f32B.fill(0.0, 0, N);          // G = 0.0
+      f32B.fill(2.0, N, 2 * N);      // B = 2.0
+      f32B.fill(6.0, 2 * N, 3 * N);  // R = 6.0
+      f32B.fill(1.0, 3 * N, 4 * N);  // A = 1.0
+      const up32p = B.uploadRawFrame("B", f32B, W, H, { format: "gbrapf32le" });
+
+      B.setParam("abMix", 0.5);
+      B.renderAt(101, 1 / 24);
+      const outMix = B.readFrameF32();
+      const bM = Uint8Array.from(atob(outMix.b64), (c) => c.charCodeAt(0));
+      const fM = new Float32Array(bM.buffer);
+      const mixSample = [fM[mid], fM[mid + 1], fM[mid + 2], fM[mid + 3]];
+
+      // 3. Patch v5 additive serialization
+      const patchHdr = B.savePatch();
+      B.setWorkingSpace("srgb8");
+      const glErr = gl.getError();
+
+      return {
+        defaultWs,
+        patchDefaultHasWs: "workingSpace" in patchDefault,
+        patchHdrWs: patchHdr.workingSpace,
+        up16f,
+        up32p,
+        singleSample,
+        mixSample,
+        glErr,
+        noErr: gl.NO_ERROR,
+      };
+    });
+
+    assert.deepEqual(requests404, [], `unexpected 404 requests on boot: ${requests404.join(", ")}`);
+    assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join("; ")}`);
+    assert.equal(res.defaultWs, "srgb8");
+    assert.equal(res.patchDefaultHasWs, false, "default srgb8 patch must omit workingSpace for v39.0 parity");
+    assert.equal(res.patchHdrWs, "linear16f");
+    assert.equal(res.glErr, res.noErr);
+    assert.equal(res.up16f.format, "rgba16f");
+    assert.equal(res.up32p.format, "gbrapf32le");
+    assert.ok(Math.abs(res.singleSample[0] - 2.5) <= 1e-4, `R HDR > 1.0 drift: ${res.singleSample[0]}`);
+    assert.ok(Math.abs(res.singleSample[1] - 4.0) <= 1e-4, `G HDR > 1.0 drift: ${res.singleSample[1]}`);
+    assert.ok(Math.abs(res.singleSample[2] - 8.0) <= 1e-4, `B HDR > 1.0 drift: ${res.singleSample[2]}`);
+    assert.ok(Math.abs(res.mixSample[0] - 3.0) <= 1e-4, `lap_dissolve R drift: ${res.mixSample[0]}`);
+    assert.ok(Math.abs(res.mixSample[1] - 2.0) <= 1e-4, `lap_dissolve G drift: ${res.mixSample[1]}`);
+    assert.ok(Math.abs(res.mixSample[2] - 1.0) <= 1e-4, `lap_dissolve B drift: ${res.mixSample[2]}`);
+  } finally {
+    await page.close();
+    await new Promise((r) => srv.close(r));
+  }
 });

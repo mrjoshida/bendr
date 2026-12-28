@@ -72,7 +72,12 @@ export async function startServeDaemon(opts = {}) {
   };
 
   const checkPayloadPaths = (body, { rejectWritesIfRemoteNoSandbox = true } = {}) => {
-    const writeKeys = ["out", "outProres", "png", "outFrames", "contactSheet", "exportFcpMoef", "outMoef", "exportFcpxmlRig", "outFcpxml"];
+    const writeKeys = ["out", "outProres", "png", "outFrames", "outExr", "contactSheet", "exportFcpMoef", "outMoef", "exportFcpxmlRig", "outFcpxml"];
+    if (body.outFramesPattern !== undefined && body.outFramesPattern !== null) {
+      if (typeof body.outFramesPattern !== "string" || !/^[A-Za-z0-9._-]+%0?\d*d[A-Za-z0-9._-]*$/.test(body.outFramesPattern) || body.outFramesPattern.includes("..")) {
+        throw Object.assign(new Error("Invalid outFramesPattern: must be a bare printf filename pattern"), { statusCode: 400 });
+      }
+    }
     if (rejectWritesIfRemoteNoSandbox && allowRemote && !workDir) {
       for (const k of writeKeys) {
         if (body[k]) {
@@ -91,6 +96,15 @@ export async function startServeDaemon(opts = {}) {
     if (body.channels && typeof body.channels === "object") {
       for (const [ch, val] of Object.entries(body.channels)) {
         if (typeof val === "string") assertInsideWorkDir(val, `channels.${ch}`);
+      }
+    }
+    if (body.flowPrime && typeof body.flowPrime === "object") {
+      for (const [ch, val] of Object.entries(body.flowPrime)) {
+        if (typeof val === "string") assertInsideWorkDir(val, `flowPrime.${ch}`);
+        else if (val && typeof val === "object") {
+          if (typeof val.prev === "string") assertInsideWorkDir(val.prev, `flowPrime.${ch}.prev`);
+          if (typeof val.ref === "string") assertInsideWorkDir(val.ref, `flowPrime.${ch}.ref`);
+        }
       }
     }
   };

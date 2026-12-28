@@ -25,6 +25,7 @@ import FS_LAYER_RAW from "./shaders/layer.frag.glsl";
 import FS_TILE_RAW from "./shaders/tile.frag.glsl";
 import FS_GRADE_RAW from "./shaders/grade.frag.glsl";
 import FS_UNPACK16_RAW from "./shaders/unpack16.frag.glsl";
+import FS_UNPACK_F32P_RAW from "./shaders/unpack_f32p.frag.glsl";
 
 export const VS = VS_RAW;
 export const COMMON = COMMON_RAW;
@@ -52,6 +53,7 @@ export const FS_LAYER = COMMON + KEYFN + BLENDFN + FS_LAYER_RAW;
 export const FS_TILE = COMMON + FS_TILE_RAW;
 export const FS_GRADE = COMMON + FS_GRADE_RAW;
 export const FS_UNPACK16 = FS_UNPACK16_RAW;
+export const FS_UNPACK_F32P = FS_UNPACK_F32P_RAW;
 
 export const SHADER_FILES = {
   "VS": "quad.vert.glsl",
@@ -79,5 +81,6 @@ export const SHADER_FILES = {
   "FS_LAYER": "layer.frag.glsl",
   "FS_TILE": "tile.frag.glsl",
   "FS_GRADE": "grade.frag.glsl",
-  "FS_UNPACK16": "unpack16.frag.glsl"
+  "FS_UNPACK16": "unpack16.frag.glsl",
+  "FS_UNPACK_F32P": "unpack_f32p.frag.glsl"
 };

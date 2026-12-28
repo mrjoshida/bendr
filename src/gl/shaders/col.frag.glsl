@@ -28,7 +28,7 @@ uniform float u_keyMode,u_keyThresh,u_keySoft,u_keyInv,u_keyHue,u_keyFx,u_showKe
 uniform float u_negative,u_negMode,u_monoCol,u_monoHue,u_colorPass,u_passHue,u_passWidth;
 uniform float u_silhouette,u_silThresh,u_silHue,u_findEdge,u_edgeHue,u_emboss,u_embossDir;
 uniform float u_ampAmt,u_ampBands,u_ampPick,u_ampCol,u_diffAmt,u_diffScale,u_diffPolar;
-uniform float u_fgPos,u_fgNeg,u_fgZero;
+uniform float u_fgPos,u_fgNeg,u_fgZero,u_linearHdr;
 float lum(vec2 p){ return dot(texture(u_tex, clamp(p,0.0,1.0)).rgb, vec3(0.299,0.587,0.114)); }
 vec3 hsv2(float h, float sa, float v){
   vec3 k = fract(vec3(h) + vec3(0.0, 2.0/3.0, 1.0/3.0));
@@ -38,6 +38,20 @@ void main(){
   vec2 uv = gl_FragCoord.xy/u_res;
   if(u_showKey>0.5){ float km = keyOf(texture(u_tex,uv).rgb, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv); O = vec4(vec3(km),1.0); return; }
   if(u_bypass>0.5){ O=texture(u_tex,uv); return; }
+  if(u_linearHdr>0.5){
+    bool neutralCol = u_rgbSep <= 0.0005
+      && abs(u_rGain - 1.0) <= 1e-4 && abs(u_gGain - 1.0) <= 1e-4 && abs(u_bGain - 1.0) <= 1e-4
+      && u_sharpEcho <= 0.001 && abs(u_hue) <= 1e-4 && abs(u_lumaHue) <= 1e-4
+      && abs(u_saturation - 1.0) <= 1e-4 && abs(u_contrast - 1.0) <= 1e-4 && abs(u_brightness) <= 1e-4
+      && u_colorize <= 0.001 && u_solarize <= 0.001 && u_invFlick <= 0.001 && u_posterize <= 0.001
+      && u_lumaSteps <= 0.003 && u_mline <= 0.003 && u_contour <= 0.003
+      && u_negative <= 0.003 && u_colorPass <= 0.003 && u_monoCol <= 0.003
+      && u_silhouette <= 0.003 && u_findEdge <= 0.003 && u_emboss <= 0.003
+      && u_ampAmt <= 0.003 && u_diffAmt <= 0.003
+      && abs(u_fgPos) <= 0.003 && abs(u_fgNeg) <= 0.003 && u_fgZero <= 0.003
+      && u_glow <= 0.0005 && u_keyFx <= 0.001;
+    if(neutralCol){ O = texture(u_tex, uv); return; }
+  }
   float px = 1.0/u_res.x;
   /* bent enhancer: RGB channel split */
   float sep = u_rgbSep*20.0*px;
@@ -230,5 +244,5 @@ void main(){
     float km = keyOf(dry, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv);
     c = mix(dry, c, 1.0 - u_keyFx*(1.0-km));
   }
-  O = vec4(clamp(c,0.0,1.4), texture(u_tex, uv).a);
+  O = vec4(u_linearHdr > 0.5 ? max(c, 0.0) : clamp(c, 0.0, 1.4), texture(u_tex, uv).a);
 }

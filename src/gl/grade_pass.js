@@ -165,6 +165,8 @@ export function gradePass(dt, srcRT16 = null) {
   gl.uniform1f(U(pr, "u_ditherKind"), f.ditherKind);
   gl.uniform1f(U(pr, "u_ditherAmt"), f.ditherAmt);
   gl.uniform1f(U(pr, "u_palN"), f.palN);
+  gl.uniform1f(U(pr, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
+  gl.uniform1f(U(pr, "u_linearOdt"), state.linearOdt ? 1 : 0);
   gradePalBuf.fill(0);
   for (let i = 0; i < Math.min(96, f.pal.length); i++) gradePalBuf[i] = f.pal[i];
   gl.uniform3fv(U(pr, "u_pal[0]"), gradePalBuf);

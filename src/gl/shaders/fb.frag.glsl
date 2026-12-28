@@ -10,6 +10,7 @@ uniform float u_fbBlur,u_fbBlur2,u_fbSharp,u_fbDrive,u_fbPivot,u_fbThresh,u_fbTh
 uniform float u_fbNoise,u_fbNoiseScale,u_fbRoll,u_fbJitter;
 uniform float u_fbWrap,u_fbMirror,u_fbBlend,u_fbNL,u_fbInvert,u_autoGain,u_fbFlip;
 uniform float u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;
+uniform float u_linearHdr,u_srcIsLinear,u_hdrBoost;
 uniform uint u_frameId;
 vec2 wrapUV(vec2 p){
   if(u_fbWrap>1.5){ vec2 t=fract(p*0.5)*2.0; return 1.0-abs(t-1.0); }
@@ -29,7 +30,7 @@ vec3 blurPrev(vec2 p, float r){
 }
 vec3 nonlin(vec3 c){
   c = (c - u_fbPivot)*u_fbDrive + u_fbPivot;
-  if(u_fbNL<0.5) return clamp(c, 0.0, 1.0);
+  if(u_fbNL<0.5) return (u_linearHdr>0.5) ? max(c, 0.0) : clamp(c, 0.0, 1.0);
   if(u_fbNL<1.5) return vec3(0.5) + tanh((c-0.5)*1.9)*0.5;
   if(u_fbNL<2.5) return fract(max(c,0.0));
   vec3 f = abs(fract(max(c,0.0)*0.5)*2.0-1.0); return f;
@@ -81,6 +82,15 @@ vec3 fitSample(sampler2D tx, vec2 uv, float srcA, float outA){
   else if(u_edgeMode>0.5){ p = fract(p); }
   else if(p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0){ g_cover = 0.0; return vec3(0.0); }
   vec3 c = texture(tx, p).rgb;
+  if(u_linearHdr > 0.5 && u_srcIsLinear < 0.5){
+    vec3 cd = clamp(c, 0.0, 1.0);
+    float mx = max(cd.r, max(cd.g, cd.b));
+    c = srgbToLinear(cd);
+    if(u_hdrBoost > 0.0001){
+      float scale = 1.0 + u_hdrBoost * smoothstep(0.48, 1.0, mx) / max(0.14, 1.0 - 0.86 * min(mx, 0.96));
+      c *= scale;
+    }
+  }
   if(u_grainStage > 0.5 && u_grain > 0.003){
     float picH = (srcA > outA) ? (u_res.x / max(srcA, 1e-4)) : u_res.y;
     vec2 picDim = vec2(picH * max(srcA, 1e-4), picH);
@@ -181,5 +191,5 @@ void main(){
      is still holding there */
   float cover = (u_hasSrc>0.5) ? g_cover : 0.0;
   cover = max(cover, texture(u_prev, p).a * step(0.003, u_fbAmount));
-  O = vec4(clamp(col, -0.5, 2.0), cover);
+  O = vec4(u_linearHdr > 0.5 ? max(col, 0.0) : clamp(col, -0.5, 2.0), cover);
 }

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BENDR_VERSION } from "../../src/core/version.js";
 import { P, SECTIONS, PLIST, buildParamsSchema } from "../../src/core/params.js";
-import { VALID_CHANNELS, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../../src/core/discrete.js";
+import { VALID_CHANNELS, CHAIN_STAGES, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../../src/core/discrete.js";
 import { PRESETS } from "../../src/presets/builtins.js";
 import { extractFcpxmlCuts } from "./fcpxml_cuts.js";
 import { probeMedia, hasFfmpegTools } from "./media_pipe.js";
@@ -15,10 +15,13 @@ const ROOT = path.resolve(HERE, "../..");
 export const CLI_CAPABILITIES = {
   version: BENDR_VERSION,
   float16: true,
+  linearHdr: true,
+  workingSpaces: ["srgb8", "linear16f"],
   prores: ["hq", "4444"],
   mp4: true,
   pngSequence: ["8bit", "16bit"],
-  pipedInputs: ["video", "prores", "image-sequence", "still"],
+  exrSequence: true,
+  pipedInputs: ["video", "prores", "image-sequence", "still", "exr"],
   batch: true,
   serve: true,
   contactSheet: true,
@@ -384,6 +387,21 @@ export function validateJobSpec(job, opts = {}) {
     if (!fs.existsSync(ap)) throw new Error(`File not found for --audio: ${job.audio}`);
   }
 
+  const workingSpace = job.workingSpace || (job.linearHdr || job.outExr ? "linear16f" : "srgb8");
+  if (workingSpace !== "srgb8" && workingSpace !== "linear16f") {
+    throw new Error(`Invalid workingSpace "${workingSpace}" (expected "srgb8" or "linear16f")`);
+  }
+  const hdrBoost = job.hdrBoost !== undefined ? Number(job.hdrBoost) : 0;
+  if (!Number.isFinite(hdrBoost) || hdrBoost < 0) {
+    throw new Error(`Invalid --hdr-boost value: ${job.hdrBoost}`);
+  }
+  if (job.stageEnabled && typeof job.stageEnabled === "object") {
+    const validStages = new Set([...CHAIN_STAGES, "melt"]);
+    for (const k of Object.keys(job.stageEnabled)) {
+      if (!validStages.has(k)) throw new Error(`Unknown stage in stageEnabled: "${k}"`);
+    }
+  }
+
   const probedChannels = {};
   for (const ch of ["A", "B", "C", "D"]) {
     const src = channels[ch];
@@ -399,6 +417,27 @@ export function validateJobSpec(job, opts = {}) {
     }
   }
 
+  const probedPrimes = {};
+  if (job.flowPrime && typeof job.flowPrime === "object") {
+    for (const [rawCh, spec] of Object.entries(job.flowPrime)) {
+      const ch = rawCh.toUpperCase();
+      if (!VALID_CHANNELS.has(ch)) throw new Error(`Unknown channel "${rawCh}" in flowPrime`);
+      if (!spec || !spec.prev) throw new Error(`flowPrime.${ch} requires a "prev" image path`);
+      const prevPath = resolveFile(spec.prev);
+      const refPath = spec.ref ? resolveFile(spec.ref) : null;
+      if (opts.probe !== false) {
+        probedPrimes[ch] = {
+          prev: probeMedia(prevPath, opts.probeCache || null),
+          ref: refPath ? probeMedia(refPath, opts.probeCache || null) : null,
+        };
+      } else {
+        if (!fs.existsSync(prevPath)) throw new Error(`flowPrime.${ch}.prev not found: ${spec.prev}`);
+        if (refPath && !fs.existsSync(refPath)) throw new Error(`flowPrime.${ch}.ref not found: ${spec.ref}`);
+        probedPrimes[ch] = { prev: { path: prevPath }, ref: refPath ? { path: refPath } : null };
+      }
+    }
+  }
+
   let duration = job.duration ?? 4;
   if (typeof duration === "string" && duration.toLowerCase() === "auto") {
     const primary = probedChannels.A || Object.values(probedChannels)[0];
@@ -410,14 +449,19 @@ export function validateJobSpec(job, opts = {}) {
     throw new Error(`Invalid numeric value for --duration: ${job.duration}`);
   }
 
-  const hasOutputs = Boolean(job.png || job.out || job.outFrames || job.outProres || job.contactSheet);
+  const hasOutputs = Boolean(job.png || job.out || job.outFrames || job.outProres || job.contactSheet || job.outExr);
   if (!hasOutputs && !opts.allowNoOutputs) {
-    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, and/or --contact-sheet");
+    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, --out-exr, and/or --contact-sheet");
+  }
+  if (!opts.allowNoSeed && (hasOutputs || opts.requireSeed !== false)) {
+    if (job.seed === undefined || job.seed === null || !Number.isInteger(job.seed)) {
+      throw new Error("Missing required --seed <int> for deterministic headless render");
+    }
   }
 
-  const float16 = Boolean(job.float16 || job.outProres);
+  const float16 = Boolean(job.float16 || job.outProres || workingSpace === "linear16f" || job.outExr);
   const frames = Math.max(1, Math.floor(duration * fps));
-  const bytesPerFrame = width * height * (float16 ? 8 : 4);
+  const bytesPerFrame = width * height * (job.outExr ? 16 : (float16 ? 8 : 4));
   const flushes = (autoObj && autoObj.__flush !== undefined) ? parseFlushEvents(autoObj.__flush) : [];
 
   return {
@@ -428,6 +472,7 @@ export function validateJobSpec(job, opts = {}) {
     fcpxmlInfo,
     matchedPreset,
     probedChannels,
+    probedPrimes,
     resolved: {
       version: BENDR_VERSION,
       preset: matchedPreset ? matchedPreset.name : null,
@@ -438,6 +483,8 @@ export function validateJobSpec(job, opts = {}) {
       frames,
       warmup,
       float16,
+      workingSpace,
+      hdrBoost,
       seed: job.seed ?? null,
       flushes: flushes.length,
       flushTimes: flushes,
@@ -449,6 +496,7 @@ export function validateJobSpec(job, opts = {}) {
         mp4: job.out ? resolveFile(job.out) : null,
         prores: job.outProres ? resolveFile(job.outProres) : null,
         framesDir: job.outFrames ? resolveFile(job.outFrames) : null,
+        exrDir: job.outExr ? resolveFile(job.outExr) : null,
         contactSheet: job.contactSheet ? resolveFile(job.contactSheet) : null,
       },
     },

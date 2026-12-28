@@ -41,6 +41,7 @@ export const hooks = {
   stemsClear: noop,
   setActiveChan: noop,
   setProcRes: () => false,
+  enableFloat16: noop,
   sizeCanvas: noop,
   setDock: noop,
   perfStop: noop,
