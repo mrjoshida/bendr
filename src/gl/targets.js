@@ -4,6 +4,11 @@ import { state } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getGL, hasFloatRT, getMaxTex } from "./context.js";
 
+const _targetCleaners = [];
+export function registerTargetCleaner(fn) {
+  if (typeof fn === "function" && !_targetCleaners.includes(fn)) _targetCleaners.push(fn);
+}
+
 export const TD_LAYERS = 12;
 export const SROWS = 576;
 export const SCHAN = 4;
@@ -47,6 +52,8 @@ export const targets = {
   out16: null,
   gradeOut16: null,
   finalOut16: null,
+  crtHaloRT: null,
+  persistInitialized: false,
   srcTex: {},
   blackTex: null,
   dispTex: null,
@@ -156,7 +163,22 @@ export function freeRT(rt) {
   }
 }
 
+export function makePersistRT(w, h) {
+  const wantFloat = Boolean((state.floatRT || state.mCur.tubeLagModel >= 0.5) && hasFloatRT());
+  return makeRT(w, h, wantFloat);
+}
+
 export function ensureShared(name) {
+  if (name === "persistA" || name === "persistB") {
+    const wantFloat = Boolean((state.floatRT || state.mCur.tubeLagModel >= 0.5) && hasFloatRT());
+    if (targets[name] && (targets[name].float16 !== wantFloat || targets[name].w !== state.procW || targets[name].h !== state.procH)) {
+      freeRT(targets[name]);
+      targets[name] = null;
+      targets.persistInitialized = false;
+    }
+    if (!targets[name]) targets[name] = makePersistRT(state.procW, state.procH);
+    return targets[name];
+  }
   if (!targets[name]) targets[name] = makeRT(state.procW, state.procH);
   return targets[name];
 }
@@ -266,11 +288,15 @@ export function flushBuffers() {
   if (targets.scanRT) clearRT(targets.scanRT);
   if (targets.out16) clearRT(targets.out16);
   if (targets.gradeOut16) clearRT(targets.gradeOut16);
+  if (targets.crtHaloRT) clearRT(targets.crtHaloRT);
   targets.finalOut16 = null;
+  targets.persistInitialized = false;
+  for (const fn of _targetCleaners) fn();
   if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
 export function allocRTs() {
+  for (const fn of _targetCleaners) fn();
   for (const ch of CHANNELS) {
     const c = targets.chanRT[ch];
     if (c.allocated) allocChan(ch);
@@ -297,8 +323,10 @@ export function allocRTs() {
   freeRT(targets.fieldOut);
   freeRT(targets.out16);
   freeRT(targets.gradeOut16);
+  freeRT(targets.crtHaloRT);
   targets.scanRT = targets.fieldPrev = targets.fieldOut = null;
-  targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
+  targets.out16 = targets.gradeOut16 = targets.finalOut16 = targets.crtHaloRT = null;
+  targets.persistInitialized = false;
   rtFailed = false;
   targets.scratch1 = makeRT(state.procW, state.procH);
   targets.scratch2 = makeRT(state.procW, state.procH);

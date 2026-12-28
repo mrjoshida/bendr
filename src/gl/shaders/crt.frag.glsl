@@ -12,6 +12,8 @@ uniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;
 uniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;
 uniform float u_osdShow,u_osdGlow;
 uniform float u_linearHdr,u_linearOdt;
+uniform float u_crtDynConv,u_tubeLagModel,u_leakModel,u_lensPsfModel,u_filmDone,u_texIsLinear,u_physActive;
+uniform vec2 u_crtStaticR,u_crtStaticB,u_crtDynR,u_crtDynB;
 uniform sampler2D u_probeT; uniform float u_probe,u_rows;
 vec3 hsvOut(vec3 c){
   vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);
@@ -47,6 +49,18 @@ vec3 maskAt(vec2 fc, float model){
     return mix(vec3(1.0), vec3(m<1.0?1.06:dark), 0.85); }
   return vec3(1.0);
 }
+vec3 sampleDispBilinear(sampler2D tx, vec2 uv, vec2 res, bool doOdt){
+  if(!doOdt) return texture(tx, uv).rgb;
+  vec2 f = clamp(uv * res - 0.5, vec2(0.0), res - 1.0);
+  ivec2 i0 = ivec2(floor(f));
+  ivec2 i1 = min(i0 + 1, ivec2(res) - 1);
+  vec2 w = fract(f);
+  vec3 c00 = linearToSrgb(clamp(texelFetch(tx, i0, 0).rgb, 0.0, 1.0));
+  vec3 c10 = linearToSrgb(clamp(texelFetch(tx, ivec2(i1.x, i0.y), 0).rgb, 0.0, 1.0));
+  vec3 c01 = linearToSrgb(clamp(texelFetch(tx, ivec2(i0.x, i1.y), 0).rgb, 0.0, 1.0));
+  vec3 c11 = linearToSrgb(clamp(texelFetch(tx, i1, 0).rgb, 0.0, 1.0));
+  return mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);
+}
 void main(){
   vec2 uv = gl_FragCoord.xy/u_res;
   vec2 p = uv*2.0-1.0;
@@ -75,19 +89,47 @@ void main(){
      tracing the tube, and every curve stair-steps. The mask is now built in
      screen space with fwidth, so the picture fades out across the pixel the
      edge actually falls on, the way a real raster does. */
-  vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);
-  float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;
-  float caa = fwidth(corner)*0.75 + 1e-6;
-  float tube = 1.0 - smoothstep(-caa, caa, corner);
-  /* the same for the edge of the picture itself: the last texel is not a
-     bright line, it is where the raster stops */
-  vec2 ed = min(cuv, 1.0-cuv);
-  vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);
-  tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);
-  if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }
+  float tube = 1.0;
+  bool flatPhys = (u_physActive > 0.5)
+    && (u_curvature <= 0.001) && (u_cornerRound <= 0.001)
+    && (abs(u_lensDist) <= 0.003) && (u_gateWeave <= 0.003) && (abs(u_hvSag) <= 0.003);
+  if (!flatPhys) {
+    vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);
+    float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;
+    float caa = fwidth(corner)*0.75 + 1e-6;
+    tube = 1.0 - smoothstep(-caa, caa, corner);
+    /* the same for the edge of the picture itself: the last texel is not a
+       bright line, it is where the raster stops */
+    vec2 ed = min(cuv, 1.0-cuv);
+    vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);
+    tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);
+    if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }
+  }
   /* rolling shutter beat against the field rate */
   if(u_rollShutter>0.003){ cuv.y += sin((uv.y*3.0 + u_time*0.7)*3.14159)*u_rollShutter*0.004; }
   vec3 c = texture(u_tex, clamp(cuv,0.0,1.0)).rgb;
+  /* r^2 corner-growing CRT gun misconvergence (mediaphys/tube.py crt_convergence). */
+  bool alreadyOdt = false;
+  if(u_crtDynConv > 0.001){
+    bool rawHdr = (u_linearHdr > 0.5 && u_linearOdt < 0.5);
+    bool doOdt = (u_filmDone < 0.5) && (u_linearHdr > 0.5 || u_texIsLinear > 0.5) && !rawHdr;
+    vec2 texDim = vec2(textureSize(u_tex, 0));
+    vec2 center = 0.5 * (u_res - 1.0);
+    vec2 nc = ((gl_FragCoord.xy - 0.5) - center) / max(center, vec2(1.0));
+    float r2 = dot(nc, nc);
+    vec2 minUv = 0.5 / texDim;
+    vec2 maxUv = (texDim - 0.5) / texDim;
+    vec2 dR = u_crtStaticR + u_crtDynR * r2;
+    vec2 dB = u_crtStaticB + u_crtDynB * r2;
+    float rSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dR.x, dR.y) / u_res, minUv, maxUv), texDim, doOdt).r;
+    float bSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dB.x, dB.y) / u_res, minUv, maxUv), texDim, doOdt).b;
+    if(doOdt){
+      c = linearToSrgb(clamp(c, 0.0, 1.0));
+      alreadyOdt = true;
+    }
+    c.r = rSamp;
+    c.b = bSamp;
+  }
   /* PROBE: put an internal signal on the output instead of the picture. Every
      one of these already exists and drives something; none of them was ever
      visible. A tool you cannot see inside is a tool you can only use the way
@@ -115,12 +157,12 @@ void main(){
     c.b = texture(u_tex, clamp(0.5+dc*kb, 0.0, 1.0)).b;
   }
   /* phosphor persistence */
-  if(u_phosphor>0.003 && u_hasPersist>0.5){
+  if(u_tubeLagModel < 0.5 && u_phosphor>0.003 && u_hasPersist>0.5){
     /* the decay has already been applied in the store, per channel */
     c = max(c, texture(u_persist, clamp(cuv,0.0,1.0)).rgb);
   }
   /* defocus + bloom + halation */
-  if(u_defocus>0.003 || u_bloom>0.003){
+  if((u_lensPsfModel < 0.5 && u_defocus>0.003) || u_bloom>0.003){
     vec2 px = 1.0/u_res;
     vec3 blur = vec3(0.0); float wsum = 0.0;
     float rad = (1.5 + u_bloomRad*16.0);
@@ -136,15 +178,15 @@ void main(){
       blur += texture(u_tex, clamp(tp,0.0,1.0)).rgb*w; wsum += w;
     }
     blur = (wsum > 0.0001) ? blur/wsum : c;
-    c = mix(c, blur, u_defocus*0.85);
+    if(u_lensPsfModel < 0.5) c = mix(c, blur, u_defocus*0.85);
     if(u_bloom>0.003){
       vec3 hot = max(blur - 0.42, 0.0)*1.9;
       vec3 tint = mix(vec3(1.0), vec3(1.25,0.62,0.42), u_halation);
       c += hot*u_bloom*1.5*tint;
     }
   }
-  if(u_linearHdr > 0.5){
-    if(u_lensStreak>0.003){
+  if(u_filmDone < 0.5 && (u_linearHdr > 0.5 || u_texIsLinear > 0.5)){
+    if(u_linearHdr > 0.5 && u_lensStreak>0.003){
       vec3 st = vec3(0.0); float sw = 0.0;
       for(int i=1;i<=10;i++){
         float o = float(i)*(0.006 + u_bloomRad*0.02);
@@ -158,7 +200,7 @@ void main(){
       st /= max(sw, 0.0001);
       c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);
     }
-    if(u_linearOdt < 0.5){
+    if(u_linearHdr > 0.5 && u_linearOdt < 0.5){
       /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */
       c = max(c - u_blackLevel, 0.0);
       if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));
@@ -177,7 +219,7 @@ void main(){
       return;
     }
     /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */
-    c = linearToSrgb(clamp(c, 0.0, 1.0));
+    if(!alreadyOdt) c = linearToSrgb(clamp(c, 0.0, 1.0));
   }
   /* ---- display model ---- */
   float model = u_outModel;
@@ -195,7 +237,7 @@ void main(){
   }
   /* ---- output transform ---- */
   c = max(c - u_blackLevel, 0.0);
-  c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));
+  if(u_physActive < 0.5 || abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));
   c = (c-0.5)*u_outContrast + 0.5 + u_outBright;
   float L = lum3(c);
   c = mix(vec3(L), c, u_outSat);
@@ -255,7 +297,7 @@ void main(){
     c += sm*hl*u_lensSmudge*1.6;
     c = mix(c, c*(1.0-sm*0.35), u_lensSmudge*0.4);
   }
-  if(u_lightLeak>0.003){
+  if(u_leakModel < 0.5 && u_lightLeak>0.003){
     /* film edge fog: light getting past the felt and fogging one side of the
        frame, wandering slowly and breathing */
     float ang = u_time*0.043;

@@ -119,6 +119,9 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     "VS", "FS_FB", "FS_MIX", "VS_SCAN", "FS_SCAN", "FS_PHOS", "FS_FIELD",
     "FS_DCT", "FS_TDISP", "FS_SIG", "FS_COL", "FS_CRT", "FS_GLITCH",
     "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE", "FS_UNPACK16", "FS_UNPACK_F32P",
+    "FS_GAUSS1D", "FS_FILM_LIN_HDR", "FS_FILM_MTF", "FS_FILM_EXCITE",
+    "FS_FILM_GRAIN_GEN", "FS_FILM_GRAIN_BLUR", "FS_FILM_FINAL",
+    "FS_TAPE", "FS_DISC_PSF", "FS_PSF_MIX", "FS_LEAK",
   ];
   for (const name of expectedShaders) {
     assert.equal(typeof S[name], "string", `${name} must be a string`);
@@ -128,7 +131,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
   }
   const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
-  assert.equal(glslCount, 27);
+  assert.equal(glslCount, 38);
 });
 
 test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
@@ -555,11 +558,15 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
 
   const full = describeEngine();
   assert.equal(full.ok, true);
-  assert.equal(full.counts.params, 496);
+  assert.equal(full.counts.params, 512);
   assert.ok(full.counts.presets >= 100);
   const grain = describeEngine("param=grain");
   assert.ok(grain.params.some((p) => p.id === "grainModel"));
   assert.ok(grain.params.some((p) => p.id === "grainStage"));
+  for (const pid of ["filmStock", "sigModel", "tubeLagModel", "lensPsfModel", "leakModel"]) {
+    const res = describeEngine(`param=${pid}`);
+    assert.ok(res.params.some((p) => p.id === pid), `describeEngine must find param=${pid}`);
+  }
   const crt = describeEngine("section=crt");
   assert.ok(crt.params.length > 5);
   assert.throws(() => describeEngine("bogus=1"), /Unknown --describe filter/);

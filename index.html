@@ -5840,6 +5840,7 @@ video {
     ["ringing", "RINGING", "signal", 0, 1, 0.15],
     ["signalNoise", "LUMA NOISE", "signal", 0, 1, 0.05],
     ["chromaNoise", "CHR NOISE", "signal", 0, 1, 0.05],
+    ["sigModel", "SIG MODEL", "signal", 0, 1, 0],
     ["hWobble", "H WOBBLE", "sync", 0, 1, 0.05],
     ["wobbleFreq", "WOB FREQ", "sync", 0, 1, 0.2],
     ["tear", "TEAR", "sync", 0, 1, 0],
@@ -5870,6 +5871,8 @@ video {
     ["shuttleNz", "SHUTTLE BANDS", "vhs", 0, 1, 0],
     ["genLoss", "GEN LOSS", "vhs", 0, 1, 0.1],
     ["genCount", "GENERATIONS", "vhs", 1, 12, 1],
+    ["tapeWear", "TAPE WEAR", "vhs", 0, 1, 0],
+    ["rippleBurst", "RIPPLE BURST", "vhs", 0, 1, 0],
     ["rGain", "RED GAIN", "color", 0, 2, 1],
     ["gGain", "GREEN GAIN", "color", 0, 2, 1],
     ["bGain", "BLUE GAIN", "color", 0, 2, 1],
@@ -5938,6 +5941,15 @@ video {
     ["phosR", "PERSIST RED", "crt", 0, 1, 0.86],
     ["phosG", "PERSIST GREEN", "crt", 0, 1, 1],
     ["phosB", "PERSIST BLUE", "crt", 0, 1, 0.66],
+    ["filmStock", "FILM STOCK", "crt", 0, 4, 0],
+    ["filmHdrBoost", "FILM HDR", "crt", 0, 2, 0],
+    ["filmMtf", "FILM MTF", "crt", 0, 1, 0],
+    ["filmHalation", "FILM HALATION", "crt", 0, 1, 0],
+    ["tubeLagModel", "TUBE LAG", "crt", 0, 1, 0],
+    ["crtDynConv", "CRT CONV", "crt", 0, 2, 0],
+    ["lensPsfModel", "LENS PSF", "crt", 0, 1, 0],
+    ["cocPx", "COC DIAM", "crt", 0, 150, 0],
+    ["glareVeil", "GLARE VEIL", "crt", 0, 1, 0],
     ["letterbox", "LETTERBOX", "overlay", 0, 0.4, 0],
     ["pillarbox", "PILLARBOX", "overlay", 0, 0.4, 0],
     ["bezel", "BEZEL", "overlay", 0, 1, 0],
@@ -5954,6 +5966,10 @@ video {
     ["lensSmudge", "DIRTY GLASS", "overlay", 0, 1, 0],
     ["lightLeak", "LIGHT LEAK", "overlay", 0, 1, 0],
     ["leakHue", "LEAK COLOUR", "overlay", 0, 1, 0.05],
+    ["leakModel", "LEAK MODEL", "overlay", 0, 1, 0],
+    ["leakSide", "LEAK SIDE", "overlay", 0, 3, 0],
+    ["leakPhase", "LEAK PHASE", "overlay", 0, 100, 0],
+    ["leakPerfs", "LEAK PERFS", "overlay", 0, 1, 0],
     ["gateWeave", "GATE WEAVE", "overlay", 0, 1, 0],
     ["gateHair", "GATE HAIR", "overlay", 0, 1, 0],
     ["lcdGrid", "LCD GRID", "overlay", 0, 1, 0],
@@ -6271,19 +6287,30 @@ video {
     FS_COPY: () => FS_COPY,
     FS_CRT: () => FS_CRT,
     FS_DCT: () => FS_DCT,
+    FS_DISC_PSF: () => FS_DISC_PSF,
     FS_FB: () => FS_FB,
     FS_FIELD: () => FS_FIELD,
+    FS_FILM_EXCITE: () => FS_FILM_EXCITE,
+    FS_FILM_FINAL: () => FS_FILM_FINAL,
+    FS_FILM_GRAIN_BLUR: () => FS_FILM_GRAIN_BLUR,
+    FS_FILM_GRAIN_GEN: () => FS_FILM_GRAIN_GEN,
+    FS_FILM_LIN_HDR: () => FS_FILM_LIN_HDR,
+    FS_FILM_MTF: () => FS_FILM_MTF,
     FS_FLOW: () => FS_FLOW,
+    FS_GAUSS1D: () => FS_GAUSS1D,
     FS_GEN: () => FS_GEN,
     FS_GLITCH: () => FS_GLITCH,
     FS_GRADE: () => FS_GRADE,
     FS_LAB: () => FS_LAB,
     FS_LAYER: () => FS_LAYER,
+    FS_LEAK: () => FS_LEAK,
     FS_MIX: () => FS_MIX,
     FS_MULTI: () => FS_MULTI,
     FS_PHOS: () => FS_PHOS,
+    FS_PSF_MIX: () => FS_PSF_MIX,
     FS_SCAN: () => FS_SCAN,
     FS_SIG: () => FS_SIG,
+    FS_TAPE: () => FS_TAPE,
     FS_TDISP: () => FS_TDISP,
     FS_TILE: () => FS_TILE,
     FS_UNPACK16: () => FS_UNPACK16,
@@ -6323,7 +6350,7 @@ video {
   var scan_frag_default = "#version 300 es\nprecision highp float;\nin vec3 v_col;\nin float v_gain;\nout vec4 O;\nuniform float u_scanGain,u_scanMono,u_scanHue;\nvec3 hsv2s(vec3 c){\n  vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);\n  return c.z * mix(vec3(1.0), clamp(p-1.0, 0.0, 1.0), c.y);\n}\nvoid main(){\n  vec3 c = v_col;\n  float y = dot(c, vec3(0.299,0.587,0.114));\n  c = mix(c, vec3(y), u_scanMono);\n  if(u_scanHue > 0.002) c = mix(c, hsv2s(vec3(fract(u_scanHue + y*0.35), 0.85, 1.0))*y, u_scanHue);\n  /* additive into a target cleared to alpha 1: contribute none, or the\n     coverage would stack up past unity wherever lines bunch */\n  O = vec4(c*v_gain*u_scanGain, 0.0);\n}\n";
 
   // src/gl/shaders/phos.frag.glsl
-  var phos_frag_default = "#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 O;\nuniform vec2 u_res;\nfloat h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }\nvec3 rgb2yiq(vec3 c){ return vec3(dot(c,vec3(0.299,0.587,0.114)), dot(c,vec3(0.596,-0.274,-0.322)), dot(c,vec3(0.211,-0.523,0.312))); }\nvec3 yiq2rgb(vec3 y){ return vec3(y.x+0.956*y.y+0.621*y.z, y.x-0.272*y.y-0.647*y.z, y.x-1.106*y.y+1.703*y.z); }\nuniform sampler2D u_cur; uniform sampler2D u_prev;\nuniform float u_phosphor,u_phosR,u_phosG,u_phosB;\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec3 c = texture(u_cur, uv).rgb;\n  vec3 p = texture(u_prev, uv).rgb;\n  vec3 k = clamp(vec3(u_phosR, u_phosG, u_phosB)*u_phosphor, 0.0, 0.995);\n  O = vec4(max(c, p*k), 1.0);\n}\n";
+  var phos_frag_default = "#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 O;\nuniform vec2 u_res;\nfloat h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }\nvec3 rgb2yiq(vec3 c){ return vec3(dot(c,vec3(0.299,0.587,0.114)), dot(c,vec3(0.596,-0.274,-0.322)), dot(c,vec3(0.211,-0.523,0.312))); }\nvec3 yiq2rgb(vec3 y){ return vec3(y.x+0.956*y.y+0.621*y.z, y.x-0.272*y.y-0.647*y.z, y.x-1.106*y.y+1.703*y.z); }\nuniform sampler2D u_cur; uniform sampler2D u_prev;\nuniform float u_phosphor,u_phosR,u_phosG,u_phosB;\nuniform float u_tubeLagModel,u_linearInput,u_tubeInit;\nuniform vec3 u_rhoRgb;\nvec3 phosSrgbToLinear(vec3 c){\n  vec3 x = max(c, 0.0);\n  return mix(x / 12.92, pow((x + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), x));\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec3 c = texture(u_cur, uv).rgb;\n  vec3 p = texture(u_prev, uv).rgb;\n  if(u_tubeLagModel >= 0.5){\n    vec3 cLin = u_linearInput > 0.5 ? max(c, 0.0) : phosSrgbToLinear(c);\n    vec3 pLin = max(p, 0.0);\n    vec3 rho = clamp(u_rhoRgb, 0.0, 0.9999);\n    vec3 outLin = u_tubeInit > 0.5 ? (1.0 - rho) * cLin : ((1.0 - rho) * cLin + rho * pLin);\n    O = vec4(outLin, 1.0);\n    return;\n  }\n  vec3 k = clamp(vec3(u_phosR, u_phosG, u_phosB)*u_phosphor, 0.0, 0.995);\n  O = vec4(max(c, p*k), 1.0);\n}\n";
 
   // src/gl/shaders/field.frag.glsl
   var field_frag_default = "uniform sampler2D u_tex; uniform sampler2D u_prevField;\nuniform float u_ilAmt,u_ilMode,u_ilOrder,u_ilTwitter,u_ilJudder,u_parity,u_time;\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec3 cur = texture(u_tex, uv).rgb;\n  if(u_ilAmt < 0.003){ O = vec4(cur,1.0); return; }\n  float line = floor(gl_FragCoord.y);\n  /* which field this line belongs to, and which field is being written now */\n  float lineParity = mod(line, 2.0);\n  float now = u_ilOrder > 0.5 ? 1.0 - u_parity : u_parity;\n  bool thisField = abs(lineParity - now) < 0.5;\n  vec3 prev = texture(u_prevField, uv).rgb;\n  vec3 outc;\n  if(u_ilMode < 0.5){\n    /* WEAVE: the two fields simply interleave, so anything that moved between\n       them serrates. This is what an interlaced signal actually is. */\n    outc = thisField ? cur : prev;\n  } else if(u_ilMode < 1.5){\n    /* BOB: only the current field is real and the gaps are filled from its\n       neighbours, so the whole picture jitters up and down by half a line at\n       field rate. Cheap deinterlacers did this and it is unmistakable. */\n    float py = 1.0/u_res.y;\n    vec3 a = texture(u_tex, vec2(uv.x, uv.y + (thisField ? 0.0 : (now>0.5? py : -py)))).rgb;\n    outc = a;\n  } else {\n    /* BLEND: average the fields. No comb, but everything that moves ghosts. */\n    outc = mix(cur, prev, 0.5);\n  }\n  /* twitter: a high vertical frequency lands on one field only, so it flickers\n     at half the frame rate. This is why broadcast graphics were soft. */\n  if(u_ilTwitter > 0.003){\n    float py = 1.0/u_res.y;\n    vec3 up = texture(u_tex, vec2(uv.x, uv.y+py)).rgb;\n    vec3 dn = texture(u_tex, vec2(uv.x, uv.y-py)).rgb;\n    vec3 hf = cur - (up+dn)*0.5;\n    float onThis = thisField ? 1.0 : -1.0;\n    outc += hf*onThis*u_ilTwitter*1.6;\n  }\n  /* 3:2 pulldown: film at 24 into video at 30 means some frames are shown\n     three fields and some two, and the unevenness is the judder everybody\n     recognises without being able to name */\n  if(u_ilJudder > 0.003){\n    float ph = mod(floor(u_time*24.0), 5.0);\n    float held = (ph < 2.0) ? 1.0 : 0.0;\n    outc = mix(outc, prev, held*u_ilJudder*0.85);\n  }\n  O = vec4(mix(cur, outc, u_ilAmt), texture(u_tex, uv).a);\n}\n";
@@ -6341,7 +6368,7 @@ video {
   var col_frag_default = "float keyOf(vec3 c, float mode, float hue, float th, float soft, float inv){\n  float v;\n  if(mode<0.5){ v = dot(c, vec3(0.299,0.587,0.114)); }\n  else {\n    vec3 yq = rgb2yiq(c);\n    float ang = (abs(yq.y) + abs(yq.z)) > 1e-12 ? atan(yq.z, yq.y) : 0.0;\n    float target = (hue*2.0-1.0)*3.14159;\n    float d = abs(atan(sin(ang-target), cos(ang-target)))/3.14159;\n    v = (1.0-d)*smoothstep(0.02,0.25,length(yq.yz));\n  }\n  /* A soft key is not a smoothstep. On a real keyer it is a high-gain\n     amplifier driven into its rails: k = clamp(gain*(v - threshold) + 0.5).\n     The edge is therefore made of a percentage of the source itself, so noise\n     in the source becomes noise in the edge and grain becomes grain. A\n     smoothstep edge is clean in a way nothing else in this signal path is. */\n  float gain = 1.0/max(soft, 0.0156);\n  float k = clamp((v - th)*gain + 0.5, 0.0, 1.0);\n  return mix(k, 1.0-k, clamp(inv,0.0,1.0));\n}\nuniform sampler2D u_tex;\nuniform float u_time,u_bypass,u_saturation,u_hue,u_brightness,u_contrast,u_posterize,u_solarize,u_glow;\nuniform float u_colorize,u_colorBands,u_colorSweep,u_lumaHue,u_sharpEcho,u_echoSpace,u_rgbSep,u_invFlick;\nuniform float u_rGain,u_gGain,u_bGain;\nuniform float u_contour,u_contourBands,u_contourWidth,u_contourHue,u_contourFill;\nuniform float u_lumaSteps,u_stepCount,u_dither;\nuniform float u_mline,u_mlineScale,u_mlineGain,u_mlineBias,u_mlineFb,u_mlineWin,u_mlineTint,u_mlineCol,u_mlineSerp;\nuniform float u_keyMode,u_keyThresh,u_keySoft,u_keyInv,u_keyHue,u_keyFx,u_showKey;\nuniform float u_negative,u_negMode,u_monoCol,u_monoHue,u_colorPass,u_passHue,u_passWidth;\nuniform float u_silhouette,u_silThresh,u_silHue,u_findEdge,u_edgeHue,u_emboss,u_embossDir;\nuniform float u_ampAmt,u_ampBands,u_ampPick,u_ampCol,u_diffAmt,u_diffScale,u_diffPolar;\nuniform float u_fgPos,u_fgNeg,u_fgZero,u_linearHdr;\nfloat lum(vec2 p){ return dot(texture(u_tex, clamp(p,0.0,1.0)).rgb, vec3(0.299,0.587,0.114)); }\nvec3 hsv2(float h, float sa, float v){\n  vec3 k = fract(vec3(h) + vec3(0.0, 2.0/3.0, 1.0/3.0));\n  return v * mix(vec3(1.0), clamp(abs(k*6.0-3.0)-1.0, 0.0, 1.0), sa);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  if(u_showKey>0.5){ float km = keyOf(texture(u_tex,uv).rgb, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv); O = vec4(vec3(km),1.0); return; }\n  if(u_bypass>0.5){ O=texture(u_tex,uv); return; }\n  if(u_linearHdr>0.5){\n    bool neutralCol = u_rgbSep <= 0.0005\n      && abs(u_rGain - 1.0) <= 1e-4 && abs(u_gGain - 1.0) <= 1e-4 && abs(u_bGain - 1.0) <= 1e-4\n      && u_sharpEcho <= 0.001 && abs(u_hue) <= 1e-4 && abs(u_lumaHue) <= 1e-4\n      && abs(u_saturation - 1.0) <= 1e-4 && abs(u_contrast - 1.0) <= 1e-4 && abs(u_brightness) <= 1e-4\n      && u_colorize <= 0.001 && u_solarize <= 0.001 && u_invFlick <= 0.001 && u_posterize <= 0.001\n      && u_lumaSteps <= 0.003 && u_mline <= 0.003 && u_contour <= 0.003\n      && u_negative <= 0.003 && u_colorPass <= 0.003 && u_monoCol <= 0.003\n      && u_silhouette <= 0.003 && u_findEdge <= 0.003 && u_emboss <= 0.003\n      && u_ampAmt <= 0.003 && u_diffAmt <= 0.003\n      && abs(u_fgPos) <= 0.003 && abs(u_fgNeg) <= 0.003 && u_fgZero <= 0.003\n      && u_glow <= 0.0005 && u_keyFx <= 0.001;\n    if(neutralCol){ O = texture(u_tex, uv); return; }\n  }\n  float px = 1.0/u_res.x;\n  /* bent enhancer: RGB channel split */\n  float sep = u_rgbSep*20.0*px;\n  vec3 c;\n  c.r = texture(u_tex, uv+vec2(sep,0.0)).r;\n  c.g = texture(u_tex, uv).g;\n  c.b = texture(u_tex, uv-vec2(sep,0.0)).b;\n  /* enhancer front panel: per-channel gain knobs */\n  c *= vec3(u_rGain, u_gGain, u_bGain);\n  /* bent enhancer: sharpness circuit driven into oscillation \u2014 repeated edge ghosts */\n  if(u_sharpEcho>0.001){\n    float y0 = dot(c, vec3(0.299,0.587,0.114));\n    float sp = (2.0+u_echoSpace*22.0)*px;\n    float e = 0.0; float w = 1.0;\n    for(int k=1;k<=5;k++){ w *= 0.72; e += w*(y0 - lum(uv - vec2(float(k)*sp, 0.0))); }\n    c += u_sharpEcho*2.2*e*vec3(1.25,1.0,1.45);\n  }\n  vec3 y = rgb2yiq(c);\n  /* luma-driven hue slew (colours chase brightness) */\n  float ha = u_hue*6.2832 + clamp(y.x,0.0,1.0)*u_lumaHue*6.2832;\n  float hc=cos(ha), hs=sin(ha);\n  y.yz = mat2(hc,-hs,hs,hc)*y.yz;\n  y.yz *= u_saturation;\n  y.x = (y.x-0.5)*u_contrast + 0.5 + u_brightness*0.5;\n  c = yiq2rgb(y);\n  /* bent enhancer: luma-keyed rainbow colorizer */\n  if(u_colorize>0.001){\n    float hph = clamp(y.x,0.0,1.2)*u_colorBands + u_time*u_colorSweep*0.55;\n    vec3 pal = 0.5+0.5*cos(6.2832*(hph + vec3(0.0,0.33,0.67)));\n    pal *= 0.3+1.0*smoothstep(0.02,0.85,y.x);\n    c = mix(c, pal, u_colorize);\n  }\n  if(u_solarize>0.001){ c = mix(c, abs(1.0-abs(1.0-2.0*c)), u_solarize); }\n  /* bent enhancer: flickering luma-keyed inversion */\n  if(u_invFlick>0.001){\n    float gate = step(fract(u_time*(1.5+13.0*u_invFlick)), 0.5);\n    float thr = 0.45+0.3*sin(u_time*0.9);\n    float m = gate*step(thr, dot(c,vec3(0.333)));\n    c = mix(c, 1.0-c, m*min(1.0,u_invFlick*1.6));\n  }\n  if(u_posterize>0.001){ float L = 2.0 + (1.0-u_posterize)*14.0; c = mix(c, floor(c*L+0.5)/L, min(u_posterize*2.0,1.0)); }\n  /* ---- flatten: quantise luma into hard steps for solid colour fields ---- */\n  if(u_lumaSteps>0.003){\n    float L0 = dot(c, vec3(0.299,0.587,0.114));\n    float N = max(2.0, floor(u_stepCount));\n    float dth = 0.0;\n    if(u_dither>0.003){\n      ivec2 bp = ivec2(mod(gl_FragCoord.xy, 4.0));\n      float bayer[16] = float[16](0.0,8.0,2.0,10.0, 12.0,4.0,14.0,6.0, 3.0,11.0,1.0,9.0, 15.0,7.0,13.0,5.0);\n      dth = (bayer[bp.y*4+bp.x]/16.0 - 0.5)*u_dither/N;\n    }\n    float Lq = floor((L0+dth)*N + 0.5)/N;\n    vec3 flat_ = (L0 > 0.001) ? c*(Lq/max(L0,0.001)) : vec3(Lq);\n    c = mix(c, clamp(flat_,0.0,1.6), u_lumaSteps);\n  }\n  if(u_mline > 0.003){\n    float stp = (1.0/u_res.x) * u_mlineScale;\n    int W = int(clamp(u_mlineWin, 4.0, 64.0));\n    /* alternate rows sweep the other way, or the error lays the same diagonal\n       down every line and the picture grows a corduroy that is not in it */\n    float dir = (u_mlineSerp > 0.5 && mod(floor(gl_FragCoord.y), 2.0) > 0.5) ? -1.0 : 1.0;\n    vec3 q = vec3(0.0), err = vec3(0.0);\n    for(int i=0;i<64;i++){\n      if(i > W) break;\n      vec2 su = clamp(vec2(uv.x - dir*float(W-i)*stp, uv.y), 0.0, 1.0);\n      vec3 sc = texture(u_tex, su).rgb;\n      if(u_mlineCol < 0.5) sc = vec3(dot(sc, vec3(0.299,0.587,0.114)));\n      vec3 v = sc*u_mlineGain + u_mlineBias + err;\n      q = step(vec3(0.5), v);\n      err = (v - q) * u_mlineFb;\n    }\n    /* the lines can be struck in white or in the colour that was there, which\n       is the difference between an engraving and a screen print */\n    c = mix(c, q * mix(vec3(1.0), c, u_mlineTint), u_mline);\n  }\n  /* ---- contour: draw the isolines between luma bands (bent-enhancer outlines) ---- */\n  if(u_contour>0.003){\n    /* smooth the luma first so grain doesn't spawn false isolines */\n    vec2 sp = 1.4/u_res;\n    float L1 = dot(c, vec3(0.299,0.587,0.114))*0.36;\n    L1 += dot(texture(u_tex, uv+vec2( sp.x,0.0)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(-sp.x,0.0)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(0.0, sp.y)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(0.0,-sp.y)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    float b = L1*u_contourBands;\n    float g = length(vec2(dFdx(b), dFdy(b))) + 1e-4;\n    float f = fract(b);\n    float dist = min(f, 1.0-f)/g;\n    float line = 1.0 - smoothstep(u_contourWidth*0.5, u_contourWidth*0.5+1.0, dist);\n    float band = floor(b);\n    vec3 lc = 0.5+0.5*cos(6.2832*(band/u_contourBands*1.5 + u_contourHue + vec3(0.0,0.33,0.67)));\n    lc = mix(vec3(1.0), lc, smoothstep(0.0,0.15,u_contourHue));\n    vec3 bg = c*u_contourFill;\n    c = mix(c, mix(bg, lc, line), u_contour);\n  }\n  /* ---- the video-mixer effect family ---- */\n  float lm2 = dot(c, vec3(0.299,0.587,0.114));\n  /* NEGATIVE: invert brightness, colour, or both */\n  if(u_negative>0.003){\n    vec3 nb = vec3(1.0) - c;\n    vec3 nv;\n    if(u_negMode < 0.5) nv = nb;\n    else if(u_negMode < 1.5) nv = clamp(vec3(lm2) + (vec3(lm2) - (c - vec3(lm2))) - vec3(lm2), 0.0, 1.0);\n    else nv = clamp(c + vec3(1.0 - 2.0*lm2), 0.0, 1.0);\n    c = mix(c, nv, u_negative);\n  }\n  /* COLORPASS: one hue survives, everything else goes monochrome */\n  if(u_colorPass>0.003){\n    vec3 q = rgb2yiq(c);\n    float ang = ((abs(q.y) + abs(q.z)) > 1e-12 ? atan(q.z, q.y) : 0.0)/6.2832 + 0.5;\n    float d = abs(fract(ang - u_passHue + 0.5) - 0.5)*2.0;\n    float keep = 1.0 - smoothstep(u_passWidth*0.5, u_passWidth*0.5 + 0.12, d);\n    keep *= smoothstep(0.02, 0.16, length(q.yz));\n    c = mix(mix(vec3(lm2), c, keep), c, 1.0 - u_colorPass);\n  }\n  /* MONOCOLOR: the whole picture through one colour */\n  if(u_monoCol>0.003) c = mix(c, hsv2(u_monoHue, 1.0, 1.0)*(0.15 + lm2*1.15), u_monoCol);\n  /* SILHOUETTE: threshold to a flat colour on black */\n  if(u_silhouette>0.003){\n    float sm = smoothstep(u_silThresh-0.06, u_silThresh+0.06, lm2);\n    c = mix(c, hsv2(u_silHue, 1.0, 1.0)*sm, u_silhouette);\n  }\n  /* FINDEDGE: a Sobel outline, coloured, on a dark ground */\n  if(u_findEdge>0.003){\n    vec2 e = 1.0/u_res;\n    float gx = lum(uv+vec2(e.x,0.0)) - lum(uv-vec2(e.x,0.0));\n    float gy = lum(uv+vec2(0.0,e.y)) - lum(uv-vec2(0.0,e.y));\n    float g = clamp(length(vec2(gx,gy))*4.5, 0.0, 1.0);\n    c = mix(c, hsv2(u_edgeHue + g*0.25, 0.9, 1.0)*g, u_findEdge);\n  }\n  /* EMBOSS: a directional difference lit from one side */\n  if(u_emboss>0.003){\n    float a2 = u_embossDir*6.2832;\n    vec2 d2 = vec2(cos(a2), sin(a2))*1.6/u_res;\n    float em = (lum(uv+d2) - lum(uv-d2))*3.0 + 0.5;\n    c = mix(c, vec3(em)*mix(vec3(1.0), c*1.6, 0.35), u_emboss);\n  }\n  /* ---- amplitude classifier ----\n     A string of comparators against evenly spaced thresholds, producing a set\n     of discrete binary channels rather than a colour map. The point is not the\n     posterisation: it is that each band is a separate signal you can isolate,\n     invert or colour independently, which is a combinatorial space rather than\n     a look. */\n  if(u_ampAmt > 0.003){\n    float n = floor(2.0 + u_ampBands*6.0);\n    float y = dot(c, vec3(0.299,0.587,0.114));\n    float bi = floor(clamp(y,0.0,0.999)*n);\n    vec3 banded;\n    if(u_ampPick > 0.003){\n      /* isolate one band as a matte */\n      float want = floor(clamp(u_ampPick,0.0,0.999)*n);\n      float on = abs(bi-want) < 0.5 ? 1.0 : 0.0;\n      banded = mix(vec3(on), c*on, 1.0-u_ampCol);\n    } else {\n      float lev = (bi+0.5)/n;\n      banded = mix(vec3(lev), hsv2(fract(bi/n + u_ampCol), 0.9, lev*1.15), u_ampCol);\n    }\n    c = mix(c, banded, u_ampAmt);\n  }\n  /* ---- differentiator bank ----\n     Not one edge detector but a bank of six with progressively longer time\n     constants, so you can pick how coarse the derivative is. Sharp finds\n     texture; slow finds shape. */\n  if(u_diffAmt > 0.003){\n    float r = pow(2.0, floor(u_diffScale*5.999))/u_res.y;\n    float cx = lum(uv+vec2(r,0.0)) - lum(uv-vec2(r,0.0));\n    float cy = lum(uv+vec2(0.0,r)) - lum(uv-vec2(0.0,r));\n    float mag = length(vec2(cx,cy));\n    vec3 dv = (u_diffPolar > 0.5)\n      ? hsv2(fract(((abs(cx) + abs(cy)) > 1e-12 ? atan(cy,cx) : 0.0)/6.2832 + 0.5), 0.9, clamp(mag*4.0,0.0,1.0))\n      : vec3(clamp(mag*4.0, 0.0, 1.0));\n    c = mix(c, dv, u_diffAmt);\n  }\n  /* ---- function generator ----\n     A non-linear amplifier with independently shaped response above, below and\n     around the midpoint. The dead zone is the part nobody implements and the\n     part where the interesting behaviour lives: widen it and the picture\n     separates into what is definitely bright, what is definitely dark, and a\n     flat nothing in between. */\n  if(abs(u_fgPos) > 0.003 || abs(u_fgNeg) > 0.003 || u_fgZero > 0.003){\n    vec3 d = c - 0.5;\n    vec3 dz = max(abs(d) - u_fgZero*0.5, 0.0)*sign(d);\n    vec3 pos = pow(clamp(dz*2.0, 0.0, 1.0), vec3(exp(-u_fgPos*2.0)))*0.5;\n    vec3 neg = pow(clamp(-dz*2.0, 0.0, 1.0), vec3(exp(-u_fgNeg*2.0)))*0.5;\n    c = 0.5 + pos - neg;\n  }\n  c += c*c*u_glow*0.8;\n  if(u_keyFx>0.001){\n    vec3 dry = texture(u_tex, uv).rgb;\n    float km = keyOf(dry, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv);\n    c = mix(dry, c, 1.0 - u_keyFx*(1.0-km));\n  }\n  O = vec4(u_linearHdr > 0.5 ? max(c, 0.0) : clamp(c, 0.0, 1.4), texture(u_tex, uv).a);\n}\n";
 
   // src/gl/shaders/crt.frag.glsl
-  var crt_frag_default = "uniform sampler2D u_tex; uniform sampler2D u_persist;\nuniform vec2 u_procRes;\nuniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\nuniform float u_vignette,u_time,u_outModel,u_hasPersist;\nuniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\nuniform uint u_frameId;\nuniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\nuniform float u_phosphor,u_hvSag;\nuniform float u_letterbox,u_pillarbox,u_bezel,u_glassRefl,u_dust,u_scratches,u_ovMoire,u_rollShutter,u_safeArea;\nuniform sampler2D u_osd;\nuniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;\nuniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;\nuniform float u_osdShow,u_osdGlow;\nuniform float u_linearHdr,u_linearOdt;\nuniform sampler2D u_probeT; uniform float u_probe,u_rows;\nvec3 hsvOut(vec3 c){\n  vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);\n  return c.z * mix(vec3(1.0), clamp(q-1.0, 0.0, 1.0), c.y);\n}\n/* value noise: four hashed corners, smoothstep between them. Used for the\n   smears on the glass and for the gate weave, both of which need something\n   that drifts rather than fizzes. */\nfloat vnoise(vec2 p){\n  vec2 i = floor(p), f = fract(p);\n  f = f*f*(3.0-2.0*f);\n  float a = h21(i), b = h21(i+vec2(1.0,0.0)), c2 = h21(i+vec2(0.0,1.0)), d2 = h21(i+vec2(1.0,1.0));\n  return mix(mix(a,b,f.x), mix(c2,d2,f.x), f.y);\n}\nfloat fbm2(vec2 p){ return vnoise(p)*0.6 + vnoise(p*2.1+7.3)*0.3 + vnoise(p*4.3+13.1)*0.1; }\nfloat lum3(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\nvec3 maskAt(vec2 fc, float model){\n  float dark = 1.0 - u_maskDark*0.55;\n  if(model<1.5){ float m = mod(fc.x, 3.0);\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark); }\n  if(model<2.5){ vec2 g = floor(fc/vec2(3.0,6.0));\n    float off = mod(g.y,2.0)*1.5;\n    float m = mod(fc.x+off, 3.0);\n    float v = mod(fc.y, 6.0) < 5.0 ? 1.0 : dark;\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark)*v; }\n  if(model<3.5){ vec2 q = fc/vec2(6.0,6.0);\n    vec2 f = fract(q)-0.5;\n    float r = length(f);\n    float tri = mod(floor(q.x)+floor(q.y)*2.0, 3.0);\n    vec3 t = vec3(tri<0.5?1.0:dark, (tri>=0.5&&tri<1.5)?1.0:dark, tri>=1.5?1.0:dark);\n    return t*(1.0-smoothstep(0.28,0.5,r)*u_maskDark); }\n  if(model<4.5){ float m = mod(fc.x, 2.0);\n    return mix(vec3(1.0), vec3(m<1.0?1.06:dark), 0.85); }\n  return vec3(1.0);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 p = uv*2.0-1.0;\n  /* geometry: barrel + HV sag (picture breathes wider as it gets brighter) */\n  float sag = 0.0;\n  if(u_hvSag>0.003){ sag = u_hvSag*0.035*(lum3(texture(u_tex, vec2(0.5)).rgb)+0.35); }\n  p *= 1.0 + u_curvature*0.09*dot(p,p) - sag;\n  vec2 cuv = p*0.5+0.5;\n  /* the lens, as distinct from the tube: a real barrel or pincushion term\n     applied to the whole picture, plus the gate weave of a projector whose\n     registration pins have worn. Both happen before anything is sampled, so\n     the picture genuinely moves rather than being smeared. */\n  if(abs(u_lensDist)>0.003){\n    vec2 dl = cuv-0.5; float r2 = dot(dl,dl);\n    cuv = 0.5 + dl*(1.0 + u_lensDist*0.9*r2);\n  }\n  if(u_gateWeave>0.003){\n    float tw = u_time*1.7;\n    vec2 wv = vec2(vnoise(vec2(tw, 3.1))-0.5, vnoise(vec2(tw*0.8+11.0, 7.9))-0.5);\n    wv += vec2(0.0, (h21(vec2(floor(u_time*24.0), 5.0))-0.5)*0.35);\n    cuv += wv*u_gateWeave*0.03;\n  }\n  /* Rounded corners and the raster edge, anti-aliased.\n     This used to be a hard discard, which put a full-brightness picture texel\n     immediately against pure black. On bright material that reads as a lit rim\n     tracing the tube, and every curve stair-steps. The mask is now built in\n     screen space with fwidth, so the picture fades out across the pixel the\n     edge actually falls on, the way a real raster does. */\n  vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);\n  float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;\n  float caa = fwidth(corner)*0.75 + 1e-6;\n  float tube = 1.0 - smoothstep(-caa, caa, corner);\n  /* the same for the edge of the picture itself: the last texel is not a\n     bright line, it is where the raster stops */\n  vec2 ed = min(cuv, 1.0-cuv);\n  vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);\n  tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);\n  if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }\n  /* rolling shutter beat against the field rate */\n  if(u_rollShutter>0.003){ cuv.y += sin((uv.y*3.0 + u_time*0.7)*3.14159)*u_rollShutter*0.004; }\n  vec3 c = texture(u_tex, clamp(cuv,0.0,1.0)).rgb;\n  /* PROBE: put an internal signal on the output instead of the picture. Every\n     one of these already exists and drives something; none of them was ever\n     visible. A tool you cannot see inside is a tool you can only use the way\n     it was designed to be used. */\n  if(u_probe > 0.5){\n    float row = clamp(cuv.y, 0.0, 0.999)*u_rows;\n    vec4 D = texelFetch(u_probeT, ivec2(int(row), 0), 0);\n    if(u_probe < 1.5){\n      /* the sync model's per-line displacement, drawn as a trace */\n      float x = 0.5 + D.x*6.0;\n      float tr = 1.0 - smoothstep(0.0, 3.0/u_res.x, abs(cuv.x - x));\n      c = vec3(0.1,0.12,0.16)*step(abs(cuv.x-0.5), 0.0015)\n        + vec3(0.15,1.0,0.85)*tr;\n    } else if(u_probe < 2.5){\n      /* per-line AGC gain and noise, as two stacked bars */\n      c = vec3(D.y*0.9, D.z*0.9, D.w*0.9);\n    }\n  }\n  /* transverse chromatic aberration: the three primaries focus at slightly\n     different scales, so colour fringes grow towards the corners */\n  if(u_lensCA>0.003){\n    vec2 dc = cuv-0.5;\n    float kr = 1.0 + u_lensCA*0.012, kb = 1.0 - u_lensCA*0.012;\n    c.r = texture(u_tex, clamp(0.5+dc*kr, 0.0, 1.0)).r;\n    c.b = texture(u_tex, clamp(0.5+dc*kb, 0.0, 1.0)).b;\n  }\n  /* phosphor persistence */\n  if(u_phosphor>0.003 && u_hasPersist>0.5){\n    /* the decay has already been applied in the store, per channel */\n    c = max(c, texture(u_persist, clamp(cuv,0.0,1.0)).rgb);\n  }\n  /* defocus + bloom + halation */\n  if(u_defocus>0.003 || u_bloom>0.003){\n    vec2 px = 1.0/u_res;\n    vec3 blur = vec3(0.0); float wsum = 0.0;\n    float rad = (1.5 + u_bloomRad*16.0);\n    for(int i=0;i<12;i++){\n      float a = float(i)*0.5236;\n      float r = (1.0 + mod(float(i),3.0))*0.45;\n      vec2 off = vec2(cos(a), sin(a))*rad*r*px;\n      vec2 tp = cuv+off;\n      /* a tap past the edge of the picture contributes nothing, rather than\n         returning the edge pixel again and stacking it into a bright rim */\n      float inb = step(0.0,tp.x)*step(tp.x,1.0)*step(0.0,tp.y)*step(tp.y,1.0);\n      float w = inb/(1.0+r*1.4);\n      blur += texture(u_tex, clamp(tp,0.0,1.0)).rgb*w; wsum += w;\n    }\n    blur = (wsum > 0.0001) ? blur/wsum : c;\n    c = mix(c, blur, u_defocus*0.85);\n    if(u_bloom>0.003){\n      vec3 hot = max(blur - 0.42, 0.0)*1.9;\n      vec3 tint = mix(vec3(1.0), vec3(1.25,0.62,0.42), u_halation);\n      c += hot*u_bloom*1.5*tint;\n    }\n  }\n  if(u_linearHdr > 0.5){\n    if(u_lensStreak>0.003){\n      vec3 st = vec3(0.0); float sw = 0.0;\n      for(int i=1;i<=10;i++){\n        float o = float(i)*(0.006 + u_bloomRad*0.02);\n        float ww = 1.0/float(i);\n        vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n        float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n        st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n        st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n        sw += ww*2.0;\n      }\n      st /= max(sw, 0.0001);\n      c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n    }\n    if(u_linearOdt < 0.5){\n      /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */\n      c = max(c - u_blackLevel, 0.0);\n      if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));\n      if(abs(u_outContrast - 1.0) > 1e-4 || abs(u_outBright) > 1e-4) c = max((c - 0.5)*u_outContrast + 0.5 + u_outBright, 0.0);\n      if(abs(u_outSat - 1.0) > 1e-4){\n        float Llin = dot(c, vec3(0.2126, 0.7152, 0.0722));\n        c = max(mix(vec3(Llin), c, u_outSat), 0.0);\n      }\n      if(abs(u_outWarmth) > 1e-4){\n        c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n      }\n      c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n      if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n      if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n      O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n      return;\n    }\n    /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */\n    c = linearToSrgb(clamp(c, 0.0, 1.0));\n  }\n  /* ---- display model ---- */\n  float model = u_outModel;\n  if(model > 0.5){\n    /* beam profile scanlines (Lottes-style: gaussian beam whose width tracks brightness) */\n    float lines = u_procRes.y;\n    float fy = fract(cuv.y*lines) - 0.5;\n    float bright = lum3(c);\n    float w = u_beamWidth*(0.35 + 0.65*mix(1.0, bright, u_beamShape));\n    float beam = exp(-(fy*fy)/max(0.005, w*w*0.22));\n    c *= mix(1.0, beam*1.35, u_scanlines);\n    c *= mix(vec3(1.0), maskAt(gl_FragCoord.xy, model), u_aperture);\n    if(model>4.5) c = mix(c, vec3(lum3(c)), 0.85);\n    if(model>5.5) c *= vec3(0.75,1.0,0.8);\n  }\n  /* ---- output transform ---- */\n  c = max(c - u_blackLevel, 0.0);\n  c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));\n  c = (c-0.5)*u_outContrast + 0.5 + u_outBright;\n  float L = lum3(c);\n  c = mix(vec3(L), c, u_outSat);\n  c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n  c = min(c, vec3(u_whiteClip));\n  /* ---- overlays ---- */\n  c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n  if(u_glassRefl>0.003){\n    float g = smoothstep(0.75, 0.0, length(uv-vec2(0.28,0.78)));\n    c += g*u_glassRefl*0.16;\n    c += smoothstep(0.5,0.0,abs(uv.x-uv.y*0.4-0.15))*u_glassRefl*0.05;\n  }\n  if(u_bezel>0.003){\n    float edge = smoothstep(0.0, 0.06, min(min(cuv.x,1.0-cuv.x), min(cuv.y,1.0-cuv.y)));\n    c = mix(c*0.15, c, mix(1.0, edge, u_bezel));\n  }\n  if(u_ovMoire>0.003){\n    float mo = sin(gl_FragCoord.x*2.399)*sin(gl_FragCoord.y*2.017);\n    c *= 1.0 + mo*u_ovMoire*0.18;\n  }\n  if(u_dust>0.003){\n    float d = h21(floor(uv*vec2(180.0,140.0)) + floor(u_time*8.0)*13.0);\n    if(d > 1.0-u_dust*0.012) c += 0.7;\n    float dk = h21(floor(uv*vec2(150.0,120.0)) + 77.0);\n    if(dk > 1.0-u_dust*0.008) c *= 0.25;\n  }\n  if(u_scratches>0.003){\n    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n  }\n  if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n  /* ---- the lens and the room in front of the screen ---- */\n  if(u_linearHdr <= 0.5 && u_lensStreak>0.003){\n    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n       which is the one artefact that reads instantly as a lens rather than a\n       filter, and it is blue because the coatings that cause it are */\n    vec3 st = vec3(0.0); float sw = 0.0;\n    for(int i=1;i<=10;i++){\n      float o = float(i)*(0.006 + u_bloomRad*0.02);\n      float ww = 1.0/float(i);\n      vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n      float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n      st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n      st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n      sw += ww*2.0;\n    }\n    st /= max(sw, 0.0001);\n    c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n  }\n  if(u_lensSmudge>0.003){\n    /* dirty glass. A smear is only visible where something bright is behind\n       it, which is why this is gated on the highlights rather than laid over\n       the picture like a texture. */\n    float sm = fbm2(uv*vec2(5.0,3.0)) * fbm2(uv*vec2(11.0,7.0)+4.4);\n    sm = smoothstep(0.18, 0.62, sm);\n    float hl = max(lum3(c)-0.35, 0.0);\n    c += sm*hl*u_lensSmudge*1.6;\n    c = mix(c, c*(1.0-sm*0.35), u_lensSmudge*0.4);\n  }\n  if(u_lightLeak>0.003){\n    /* film edge fog: light getting past the felt and fogging one side of the\n       frame, wandering slowly and breathing */\n    float ang = u_time*0.043;\n    vec2 dir = vec2(cos(ang), sin(ang));\n    float g = clamp(dot(uv-0.5, dir)*1.6 + 0.55, 0.0, 1.0);\n    g = pow(g, 2.4) * (0.55 + 0.45*sin(u_time*0.61) * 0.5 + 0.225);\n    g *= 0.75 + 0.25*fbm2(uv*3.0 + u_time*0.05);\n    c += g*u_lightLeak*1.1*hsvOut(vec3(fract(u_leakHue), 0.75, 1.0));\n  }\n  if(u_gateHair>0.003){\n    /* a hair caught in the gate, hanging from the top and twitching */\n    float sway = (vnoise(vec2(u_time*1.3, 2.0))-0.5)*0.05;\n    float hx = 0.26 + sway + sin(uv.y*9.0 + u_time*0.4)*0.02;\n    float hair = 1.0 - smoothstep(0.0008, 0.0026, abs(uv.x-hx));\n    hair *= smoothstep(1.0, 0.72, uv.y);\n    c = mix(c, c*0.12, hair*u_gateHair);\n  }\n  if(u_lcdGrid>0.003){\n    /* a flat panel rather than a tube: a subpixel lattice with a black grid */\n    vec2 g = fract(gl_FragCoord.xy/3.0);\n    float gx = smoothstep(0.0,0.16,g.x)*smoothstep(1.0,0.84,g.x);\n    float gy = smoothstep(0.0,0.22,g.y)*smoothstep(1.0,0.78,g.y);\n    c *= mix(1.0, gx*gy*1.22, u_lcdGrid);\n  }\n  if(u_stuckPix>0.003){\n    /* dead and stuck pixels. They never move, which is exactly what makes\n       them read as a fault in the panel and not as noise in the signal. */\n    vec2 pc = floor(gl_FragCoord.xy);\n    float r = h21(pc*0.371 + 3.7);\n    if(r > 1.0 - u_stuckPix*0.0035){\n      float kind = h21(pc*1.73 + 9.1);\n      if(kind < 0.42) c = vec3(0.0);\n      else if(kind < 0.66) c = vec3(1.0);\n      else if(kind < 0.78) c = vec3(1.0,0.0,0.0);\n      else if(kind < 0.9) c = vec3(0.0,1.0,0.0);\n      else c = vec3(0.0,0.0,1.0);\n    }\n  }\n  /* mattes and guides last */\n  if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n  if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n  if(u_safeArea>0.003){\n    vec2 d90 = abs(uv-0.5)-vec2(0.45,0.45);\n    vec2 d80 = abs(uv-0.5)-vec2(0.40,0.40);\n    float g1 = step(-0.002, max(d90.x,d90.y))*step(max(d90.x,d90.y), 0.002);\n    float g2 = step(-0.002, max(d80.x,d80.y))*step(max(d80.x,d80.y), 0.002);\n    c = mix(c, vec3(0.2,1.0,0.9), (g1+g2)*u_safeArea*0.8);\n  }\n  /* the deck's own display, drawn last because on the machine it is burnt in\n     after everything else and never obeys the picture's geometry */\n  if(u_osdShow>0.003){\n    vec4 od = texture(u_osd, vec2(uv.x, 1.0-uv.y));\n    if(u_osdGlow>0.003){\n      vec2 gp = 1.6/u_res;\n      float ga = 0.0;\n      for(int i=0;i<8;i++){\n        float an = float(i)*0.7854;\n        ga += texture(u_osd, vec2(uv.x,1.0-uv.y) + vec2(cos(an),sin(an))*gp*3.0).a;\n      }\n      c += od.rgb*(ga/8.0)*u_osdGlow*0.7*u_osdShow;\n    }\n    c = mix(c, od.rgb, od.a*u_osdShow);\n  }\n  /* the raster stops here, so everything laid over the picture stops with it */\n  /* and blanking is black on the tube, whatever the chain painted there */\n  O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n}\n";
+  var crt_frag_default = "uniform sampler2D u_tex; uniform sampler2D u_persist;\nuniform vec2 u_procRes;\nuniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\nuniform float u_vignette,u_time,u_outModel,u_hasPersist;\nuniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\nuniform uint u_frameId;\nuniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\nuniform float u_phosphor,u_hvSag;\nuniform float u_letterbox,u_pillarbox,u_bezel,u_glassRefl,u_dust,u_scratches,u_ovMoire,u_rollShutter,u_safeArea;\nuniform sampler2D u_osd;\nuniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;\nuniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;\nuniform float u_osdShow,u_osdGlow;\nuniform float u_linearHdr,u_linearOdt;\nuniform float u_crtDynConv,u_tubeLagModel,u_leakModel,u_lensPsfModel,u_filmDone,u_texIsLinear,u_physActive;\nuniform vec2 u_crtStaticR,u_crtStaticB,u_crtDynR,u_crtDynB;\nuniform sampler2D u_probeT; uniform float u_probe,u_rows;\nvec3 hsvOut(vec3 c){\n  vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);\n  return c.z * mix(vec3(1.0), clamp(q-1.0, 0.0, 1.0), c.y);\n}\n/* value noise: four hashed corners, smoothstep between them. Used for the\n   smears on the glass and for the gate weave, both of which need something\n   that drifts rather than fizzes. */\nfloat vnoise(vec2 p){\n  vec2 i = floor(p), f = fract(p);\n  f = f*f*(3.0-2.0*f);\n  float a = h21(i), b = h21(i+vec2(1.0,0.0)), c2 = h21(i+vec2(0.0,1.0)), d2 = h21(i+vec2(1.0,1.0));\n  return mix(mix(a,b,f.x), mix(c2,d2,f.x), f.y);\n}\nfloat fbm2(vec2 p){ return vnoise(p)*0.6 + vnoise(p*2.1+7.3)*0.3 + vnoise(p*4.3+13.1)*0.1; }\nfloat lum3(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\nvec3 maskAt(vec2 fc, float model){\n  float dark = 1.0 - u_maskDark*0.55;\n  if(model<1.5){ float m = mod(fc.x, 3.0);\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark); }\n  if(model<2.5){ vec2 g = floor(fc/vec2(3.0,6.0));\n    float off = mod(g.y,2.0)*1.5;\n    float m = mod(fc.x+off, 3.0);\n    float v = mod(fc.y, 6.0) < 5.0 ? 1.0 : dark;\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark)*v; }\n  if(model<3.5){ vec2 q = fc/vec2(6.0,6.0);\n    vec2 f = fract(q)-0.5;\n    float r = length(f);\n    float tri = mod(floor(q.x)+floor(q.y)*2.0, 3.0);\n    vec3 t = vec3(tri<0.5?1.0:dark, (tri>=0.5&&tri<1.5)?1.0:dark, tri>=1.5?1.0:dark);\n    return t*(1.0-smoothstep(0.28,0.5,r)*u_maskDark); }\n  if(model<4.5){ float m = mod(fc.x, 2.0);\n    return mix(vec3(1.0), vec3(m<1.0?1.06:dark), 0.85); }\n  return vec3(1.0);\n}\nvec3 sampleDispBilinear(sampler2D tx, vec2 uv, vec2 res, bool doOdt){\n  if(!doOdt) return texture(tx, uv).rgb;\n  vec2 f = clamp(uv * res - 0.5, vec2(0.0), res - 1.0);\n  ivec2 i0 = ivec2(floor(f));\n  ivec2 i1 = min(i0 + 1, ivec2(res) - 1);\n  vec2 w = fract(f);\n  vec3 c00 = linearToSrgb(clamp(texelFetch(tx, i0, 0).rgb, 0.0, 1.0));\n  vec3 c10 = linearToSrgb(clamp(texelFetch(tx, ivec2(i1.x, i0.y), 0).rgb, 0.0, 1.0));\n  vec3 c01 = linearToSrgb(clamp(texelFetch(tx, ivec2(i0.x, i1.y), 0).rgb, 0.0, 1.0));\n  vec3 c11 = linearToSrgb(clamp(texelFetch(tx, i1, 0).rgb, 0.0, 1.0));\n  return mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 p = uv*2.0-1.0;\n  /* geometry: barrel + HV sag (picture breathes wider as it gets brighter) */\n  float sag = 0.0;\n  if(u_hvSag>0.003){ sag = u_hvSag*0.035*(lum3(texture(u_tex, vec2(0.5)).rgb)+0.35); }\n  p *= 1.0 + u_curvature*0.09*dot(p,p) - sag;\n  vec2 cuv = p*0.5+0.5;\n  /* the lens, as distinct from the tube: a real barrel or pincushion term\n     applied to the whole picture, plus the gate weave of a projector whose\n     registration pins have worn. Both happen before anything is sampled, so\n     the picture genuinely moves rather than being smeared. */\n  if(abs(u_lensDist)>0.003){\n    vec2 dl = cuv-0.5; float r2 = dot(dl,dl);\n    cuv = 0.5 + dl*(1.0 + u_lensDist*0.9*r2);\n  }\n  if(u_gateWeave>0.003){\n    float tw = u_time*1.7;\n    vec2 wv = vec2(vnoise(vec2(tw, 3.1))-0.5, vnoise(vec2(tw*0.8+11.0, 7.9))-0.5);\n    wv += vec2(0.0, (h21(vec2(floor(u_time*24.0), 5.0))-0.5)*0.35);\n    cuv += wv*u_gateWeave*0.03;\n  }\n  /* Rounded corners and the raster edge, anti-aliased.\n     This used to be a hard discard, which put a full-brightness picture texel\n     immediately against pure black. On bright material that reads as a lit rim\n     tracing the tube, and every curve stair-steps. The mask is now built in\n     screen space with fwidth, so the picture fades out across the pixel the\n     edge actually falls on, the way a real raster does. */\n  float tube = 1.0;\n  bool flatPhys = (u_physActive > 0.5)\n    && (u_curvature <= 0.001) && (u_cornerRound <= 0.001)\n    && (abs(u_lensDist) <= 0.003) && (u_gateWeave <= 0.003) && (abs(u_hvSag) <= 0.003);\n  if (!flatPhys) {\n    vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);\n    float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;\n    float caa = fwidth(corner)*0.75 + 1e-6;\n    tube = 1.0 - smoothstep(-caa, caa, corner);\n    /* the same for the edge of the picture itself: the last texel is not a\n       bright line, it is where the raster stops */\n    vec2 ed = min(cuv, 1.0-cuv);\n    vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);\n    tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);\n    if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }\n  }\n  /* rolling shutter beat against the field rate */\n  if(u_rollShutter>0.003){ cuv.y += sin((uv.y*3.0 + u_time*0.7)*3.14159)*u_rollShutter*0.004; }\n  vec3 c = texture(u_tex, clamp(cuv,0.0,1.0)).rgb;\n  /* r^2 corner-growing CRT gun misconvergence (mediaphys/tube.py crt_convergence). */\n  bool alreadyOdt = false;\n  if(u_crtDynConv > 0.001){\n    bool rawHdr = (u_linearHdr > 0.5 && u_linearOdt < 0.5);\n    bool doOdt = (u_filmDone < 0.5) && (u_linearHdr > 0.5 || u_texIsLinear > 0.5) && !rawHdr;\n    vec2 texDim = vec2(textureSize(u_tex, 0));\n    vec2 center = 0.5 * (u_res - 1.0);\n    vec2 nc = ((gl_FragCoord.xy - 0.5) - center) / max(center, vec2(1.0));\n    float r2 = dot(nc, nc);\n    vec2 minUv = 0.5 / texDim;\n    vec2 maxUv = (texDim - 0.5) / texDim;\n    vec2 dR = u_crtStaticR + u_crtDynR * r2;\n    vec2 dB = u_crtStaticB + u_crtDynB * r2;\n    float rSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dR.x, dR.y) / u_res, minUv, maxUv), texDim, doOdt).r;\n    float bSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dB.x, dB.y) / u_res, minUv, maxUv), texDim, doOdt).b;\n    if(doOdt){\n      c = linearToSrgb(clamp(c, 0.0, 1.0));\n      alreadyOdt = true;\n    }\n    c.r = rSamp;\n    c.b = bSamp;\n  }\n  /* PROBE: put an internal signal on the output instead of the picture. Every\n     one of these already exists and drives something; none of them was ever\n     visible. A tool you cannot see inside is a tool you can only use the way\n     it was designed to be used. */\n  if(u_probe > 0.5){\n    float row = clamp(cuv.y, 0.0, 0.999)*u_rows;\n    vec4 D = texelFetch(u_probeT, ivec2(int(row), 0), 0);\n    if(u_probe < 1.5){\n      /* the sync model's per-line displacement, drawn as a trace */\n      float x = 0.5 + D.x*6.0;\n      float tr = 1.0 - smoothstep(0.0, 3.0/u_res.x, abs(cuv.x - x));\n      c = vec3(0.1,0.12,0.16)*step(abs(cuv.x-0.5), 0.0015)\n        + vec3(0.15,1.0,0.85)*tr;\n    } else if(u_probe < 2.5){\n      /* per-line AGC gain and noise, as two stacked bars */\n      c = vec3(D.y*0.9, D.z*0.9, D.w*0.9);\n    }\n  }\n  /* transverse chromatic aberration: the three primaries focus at slightly\n     different scales, so colour fringes grow towards the corners */\n  if(u_lensCA>0.003){\n    vec2 dc = cuv-0.5;\n    float kr = 1.0 + u_lensCA*0.012, kb = 1.0 - u_lensCA*0.012;\n    c.r = texture(u_tex, clamp(0.5+dc*kr, 0.0, 1.0)).r;\n    c.b = texture(u_tex, clamp(0.5+dc*kb, 0.0, 1.0)).b;\n  }\n  /* phosphor persistence */\n  if(u_tubeLagModel < 0.5 && u_phosphor>0.003 && u_hasPersist>0.5){\n    /* the decay has already been applied in the store, per channel */\n    c = max(c, texture(u_persist, clamp(cuv,0.0,1.0)).rgb);\n  }\n  /* defocus + bloom + halation */\n  if((u_lensPsfModel < 0.5 && u_defocus>0.003) || u_bloom>0.003){\n    vec2 px = 1.0/u_res;\n    vec3 blur = vec3(0.0); float wsum = 0.0;\n    float rad = (1.5 + u_bloomRad*16.0);\n    for(int i=0;i<12;i++){\n      float a = float(i)*0.5236;\n      float r = (1.0 + mod(float(i),3.0))*0.45;\n      vec2 off = vec2(cos(a), sin(a))*rad*r*px;\n      vec2 tp = cuv+off;\n      /* a tap past the edge of the picture contributes nothing, rather than\n         returning the edge pixel again and stacking it into a bright rim */\n      float inb = step(0.0,tp.x)*step(tp.x,1.0)*step(0.0,tp.y)*step(tp.y,1.0);\n      float w = inb/(1.0+r*1.4);\n      blur += texture(u_tex, clamp(tp,0.0,1.0)).rgb*w; wsum += w;\n    }\n    blur = (wsum > 0.0001) ? blur/wsum : c;\n    if(u_lensPsfModel < 0.5) c = mix(c, blur, u_defocus*0.85);\n    if(u_bloom>0.003){\n      vec3 hot = max(blur - 0.42, 0.0)*1.9;\n      vec3 tint = mix(vec3(1.0), vec3(1.25,0.62,0.42), u_halation);\n      c += hot*u_bloom*1.5*tint;\n    }\n  }\n  if(u_filmDone < 0.5 && (u_linearHdr > 0.5 || u_texIsLinear > 0.5)){\n    if(u_linearHdr > 0.5 && u_lensStreak>0.003){\n      vec3 st = vec3(0.0); float sw = 0.0;\n      for(int i=1;i<=10;i++){\n        float o = float(i)*(0.006 + u_bloomRad*0.02);\n        float ww = 1.0/float(i);\n        vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n        float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n        st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n        st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n        sw += ww*2.0;\n      }\n      st /= max(sw, 0.0001);\n      c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n    }\n    if(u_linearHdr > 0.5 && u_linearOdt < 0.5){\n      /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */\n      c = max(c - u_blackLevel, 0.0);\n      if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));\n      if(abs(u_outContrast - 1.0) > 1e-4 || abs(u_outBright) > 1e-4) c = max((c - 0.5)*u_outContrast + 0.5 + u_outBright, 0.0);\n      if(abs(u_outSat - 1.0) > 1e-4){\n        float Llin = dot(c, vec3(0.2126, 0.7152, 0.0722));\n        c = max(mix(vec3(Llin), c, u_outSat), 0.0);\n      }\n      if(abs(u_outWarmth) > 1e-4){\n        c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n      }\n      c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n      if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n      if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n      O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n      return;\n    }\n    /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */\n    if(!alreadyOdt) c = linearToSrgb(clamp(c, 0.0, 1.0));\n  }\n  /* ---- display model ---- */\n  float model = u_outModel;\n  if(model > 0.5){\n    /* beam profile scanlines (Lottes-style: gaussian beam whose width tracks brightness) */\n    float lines = u_procRes.y;\n    float fy = fract(cuv.y*lines) - 0.5;\n    float bright = lum3(c);\n    float w = u_beamWidth*(0.35 + 0.65*mix(1.0, bright, u_beamShape));\n    float beam = exp(-(fy*fy)/max(0.005, w*w*0.22));\n    c *= mix(1.0, beam*1.35, u_scanlines);\n    c *= mix(vec3(1.0), maskAt(gl_FragCoord.xy, model), u_aperture);\n    if(model>4.5) c = mix(c, vec3(lum3(c)), 0.85);\n    if(model>5.5) c *= vec3(0.75,1.0,0.8);\n  }\n  /* ---- output transform ---- */\n  c = max(c - u_blackLevel, 0.0);\n  if(u_physActive < 0.5 || abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));\n  c = (c-0.5)*u_outContrast + 0.5 + u_outBright;\n  float L = lum3(c);\n  c = mix(vec3(L), c, u_outSat);\n  c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n  c = min(c, vec3(u_whiteClip));\n  /* ---- overlays ---- */\n  c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n  if(u_glassRefl>0.003){\n    float g = smoothstep(0.75, 0.0, length(uv-vec2(0.28,0.78)));\n    c += g*u_glassRefl*0.16;\n    c += smoothstep(0.5,0.0,abs(uv.x-uv.y*0.4-0.15))*u_glassRefl*0.05;\n  }\n  if(u_bezel>0.003){\n    float edge = smoothstep(0.0, 0.06, min(min(cuv.x,1.0-cuv.x), min(cuv.y,1.0-cuv.y)));\n    c = mix(c*0.15, c, mix(1.0, edge, u_bezel));\n  }\n  if(u_ovMoire>0.003){\n    float mo = sin(gl_FragCoord.x*2.399)*sin(gl_FragCoord.y*2.017);\n    c *= 1.0 + mo*u_ovMoire*0.18;\n  }\n  if(u_dust>0.003){\n    float d = h21(floor(uv*vec2(180.0,140.0)) + floor(u_time*8.0)*13.0);\n    if(d > 1.0-u_dust*0.012) c += 0.7;\n    float dk = h21(floor(uv*vec2(150.0,120.0)) + 77.0);\n    if(dk > 1.0-u_dust*0.008) c *= 0.25;\n  }\n  if(u_scratches>0.003){\n    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n  }\n  if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n  /* ---- the lens and the room in front of the screen ---- */\n  if(u_linearHdr <= 0.5 && u_lensStreak>0.003){\n    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n       which is the one artefact that reads instantly as a lens rather than a\n       filter, and it is blue because the coatings that cause it are */\n    vec3 st = vec3(0.0); float sw = 0.0;\n    for(int i=1;i<=10;i++){\n      float o = float(i)*(0.006 + u_bloomRad*0.02);\n      float ww = 1.0/float(i);\n      vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n      float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n      st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n      st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n      sw += ww*2.0;\n    }\n    st /= max(sw, 0.0001);\n    c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n  }\n  if(u_lensSmudge>0.003){\n    /* dirty glass. A smear is only visible where something bright is behind\n       it, which is why this is gated on the highlights rather than laid over\n       the picture like a texture. */\n    float sm = fbm2(uv*vec2(5.0,3.0)) * fbm2(uv*vec2(11.0,7.0)+4.4);\n    sm = smoothstep(0.18, 0.62, sm);\n    float hl = max(lum3(c)-0.35, 0.0);\n    c += sm*hl*u_lensSmudge*1.6;\n    c = mix(c, c*(1.0-sm*0.35), u_lensSmudge*0.4);\n  }\n  if(u_leakModel < 0.5 && u_lightLeak>0.003){\n    /* film edge fog: light getting past the felt and fogging one side of the\n       frame, wandering slowly and breathing */\n    float ang = u_time*0.043;\n    vec2 dir = vec2(cos(ang), sin(ang));\n    float g = clamp(dot(uv-0.5, dir)*1.6 + 0.55, 0.0, 1.0);\n    g = pow(g, 2.4) * (0.55 + 0.45*sin(u_time*0.61) * 0.5 + 0.225);\n    g *= 0.75 + 0.25*fbm2(uv*3.0 + u_time*0.05);\n    c += g*u_lightLeak*1.1*hsvOut(vec3(fract(u_leakHue), 0.75, 1.0));\n  }\n  if(u_gateHair>0.003){\n    /* a hair caught in the gate, hanging from the top and twitching */\n    float sway = (vnoise(vec2(u_time*1.3, 2.0))-0.5)*0.05;\n    float hx = 0.26 + sway + sin(uv.y*9.0 + u_time*0.4)*0.02;\n    float hair = 1.0 - smoothstep(0.0008, 0.0026, abs(uv.x-hx));\n    hair *= smoothstep(1.0, 0.72, uv.y);\n    c = mix(c, c*0.12, hair*u_gateHair);\n  }\n  if(u_lcdGrid>0.003){\n    /* a flat panel rather than a tube: a subpixel lattice with a black grid */\n    vec2 g = fract(gl_FragCoord.xy/3.0);\n    float gx = smoothstep(0.0,0.16,g.x)*smoothstep(1.0,0.84,g.x);\n    float gy = smoothstep(0.0,0.22,g.y)*smoothstep(1.0,0.78,g.y);\n    c *= mix(1.0, gx*gy*1.22, u_lcdGrid);\n  }\n  if(u_stuckPix>0.003){\n    /* dead and stuck pixels. They never move, which is exactly what makes\n       them read as a fault in the panel and not as noise in the signal. */\n    vec2 pc = floor(gl_FragCoord.xy);\n    float r = h21(pc*0.371 + 3.7);\n    if(r > 1.0 - u_stuckPix*0.0035){\n      float kind = h21(pc*1.73 + 9.1);\n      if(kind < 0.42) c = vec3(0.0);\n      else if(kind < 0.66) c = vec3(1.0);\n      else if(kind < 0.78) c = vec3(1.0,0.0,0.0);\n      else if(kind < 0.9) c = vec3(0.0,1.0,0.0);\n      else c = vec3(0.0,0.0,1.0);\n    }\n  }\n  /* mattes and guides last */\n  if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n  if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n  if(u_safeArea>0.003){\n    vec2 d90 = abs(uv-0.5)-vec2(0.45,0.45);\n    vec2 d80 = abs(uv-0.5)-vec2(0.40,0.40);\n    float g1 = step(-0.002, max(d90.x,d90.y))*step(max(d90.x,d90.y), 0.002);\n    float g2 = step(-0.002, max(d80.x,d80.y))*step(max(d80.x,d80.y), 0.002);\n    c = mix(c, vec3(0.2,1.0,0.9), (g1+g2)*u_safeArea*0.8);\n  }\n  /* the deck's own display, drawn last because on the machine it is burnt in\n     after everything else and never obeys the picture's geometry */\n  if(u_osdShow>0.003){\n    vec4 od = texture(u_osd, vec2(uv.x, 1.0-uv.y));\n    if(u_osdGlow>0.003){\n      vec2 gp = 1.6/u_res;\n      float ga = 0.0;\n      for(int i=0;i<8;i++){\n        float an = float(i)*0.7854;\n        ga += texture(u_osd, vec2(uv.x,1.0-uv.y) + vec2(cos(an),sin(an))*gp*3.0).a;\n      }\n      c += od.rgb*(ga/8.0)*u_osdGlow*0.7*u_osdShow;\n    }\n    c = mix(c, od.rgb, od.a*u_osdShow);\n  }\n  /* the raster stops here, so everything laid over the picture stops with it */\n  /* and blanking is black on the tube, whatever the chain painted there */\n  O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n}\n";
 
   // src/gl/shaders/glitch.frag.glsl
   var glitch_frag_default = "uniform sampler2D u_tex;\nuniform float u_time;\nuniform float u_pixelSort,u_sortThresh,u_blockShift,u_blockSize,u_dotify,u_dotSize,u_driftWarp,u_fmWarp;\nfloat lumAt(vec2 p){ return dot(texture(u_tex, clamp(p,0.0,1.0)).rgb, vec3(0.299,0.587,0.114)); }\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 suv = uv;\n  /* channel-driven drift warp \u2014 pixels pushed by their own colour */\n  if(u_driftWarp>0.003){\n    for(int k=0;k<3;k++){\n      vec2 w = (texture(u_tex, fract(suv)).rg - 0.5)*u_driftWarp*0.06;\n      suv += w;\n    }\n  }\n  /* FM warp \u2014 scan phase modulated by brightness, contours ripple */\n  if(u_fmWarp>0.003){\n    float ph = uv.y*u_res.y*0.35 + lumAt(suv)*u_fmWarp*24.0 + u_time*2.0;\n    suv.x += sin(ph)*u_fmWarp*0.025;\n  }\n  vec3 c = texture(u_tex, fract(suv)).rgb;\n  /* block trash \u2014 databent macroblocks jump and corrupt */\n  if(u_blockShift>0.003){\n    float bn = mix(52.0, 7.0, u_blockSize);\n    vec2 cell = floor(uv*vec2(bn, bn*u_res.y/u_res.x));\n    float tk = floor(u_time*2.3);\n    float r1 = h21(cell*1.31 + tk*17.0);\n    if(r1 < u_blockShift*0.4){\n      vec2 off = (vec2(h21(cell+31.0+tk), h21(cell+57.0+tk))-0.5)*0.35*u_blockShift;\n      vec3 bc = texture(u_tex, fract(suv+off)).rgb;\n      float r2 = h21(cell+99.0);\n      if(r2<0.22) bc = bc.gbr;\n      else if(r2<0.38) bc = 1.0-bc;\n      else if(r2<0.5) bc = floor(bc*3.0+0.5)/3.0;\n      c = bc;\n    }\n  }\n  /* pixel sort \u2014 bright runs stretch into streaks */\n  if(u_pixelSort>0.003){\n    float th = u_sortThresh;\n    float l0 = dot(c, vec3(0.299,0.587,0.114));\n    if(l0 > th){\n      float py = 1.0/u_res.y;\n      float d = 0.0;\n      for(int k=1;k<=32;k++){\n        if(lumAt(suv + vec2(0.0, float(k)*2.0*py)) <= th) break;\n        d += 2.0*py;\n      }\n      vec3 sc = texture(u_tex, clamp(suv + vec2(0.0, d), 0.0, 1.0)).rgb;\n      c = mix(c, sc, u_pixelSort);\n    }\n  }\n  /* halftone \u2014 everything drops out except dots sized by brightness */\n  if(u_dotify>0.003){\n    float cellPx = mix(26.0, 6.0, u_dotSize);\n    vec2 g = uv*u_res/cellPx;\n    vec2 cc = (floor(g)+0.5)*cellPx/u_res;\n    vec3 cs = texture(u_tex, cc).rgb;\n    float lm = dot(cs, vec3(0.299,0.587,0.114));\n    float r = length(fract(g)-0.5);\n    float m = smoothstep(lm*0.72+0.06, lm*0.72-0.06, r);\n    c = mix(c, cs*m, u_dotify);\n  }\n  O = vec4(c, texture(u_tex, uv).a);\n}\n";
@@ -6376,6 +6403,39 @@ video {
   // src/gl/shaders/unpack_f32p.frag.glsl
   var unpack_f32p_frag_default = "#version 300 es\nprecision highp float;\nuniform sampler2D u_planeG;\nuniform sampler2D u_planeB;\nuniform sampler2D u_planeR;\nuniform sampler2D u_planeA;\nout vec4 o;\nfloat sanRgb(float v) { return (isnan(v) || isinf(v)) ? 0.0 : clamp(v, 0.0, 65504.0); }\nfloat sanA(float v) { return (isnan(v) || isinf(v)) ? 1.0 : clamp(v, 0.0, 1.0); }\nvoid main() {\n  ivec2 p = ivec2(gl_FragCoord.xy);\n  float r = sanRgb(texelFetch(u_planeR, p, 0).r);\n  float g = sanRgb(texelFetch(u_planeG, p, 0).r);\n  float b = sanRgb(texelFetch(u_planeB, p, 0).r);\n  float a = sanA(texelFetch(u_planeA, p, 0).r);\n  o = vec4(r, g, b, a);\n}\n";
 
+  // src/gl/shaders/gauss1d.frag.glsl
+  var gauss1d_frag_default = "uniform sampler2D u_tex;\nuniform vec2 u_dir;\nuniform float u_sigma;\nuniform int u_radius;\nuniform int u_padMode; /* 0 = clamp, 1 = zeroPad, 2 = reflect */\n\nfloat reflectIdx(float idx, float n) {\n  float period = 2.0 * n;\n  float m = mod(idx, period);\n  if (m < 0.0) m += period;\n  return m < n ? m : (period - 1.0 - m);\n}\n\nvoid main() {\n  vec2 fc = gl_FragCoord.xy;\n  vec2 uv = fc / u_res;\n  if (u_sigma <= 1e-4 || u_radius <= 0) {\n    O = texture(u_tex, uv);\n    return;\n  }\n  float inv2s2 = -0.5 / max(u_sigma * u_sigma, 1e-4);\n  vec4 acc = vec4(0.0);\n  float wsum = 0.0;\n  for (int i = -64; i <= 64; i++) {\n    if (i < -u_radius || i > u_radius) continue;\n    float fi = float(i);\n    float w = exp(fi * fi * inv2s2);\n    vec2 tp = uv + u_dir * fi;\n    if (u_padMode == 1) {\n      float inb = step(0.0, tp.x) * step(tp.x, 1.0) * step(0.0, tp.y) * step(tp.y, 1.0);\n      acc += texture(u_tex, clamp(tp, 0.0, 1.0)) * (w * inb);\n    } else if (u_padMode == 2) {\n      vec2 texDim = vec2(textureSize(u_tex, 0));\n      vec2 pix = floor((fc / u_res) * texDim) + u_dir * texDim * fi;\n      vec2 rpix = vec2(reflectIdx(pix.x, texDim.x), reflectIdx(pix.y, texDim.y));\n      acc += texelFetch(u_tex, ivec2(rpix), 0) * w;\n    } else {\n      acc += texture(u_tex, clamp(tp, 0.0, 1.0)) * w;\n    }\n    wsum += w;\n  }\n  O = acc / max(wsum, 1e-6);\n}\n";
+
+  // src/gl/shaders/film_lin_hdr.frag.glsl
+  var film_lin_hdr_frag_default = "uniform sampler2D u_src;\nuniform float u_hdrBoost;\nuniform float u_isLinear;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec3 c = texture(u_src, uv).rgb;\n  if (u_isLinear > 0.5) {\n    c = max(c, 0.0);\n    float mx = max(c.r, max(c.g, c.b));\n    O = vec4(c, mx);\n    return;\n  }\n  c = clamp(c, 0.0, 1.0);\n  float mx = max(c.r, max(c.g, c.b));\n  vec3 lin = srgbToLinear(c);\n  float scale = 1.0 + u_hdrBoost * smoothstep(0.48, 1.0, mx) / max(0.14, 1.0 - 0.86 * min(mx, 0.96));\n  O = vec4(lin * scale, mx);\n}\n";
+
+  // src/gl/shaders/film_mtf.frag.glsl
+  var film_mtf_frag_default = "uniform sampler2D u_linOrig;\nuniform sampler2D u_blurH;\nuniform vec2 u_dir;\nuniform float u_sigma;\nuniform int u_radius;\nuniform float u_mtf;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec4 orig = texture(u_linOrig, uv);\n  if (u_mtf <= 1e-5) {\n    O = orig;\n    return;\n  }\n  float inv2s2 = -0.5 / max(u_sigma * u_sigma, 1e-4);\n  vec3 acc = vec3(0.0);\n  float wsum = 0.0;\n  for (int i = -6; i <= 6; i++) {\n    if (i < -u_radius || i > u_radius) continue;\n    float fi = float(i);\n    float w = exp(fi * fi * inv2s2);\n    acc += texture(u_blurH, clamp(uv + u_dir * fi, 0.0, 1.0)).rgb * w;\n    wsum += w;\n  }\n  vec3 blur = acc / max(wsum, 1e-6);\n  vec3 hi = orig.rgb - blur;\n  vec3 res = max(orig.rgb - hi * u_mtf, 0.0);\n  O = vec4(res, orig.a);\n}\n";
+
+  // src/gl/shaders/film_excite.frag.glsl
+  var film_excite_frag_default = "uniform sampler2D u_lin;\nuniform float u_halThresh;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec3 lin = texture(u_lin, uv).rgb;\n  float mx = max(lin.r, max(lin.g, lin.b));\n  vec3 exc = max(lin - u_halThresh, 0.0) * smoothstep(u_halThresh * 0.7, u_halThresh * 1.4, mx);\n  float scalar = 0.55 * exc.r + 0.35 * exc.g + 0.10 * exc.b + 0.25 * max(exc.r, max(exc.g, exc.b));\n  O = vec4(scalar, scalar, scalar, 1.0);\n}\n";
+
+  // src/gl/shaders/film_grain_gen.frag.glsl
+  var film_grain_gen_frag_default = "uniform uint u_seed;\n\nuint f_pcg(uint v) {\n  uint s = v * 747796405u + 2891336453u;\n  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n  return (w >> 22u) ^ w;\n}\n\nfloat f_u01(uint h) {\n  return (float(h & 0x00FFFFFFu) + 0.5) / 16777216.0;\n}\n\nfloat f_gauss(uint b, uint c1, uint c2) {\n  float a = max(f_u01(f_pcg(b ^ c1)), 1e-6);\n  float u = f_u01(f_pcg(b ^ c2));\n  return sqrt(-2.0 * log(a)) * cos(6.2831853 * u);\n}\n\nvoid main() {\n  uvec2 p = uvec2(gl_FragCoord.xy);\n  uint base = p.x * 1973u + p.y * 9277u + u_seed * 26699u;\n  O = vec4(\n    f_gauss(base, 0x9E3779B9u, 0x85EBCA6Bu),\n    f_gauss(base, 0xC2B2AE35u, 0x27D4EB2Fu),\n    f_gauss(base, 0x165667B1u, 0xD3A2646Cu),\n    1.0\n  );\n}\n";
+
+  // src/gl/shaders/film_grain_blur.frag.glsl
+  var film_grain_blur_frag_default = "uniform sampler2D u_tex;\nuniform vec2 u_dir;\nuniform vec3 u_sigmas;\nuniform int u_radius;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec3 inv2s2 = -0.5 / max(u_sigmas * u_sigmas, vec3(1e-4));\n  vec3 acc = vec3(0.0);\n  vec3 w2sum = vec3(0.0);\n  for (int i = -8; i <= 8; i++) {\n    if (i < -u_radius || i > u_radius) continue;\n    float fi = float(i);\n    vec3 w = exp((fi * fi) * inv2s2);\n    acc += texture(u_tex, clamp(uv + u_dir * fi, 0.0, 1.0)).rgb * w;\n    w2sum += w * w;\n  }\n  O = vec4(acc / max(sqrt(w2sum), vec3(1e-6)), 1.0);\n}\n";
+
+  // src/gl/shaders/film.frag.glsl
+  var film_frag_default = "uniform sampler2D u_lin;\nuniform sampler2D u_halCore;\nuniform sampler2D u_halMid;\nuniform sampler2D u_halWide;\nuniform sampler2D u_grainTex;\nuniform float u_halStrength;\nuniform float u_warmth;\nuniform float u_toe;\nuniform float u_vignette;\nuniform float u_grainAmp;\nuniform float u_grainChroma;\nuniform float u_blackGuard;\nuniform float u_outLinear;\n\nvec3 softShoulder(vec3 x) {\n  vec3 s = 0.52 + 0.48 * tanh((x - 0.52) / 0.85);\n  return mix(x, s, step(vec3(0.52), x));\n}\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec4 linA = texture(u_lin, uv);\n  float srcMax = linA.a;\n  if (u_blackGuard <= 1e-5 || srcMax <= 1e-5) {\n    O = vec4(0.0, 0.0, 0.0, 1.0);\n    return;\n  }\n\n  float core = texture(u_halCore, uv).r;\n  float mid  = texture(u_halMid,  uv).r;\n  float wide = texture(u_halWide, uv).r;\n  vec3 hal = 0.48 * core * vec3(1.00, 0.36, 0.04)\n           + 0.36 * mid  * vec3(1.00, 0.13, 0.015)\n           + 0.16 * wide * vec3(1.00, 0.04, 0.005);\n  vec3 col = linA.rgb + u_halStrength * hal;\n\n  /* Column-major GLSL mat3 for Kodak 2383 crosstalk matrix (matching film_stock_gl.py lines 286-291). */\n  mat3 M_2383 = mat3(\n    1.04, -0.02, -0.04,\n    0.01,  1.04,  0.02,\n   -0.05, -0.02,  0.96\n  );\n  vec3 printCol = max(M_2383 * col, 0.0);\n  col = mix(col, printCol, u_warmth);\n\n  float mxH = max(col.r, max(col.g, col.b));\n  float lumaLin = dot(col, vec3(0.2126, 0.7152, 0.0722));\n  float satRoll = smoothstep(1.05, 3.60, mxH) * 0.38;\n  col = mix(col, vec3(lumaLin) * vec3(1.02, 1.00, 0.96), satRoll);\n\n  col = softShoulder(max(col, 0.0));\n  if (u_outLinear > 0.5) {\n    O = vec4(col * clamp(u_blackGuard, 0.0, 1.0), 1.0);\n    return;\n  }\n  vec3 c_srgb = clamp(linearToSrgb(col), 0.0, 1.0);\n\n  c_srgb = clamp(c_srgb + u_toe * vec3(1.0, 0.86, 0.72) * u_blackGuard, 0.0, 1.0);\n\n  vec2 vd = (uv - 0.5) * vec2(1.0, 0.5625);\n  float r2 = dot(vd, vd);\n  float cos4 = pow(1.0 / (1.0 + 1.15 * r2), 2.0);\n  c_srgb *= mix(1.0, cos4, clamp(u_vignette * 2.1, 0.0, 0.55));\n\n  if (u_grainAmp > 1e-5) {\n    vec3 gRaw = texture(u_grainTex, uv).rgb;\n    float gLum = (0.25 * gRaw.r + 0.55 * gRaw.g + 0.20 * gRaw.b) * 1.57135;\n    vec3 grain_rgb = ((1.0 - u_grainChroma) * vec3(gLum) + u_grainChroma * gRaw) * 1.10;\n    float Y = dot(c_srgb, vec3(0.2126, 0.7152, 0.0722));\n    float bell = pow(clamp(Y, 0.0, 1.0), 0.55) * pow(clamp(1.0 - Y, 0.0, 1.0), 1.35) * 2.95;\n    float mask = (0.14 * smoothstep(0.006, 0.055, Y) + 0.86 * bell) * u_blackGuard;\n    c_srgb = clamp(c_srgb + grain_rgb * u_grainAmp * mask, 0.0, 1.0);\n  }\n\n  c_srgb *= clamp(u_blackGuard, 0.0, 1.0);\n  O = vec4(clamp(c_srgb, 0.0, 1.0), 1.0);\n}\n";
+
+  // src/gl/shaders/tape.frag.glsl
+  var tape_frag_default = "uniform sampler2D u_tex;\nuniform sampler2D u_kernTex;\nuniform sampler2D u_dispT;\nuniform float u_rows;\nuniform float u_chanIdx;\nuniform int u_pass;\nuniform float u_comb;\nuniform float u_chromaGain;\nuniform float u_lumaSigma;\nuniform float u_chromaSigma;\nuniform float u_lumaSnrDb;\nuniform float u_noiseGain;\nuniform float u_tracking;\nuniform float u_trackPos;\nuniform float u_dropRate;\nuniform float u_headSwitchRows;\nuniform float u_headSwitchNoiseGain;\nuniform float u_headSwitchFrac;\nuniform uint u_genIdx;\nuniform float u_isLastGen;\nuniform uint u_frameId;\nuniform uint u_seed;\n\n/* Exact 754/colorspace.py RGB <-> YIQ matrices. */\nvec3 tapeRgbToYiq(vec3 c) {\n  return vec3(\n    dot(c, vec3(0.299, 0.587, 0.114)),\n    dot(c, vec3(0.5959, -0.2746, -0.3213)),\n    dot(c, vec3(0.2115, -0.5227, 0.3112))\n  );\n}\n\nvec3 tapeYiqToRgb(vec3 y) {\n  return vec3(\n    dot(y, vec3(1.0,  0.9560502264,  0.6207549413)),\n    dot(y, vec3(1.0, -0.2720523437, -0.6472057135)),\n    dot(y, vec3(1.0, -1.1067043153,  1.7044212837))\n  );\n}\n\nuint t_pcg(uint v) {\n  uint s = v * 747796405u + 2891336453u;\n  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n  return (w >> 22u) ^ w;\n}\n\nfloat t_u01(uint h) {\n  return (float(h & 0x00FFFFFFu) + 0.5) / 16777216.0;\n}\n\nfloat t_gauss(uint idx, uint tag) {\n  uint h1 = t_pcg(idx ^ tag);\n  uint h2 = t_pcg(idx ^ (tag * 0x9E3779B9u + 17u));\n  float a = max(t_u01(h1), 1e-6);\n  float u = t_u01(h2);\n  return sqrt(-2.0 * log(a)) * cos(6.2831853 * u);\n}\n\nvoid main() {\n  vec2 fc = gl_FragCoord.xy;\n  vec2 uv = fc / u_res;\n  float halfPx = 0.5 / u_res.x;\n\n  if (u_pass == 0) {\n    float yAcc = 0.0;\n    vec2 iqAcc = vec2(0.0);\n    for (int i = 0; i < 128; i++) {\n      int k = i - 48;\n      float sx = clamp(fc.x - float(k), 0.5, u_res.x - 0.5) / u_res.x;\n      vec3 yiq = tapeRgbToYiq(texture(u_tex, vec2(sx, uv.y)).rgb);\n      float hy = texelFetch(u_kernTex, ivec2(i, 0), 0).r;\n      float hc = texelFetch(u_kernTex, ivec2(i, 1), 0).r;\n      yAcc += hy * yiq.x;\n      iqAcc += hc * yiq.yz;\n    }\n    O = vec4(yAcc, iqAcc.x * u_chromaGain, iqAcc.y * u_chromaGain, texture(u_tex, uv).a);\n    return;\n  }\n\n  /* Pass 1: 1H comb + continuous TBE horizontal shift + FM luma/chroma noise + dropouts + tracking. */\n  float row = uv.y * u_rows;\n  int i0 = clamp(int(row), 0, int(u_rows) - 1);\n  int i1 = min(i0 + 1, int(u_rows) - 1);\n  int ci = int(u_chanIdx);\n  vec4 D = mix(texelFetch(u_dispT, ivec2(i0, ci), 0), texelFetch(u_dispT, ivec2(i1, ci), 0), fract(row));\n  float dxFrac = D.x;\n\n  bool inTrack = false;\n  float trackSign = 1.0;\n  if (u_tracking > 0.001) {\n    float barH = max(1.0, floor(0.06 * u_res.y + 0.5));\n    float barC = clamp(u_trackPos, 0.0, 1.0) * u_res.y;\n    if (abs(fc.y - barC) <= 0.5 * barH) {\n      inTrack = true;\n      uint rIdx = uint(floor(fc.y));\n      uint sh = t_pcg(rIdx * 7919u + u_seed * 131u + u_frameId * 977u + u_genIdx * 53u);\n      trackSign = (t_u01(sh) < 0.5) ? -1.0 : 1.0;\n      dxFrac += trackSign * u_headSwitchFrac * u_tracking;\n    }\n  }\n\n  float xShifted = clamp(uv.x - dxFrac, halfPx, 1.0 - halfPx);\n  vec4 yiqA = texture(u_tex, vec2(xShifted, uv.y));\n  vec3 yiq = yiqA.rgb;\n\n  if (u_comb > 1e-4) {\n    float dy = (u_res.y / 240.0) * u_comb / u_res.y;\n    float y1 = clamp(uv.y + dy, 0.5 / u_res.y, 1.0 - 0.5 / u_res.y);\n    float y2 = clamp(uv.y + 2.0 * dy, 0.5 / u_res.y, 1.0 - 0.5 / u_res.y);\n    vec2 iq1 = texture(u_tex, vec2(xShifted, y1)).yz;\n    vec2 iq2 = texture(u_tex, vec2(xShifted, y2)).yz;\n    yiq.yz = mix(yiq.yz, 0.5 * (iq1 + iq2), clamp(u_comb, 0.0, 1.0));\n  }\n\n  if (inTrack) {\n    yiq.yz *= (1.0 - clamp(u_tracking, 0.0, 1.0));\n  }\n\n  if (u_lumaSigma > 1e-6 || u_chromaSigma > 1e-6 || inTrack) {\n    float effY = u_lumaSigma;\n    if (fc.y < u_headSwitchRows) effY *= u_headSwitchNoiseGain;\n    if (inTrack && u_lumaSnrDb < 119.5) {\n      float barSnr = u_lumaSnrDb - 20.0 * clamp(u_tracking, 0.0, 1.0);\n      float barSig = pow(10.0, -barSnr / 20.0) * max(0.0, u_noiseGain);\n      effY = max(effY, barSig);\n    }\n    uint rowSeed = (uint(floor(fc.y)) * 10007u) ^ (u_frameId * 26699u) ^ (u_genIdx * 9277u) ^ u_seed;\n    float nyAcc = 0.0, niAcc = 0.0, nqAcc = 0.0;\n    int col = int(floor(fc.x));\n    for (int i = 0; i < 128; i++) {\n      int k = i - 48;\n      int sx = clamp(col - k, 0, int(u_res.x) - 1);\n      float hyN = texelFetch(u_kernTex, ivec2(i, 0), 0).g;\n      float hcN = texelFetch(u_kernTex, ivec2(i, 1), 0).g;\n      uint pixIdx = rowSeed + uint(sx) * 1973u;\n      if (abs(hyN) > 1e-7 && effY > 1e-6) nyAcc += hyN * t_gauss(pixIdx, 0xA5A5A5A5u);\n      if (abs(hcN) > 1e-7 && u_chromaSigma > 1e-6) {\n        niAcc += hcN * t_gauss(pixIdx, 0x3C6EF372u);\n        nqAcc += hcN * t_gauss(pixIdx, 0x517CC1B7u);\n      }\n    }\n    yiq.x += nyAcc * effY;\n    yiq.yz += vec2(niAcc, nqAcc) * u_chromaSigma;\n  }\n\n  if (u_dropRate > 1e-4) {\n    float rpl = max(1.0, u_res.y / 240.0);\n    float bandH = max(1.0, floor(rpl + 0.5));\n    uint bandI = uint(floor(fc.y / bandH));\n    uint dHash = t_pcg(bandI * 4999u ^ (u_frameId * 31337u) ^ (u_genIdx * 7919u) ^ u_seed);\n    float pBand = clamp(u_dropRate * bandH / max(1.0, u_res.y), 0.0, 0.5);\n    if (t_u01(dHash) < pBand) {\n      float xs = t_u01(t_pcg(dHash ^ 0x13579BDFu)) * 0.85;\n      float len = max(4.0 / u_res.x, -log(max(1e-4, t_u01(t_pcg(dHash ^ 0x2468ACE0u)))) * 0.08);\n      if (uv.x >= xs && uv.x <= xs + len) {\n        float yAbove = clamp(uv.y + bandH / u_res.y, 0.5 / u_res.y, 1.0 - 0.5 / u_res.y);\n        vec3 above = texture(u_tex, vec2(xShifted, yAbove)).rgb;\n        yiq = above;\n        if (fc.x - xs * u_res.x < 3.0) yiq.x += 0.35;\n      }\n    }\n  }\n\n  vec3 rgb = tapeYiqToRgb(yiq);\n  if (u_isLastGen > 0.5) rgb = clamp(rgb, 0.0, 1.0);\n  O = vec4(rgb, yiqA.a);\n}\n";
+
+  // src/gl/shaders/disc_psf.frag.glsl
+  var disc_psf_frag_default = "uniform sampler2D u_tex;\nuniform sampler2D u_psfTex;\nuniform int u_ksize;\nuniform float u_linearize;\nuniform float u_delinearize;\n\nfloat reflectIdx(float idx, float n) {\n  float period = 2.0 * n;\n  float m = mod(idx, period);\n  if (m < 0.0) m += period;\n  return m < n ? m : (period - 1.0 - m);\n}\n\nvec3 fetchLin(ivec2 p) {\n  vec3 c = texelFetch(u_tex, p, 0).rgb;\n  return u_linearize > 0.5 ? srgbToLinear(clamp(c, 0.0, 1.0)) : max(c, 0.0);\n}\n\nvoid main() {\n  vec2 fc = floor(gl_FragCoord.xy);\n  if (u_ksize <= 1) {\n    vec3 c = fetchLin(ivec2(fc));\n    O = vec4(u_delinearize > 0.5 ? clamp(linearToSrgb(c), 0.0, 1.0) : c, 1.0);\n    return;\n  }\n  int halfK = u_ksize / 2;\n  vec3 acc = vec3(0.0);\n  for (int ky = 0; ky < 49; ky++) {\n    if (ky >= u_ksize) break;\n    float ry = reflectIdx(fc.y + float(ky - halfK), u_res.y);\n    for (int kx = 0; kx < 49; kx++) {\n      if (kx >= u_ksize) break;\n      float w = texelFetch(u_psfTex, ivec2(kx, ky), 0).r;\n      if (w <= 0.0) continue;\n      float rx = reflectIdx(fc.x + float(kx - halfK), u_res.x);\n      acc += fetchLin(ivec2(int(rx), int(ry))) * w;\n    }\n  }\n  acc = max(acc, 0.0);\n  O = vec4(u_delinearize > 0.5 ? clamp(linearToSrgb(acc), 0.0, 1.0) : acc, 1.0);\n}\n";
+
+  // src/gl/shaders/psf_mix.frag.glsl
+  var psf_mix_frag_default = "uniform sampler2D u_tex0;\nuniform sampler2D u_tex1;\nuniform sampler2D u_tex2;\nuniform float u_w0;\nuniform float u_w1;\nuniform float u_w2;\nuniform int u_count;\nuniform float u_delinearize;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec3 acc = texture(u_tex0, uv).rgb * u_w0;\n  if (u_count >= 2) acc += texture(u_tex1, uv).rgb * u_w1;\n  if (u_count >= 3) acc += texture(u_tex2, uv).rgb * u_w2;\n  acc = max(acc, 0.0);\n  O = vec4(u_delinearize > 0.5 ? clamp(linearToSrgb(acc), 0.0, 1.0) : acc, 1.0);\n}\n";
+
+  // src/gl/shaders/leak.frag.glsl
+  var leak_frag_default = "uniform sampler2D u_tex;\nuniform sampler2D u_leakTex;\nuniform vec3 u_fogRgb;\nuniform float u_strength;\nuniform float u_linearize;\nuniform float u_delinearize;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec4 src = texture(u_tex, uv);\n  vec3 c = u_linearize > 0.5 ? srgbToLinear(clamp(src.rgb, 0.0, 1.0)) : max(src.rgb, 0.0);\n  float f = texture(u_leakTex, vec2(uv.x, 1.0 - uv.y)).r;\n  c = max(c + u_strength * f * u_fogRgb, 0.0);\n  O = vec4(u_delinearize > 0.5 ? clamp(linearToSrgb(c), 0.0, 1.0) : c, src.a);\n}\n";
+
   // src/gl/shader_sources.js
   var VS = quad_vert_default;
   var COMMON = common_default;
@@ -6404,6 +6464,17 @@ video {
   var FS_GRADE = COMMON + grade_frag_default;
   var FS_UNPACK16 = unpack16_frag_default;
   var FS_UNPACK_F32P = unpack_f32p_frag_default;
+  var FS_GAUSS1D = COMMON + gauss1d_frag_default;
+  var FS_FILM_LIN_HDR = COMMON + film_lin_hdr_frag_default;
+  var FS_FILM_MTF = COMMON + film_mtf_frag_default;
+  var FS_FILM_EXCITE = COMMON + film_excite_frag_default;
+  var FS_FILM_GRAIN_GEN = COMMON + film_grain_gen_frag_default;
+  var FS_FILM_GRAIN_BLUR = COMMON + film_grain_blur_frag_default;
+  var FS_FILM_FINAL = COMMON + film_frag_default;
+  var FS_TAPE = COMMON + tape_frag_default;
+  var FS_DISC_PSF = COMMON + disc_psf_frag_default;
+  var FS_PSF_MIX = COMMON + psf_mix_frag_default;
+  var FS_LEAK = COMMON + leak_frag_default;
   var SHADER_FILES = {
     "VS": "quad.vert.glsl",
     "COMMON": "common.glsl",
@@ -6431,7 +6502,18 @@ video {
     "FS_TILE": "tile.frag.glsl",
     "FS_GRADE": "grade.frag.glsl",
     "FS_UNPACK16": "unpack16.frag.glsl",
-    "FS_UNPACK_F32P": "unpack_f32p.frag.glsl"
+    "FS_UNPACK_F32P": "unpack_f32p.frag.glsl",
+    "FS_GAUSS1D": "gauss1d.frag.glsl",
+    "FS_FILM_LIN_HDR": "film_lin_hdr.frag.glsl",
+    "FS_FILM_MTF": "film_mtf.frag.glsl",
+    "FS_FILM_EXCITE": "film_excite.frag.glsl",
+    "FS_FILM_GRAIN_GEN": "film_grain_gen.frag.glsl",
+    "FS_FILM_GRAIN_BLUR": "film_grain_blur.frag.glsl",
+    "FS_FILM_FINAL": "film.frag.glsl",
+    "FS_TAPE": "tape.frag.glsl",
+    "FS_DISC_PSF": "disc_psf.frag.glsl",
+    "FS_PSF_MIX": "psf_mix.frag.glsl",
+    "FS_LEAK": "leak.frag.glsl"
   };
 
   // src/core/hooks.js
@@ -6668,7 +6750,18 @@ ${log}`;
       TDISP: mp("FS_TDISP"),
       GRADE: mp("FS_GRADE"),
       UNPACK16: mp("FS_UNPACK16"),
-      UNPACK_F32P: mp("FS_UNPACK_F32P")
+      UNPACK_F32P: mp("FS_UNPACK_F32P"),
+      GAUSS1D: mp("FS_GAUSS1D"),
+      FILM_LIN_HDR: mp("FS_FILM_LIN_HDR"),
+      FILM_MTF: mp("FS_FILM_MTF"),
+      FILM_EXCITE: mp("FS_FILM_EXCITE"),
+      FILM_GRAIN_GEN: mp("FS_FILM_GRAIN_GEN"),
+      FILM_GRAIN_BLUR: mp("FS_FILM_GRAIN_BLUR"),
+      FILM_FINAL: mp("FS_FILM_FINAL"),
+      TAPE: mp("FS_TAPE"),
+      DISC_PSF: mp("FS_DISC_PSF"),
+      PSF_MIX: mp("FS_PSF_MIX"),
+      LEAK: mp("FS_LEAK")
     };
     try {
       checkPrograms(gl);
@@ -6689,6 +6782,10 @@ ${log}`;
   }
 
   // src/gl/targets.js
+  var _targetCleaners = [];
+  function registerTargetCleaner(fn) {
+    if (typeof fn === "function" && !_targetCleaners.includes(fn)) _targetCleaners.push(fn);
+  }
   var TD_LAYERS = 12;
   var SROWS = 576;
   var SCHAN = 4;
@@ -6732,6 +6829,8 @@ ${log}`;
     out16: null,
     gradeOut16: null,
     finalOut16: null,
+    crtHaloRT: null,
+    persistInitialized: false,
     srcTex: {},
     blackTex: null,
     dispTex: null,
@@ -6844,7 +6943,21 @@ ${log}`;
       gl.deleteFramebuffer(rt.fbo);
     }
   }
+  function makePersistRT(w, h) {
+    const wantFloat = Boolean((state.floatRT || state.mCur.tubeLagModel >= 0.5) && hasFloatRT());
+    return makeRT(w, h, wantFloat);
+  }
   function ensureShared(name) {
+    if (name === "persistA" || name === "persistB") {
+      const wantFloat = Boolean((state.floatRT || state.mCur.tubeLagModel >= 0.5) && hasFloatRT());
+      if (targets[name] && (targets[name].float16 !== wantFloat || targets[name].w !== state.procW || targets[name].h !== state.procH)) {
+        freeRT(targets[name]);
+        targets[name] = null;
+        targets.persistInitialized = false;
+      }
+      if (!targets[name]) targets[name] = makePersistRT(state.procW, state.procH);
+      return targets[name];
+    }
     if (!targets[name]) targets[name] = makeRT(state.procW, state.procH);
     return targets[name];
   }
@@ -6947,10 +7060,14 @@ ${log}`;
     if (targets.scanRT) clearRT(targets.scanRT);
     if (targets.out16) clearRT(targets.out16);
     if (targets.gradeOut16) clearRT(targets.gradeOut16);
+    if (targets.crtHaloRT) clearRT(targets.crtHaloRT);
     targets.finalOut16 = null;
+    targets.persistInitialized = false;
+    for (const fn of _targetCleaners) fn();
     if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   function allocRTs() {
+    for (const fn of _targetCleaners) fn();
     for (const ch of CHANNELS2) {
       const c = targets.chanRT[ch];
       if (c.allocated) allocChan(ch);
@@ -6977,8 +7094,10 @@ ${log}`;
     freeRT(targets.fieldOut);
     freeRT(targets.out16);
     freeRT(targets.gradeOut16);
+    freeRT(targets.crtHaloRT);
     targets.scanRT = targets.fieldPrev = targets.fieldOut = null;
-    targets.out16 = targets.gradeOut16 = targets.finalOut16 = null;
+    targets.out16 = targets.gradeOut16 = targets.finalOut16 = targets.crtHaloRT = null;
+    targets.persistInitialized = false;
     rtFailed = false;
     targets.scratch1 = makeRT(state.procW, state.procH);
     targets.scratch2 = makeRT(state.procW, state.procH);
@@ -7128,11 +7247,420 @@ ${log}`;
     getGL().drawArrays(getGL().TRIANGLES, 0, 3);
   }
 
+  // src/gl/tape_model.js
+  var NTSC_ACTIVE_LINE_US = 52.6;
+  var NTSC_VISIBLE_FIELD_LINES = 240;
+  var NTSC_LINE_PERIOD_S = 63556e-9;
+  var TAPE_KERN_LEN = 128;
+  var TAPE_KERN_ZERO = 48;
+  var FFT_N = 512;
+  var DEFAULT_TAPE_PARAMS = {
+    luma_bw_mhz: 3,
+    chroma_bw_mhz: 0.5,
+    luma_order: 4,
+    chroma_order: 2,
+    chroma_lag_us: 0.15,
+    peaking: 0.35,
+    generations: 1,
+    tbe_wow_us: 0.05,
+    tbe_jitter_us: 0.02,
+    skew_us: 0,
+    skew_decay_lines: 12,
+    head_switch_lines: 7,
+    head_switch_us: 1.5,
+    head_switch_noise_gain: 4,
+    luma_snr_db: 45,
+    chroma_snr_db: 40,
+    noise_gain: 1,
+    dropouts_per_frame: 0,
+    tracking: 0,
+    comb: 1,
+    chroma_gain: 1,
+    sway_us: 0,
+    sway_hz: 3,
+    ripple_us: 0,
+    ripple_hz: [140, 380],
+    ripple_rate_hz: 0.35,
+    ripple_attack_s: 0.12,
+    ripple_decay_s: 0.55,
+    reel_period_s: 0
+  };
+  function tapeParamsFromWear(wear, _widthPx = 1280) {
+    const w = Math.max(0, Math.min(1, Number(wear) || 0));
+    if (w <= 0) {
+      return {
+        ...DEFAULT_TAPE_PARAMS,
+        luma_bw_mhz: Infinity,
+        chroma_bw_mhz: Infinity,
+        chroma_lag_us: 0,
+        peaking: 0,
+        generations: 0,
+        tbe_wow_us: 0,
+        tbe_jitter_us: 0,
+        skew_us: 0,
+        head_switch_us: 0,
+        head_switch_noise_gain: 1,
+        luma_snr_db: Infinity,
+        chroma_snr_db: Infinity,
+        noise_gain: 0,
+        dropouts_per_frame: 0,
+        tracking: 0,
+        comb: 0
+      };
+    }
+    let luma_bw_mhz, chroma_bw_mhz, peaking;
+    if (w <= 0.35) {
+      const ratio = Math.pow(0.35 / w, 1.5);
+      luma_bw_mhz = 3 * ratio;
+      chroma_bw_mhz = 0.5 * ratio;
+      peaking = 0.35 * (w / 0.35);
+    } else {
+      const t = (w - 0.35) / 0.65;
+      luma_bw_mhz = 3 * Math.pow(2.2 / 3, t);
+      chroma_bw_mhz = 0.5 * Math.pow(0.35 / 0.5, t);
+      peaking = 0.35 + 0.15 * t;
+    }
+    const generations = w <= 0.5 ? 1 : w <= 0.85 ? 2 : 3;
+    const ramp035 = Math.min(1, w / 0.35);
+    return {
+      ...DEFAULT_TAPE_PARAMS,
+      luma_bw_mhz,
+      chroma_bw_mhz,
+      peaking,
+      generations,
+      chroma_lag_us: 0.45 * w,
+      tbe_wow_us: 0.35 * w,
+      tbe_jitter_us: 0.08 * w,
+      skew_us: 1.2 * w,
+      head_switch_us: 1.5 * w,
+      head_switch_noise_gain: 1 + 3 * ramp035,
+      luma_snr_db: 60 - 24 * w,
+      chroma_snr_db: 60 - 30 * w,
+      noise_gain: Math.min(1, w / 0.1),
+      dropouts_per_frame: 2.5 * w,
+      tracking: 0.6 * w,
+      comb: ramp035
+    };
+  }
+  var _tapeOverrides = null;
+  function setTapeOverrides(ov) {
+    _tapeOverrides = ov ? { ...ov } : null;
+  }
+  function getTapeOverrides() {
+    return _tapeOverrides;
+  }
+  function smoothGaussian1D(nLines, fwhmRows, rng) {
+    const sigma = Math.max(0.5, fwhmRows / 2.35482);
+    const radius = Math.max(1, Math.min(nLines, Math.ceil(3 * sigma)));
+    const kLen = 2 * radius + 1;
+    const kernel = new Float64Array(kLen);
+    let sumSq = 0;
+    for (let i = -radius; i <= radius; i++) {
+      const v = Math.exp(-0.5 * (i * i) / (sigma * sigma));
+      kernel[i + radius] = v;
+      sumSq += v * v;
+    }
+    const invNorm = sumSq > 0 ? 1 / Math.sqrt(sumSq) : 1;
+    for (let i = 0; i < kLen; i++) kernel[i] *= invNorm;
+    const rawLen = nLines + 2 * radius;
+    const raw = new Float64Array(rawLen);
+    for (let i = 0; i < rawLen; i++) raw[i] = gaussPair(rng);
+    const out = new Float32Array(nLines);
+    for (let y = 0; y < nLines; y++) {
+      let acc = 0;
+      for (let k = 0; k < kLen; k++) acc += raw[y + k] * kernel[k];
+      out[y] = acc;
+    }
+    return out;
+  }
+  function wowWaveformUs(nLines, rplGrid, tbeWowUs, seed = 0, phase = 0, gen = 0) {
+    const out = new Float32Array(nLines);
+    const amp = Number(tbeWowUs) || 0;
+    if (amp === 0 || nLines <= 0) return out;
+    const fwhmRows = 60 * rplGrid;
+    const oneField = (kIdx) => {
+      const r = createPrng((seed >>> 0 ^ 1910679869 ^ Math.imul(kIdx + 1, 2654435761) ^ Math.imul(gen + 1, 2246822507)) >>> 0);
+      return smoothGaussian1D(nLines, fwhmRows, r);
+    };
+    const k0 = Math.floor(phase);
+    const frac = phase - k0;
+    if (frac === 0) {
+      const w02 = oneField(k0);
+      for (let i = 0; i < nLines; i++) out[i] = w02[i] * amp;
+      return out;
+    }
+    const u = frac * frac * (3 - 2 * frac);
+    const theta = u * 0.5 * Math.PI;
+    const c = Math.cos(theta) * amp;
+    const s = Math.sin(theta) * amp;
+    const w0 = oneField(k0);
+    const w1 = oneField(k0 + 1);
+    for (let i = 0; i < nLines; i++) out[i] = c * w0[i] + s * w1[i];
+    return out;
+  }
+  function analogButterworthComplex(order, normW) {
+    const n = Math.max(1, Math.round(order));
+    let re = 1;
+    let im = 0;
+    for (let m = 1; m <= n; m++) {
+      const theta = Math.PI * (2 * m + n - 1) / (2 * n);
+      const dRe = -Math.cos(theta);
+      const dIm = normW - Math.sin(theta);
+      const nextRe = re * dRe - im * dIm;
+      const nextIm = re * dIm + im * dRe;
+      re = nextRe;
+      im = nextIm;
+    }
+    const denom = re * re + im * im;
+    return denom > 0 ? [re / denom, -im / denom] : [0, 0];
+  }
+  function complexMul(ar, ai, br, bi) {
+    return [ar * br - ai * bi, ar * bi + ai * br];
+  }
+  function analogGroupDelaySamples(order, fcMhz, pxPerUs) {
+    if (!Number.isFinite(fcMhz) || fcMhz >= 1e6) return 0;
+    const fcCycPerPx = fcMhz / pxPerUs;
+    const w0 = 2 * Math.PI * fcCycPerPx;
+    if (!(w0 > 0)) return 0;
+    const wEps = 1e-4;
+    const [hr, hi] = analogButterworthComplex(order, wEps);
+    const phase = Math.atan2(hi, hr);
+    return -phase / wEps / w0;
+  }
+  function idftTaps(specRe, specIm) {
+    const N = FFT_N;
+    const half = N >> 1;
+    const out = new Float32Array(TAPE_KERN_LEN);
+    const norm = 1 / N;
+    for (let i = 0; i < TAPE_KERN_LEN; i++) {
+      const n = (i - TAPE_KERN_ZERO + N) % N;
+      let sum = specRe[0];
+      for (let k = 1; k < half; k++) {
+        const ang = 2 * Math.PI * k * n / N;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        sum += 2 * (specRe[k] * c - specIm[k] * s);
+      }
+      const nyqAng = 2 * Math.PI * half * n / N;
+      sum += specRe[half] * Math.cos(nyqAng);
+      out[i] = sum * norm;
+    }
+    return out;
+  }
+  function normalizeSum(arr) {
+    let s = 0;
+    for (let i = 0; i < arr.length; i++) s += arr[i];
+    if (Math.abs(s) > 1e-9) {
+      const inv = 1 / s;
+      for (let i = 0; i < arr.length; i++) arr[i] *= inv;
+    }
+    return arr;
+  }
+  function normalizeL2(arr) {
+    let s2 = 0;
+    for (let i = 0; i < arr.length; i++) s2 += arr[i] * arr[i];
+    if (s2 > 1e-18) {
+      const inv = 1 / Math.sqrt(s2);
+      for (let i = 0; i < arr.length; i++) arr[i] *= inv;
+    } else {
+      arr[TAPE_KERN_ZERO] = 1;
+    }
+    return arr;
+  }
+  function buildTapeKernels(widthPx, rawParams = {}) {
+    const params = { ...DEFAULT_TAPE_PARAMS, ...rawParams };
+    const pxPerUs = Math.max(1e-4, widthPx / NTSC_ACTIVE_LINE_US);
+    const N = FFT_N;
+    const half = N >> 1;
+    const yEqRe = new Float64Array(half + 1);
+    const yEqIm = new Float64Array(half + 1);
+    const yNzRe = new Float64Array(half + 1);
+    const yNzIm = new Float64Array(half + 1);
+    const cEqRe = new Float64Array(half + 1);
+    const cEqIm = new Float64Array(half + 1);
+    const cNzRe = new Float64Array(half + 1);
+    const cNzIm = new Float64Array(half + 1);
+    const lumaInf = !Number.isFinite(params.luma_bw_mhz) || params.luma_bw_mhz >= 1e6;
+    const chromaInf = !Number.isFinite(params.chroma_bw_mhz) || params.chroma_bw_mhz >= 1e6;
+    const gdY = lumaInf ? 0 : analogGroupDelaySamples(params.luma_order, params.luma_bw_mhz, pxPerUs);
+    const gdC = chromaInf ? 0 : analogGroupDelaySamples(params.chroma_order, params.chroma_bw_mhz, pxPerUs);
+    const lagPx = (Number(params.chroma_lag_us) || 0) * pxPerUs;
+    const shiftCPx = lagPx - gdC;
+    const fcLumaCyc = lumaInf ? Infinity : params.luma_bw_mhz / pxPerUs;
+    const fcPeakCyc = lumaInf ? Infinity : 0.5 * params.luma_bw_mhz / pxPerUs;
+    const fcChrCyc = chromaInf ? Infinity : params.chroma_bw_mhz / pxPerUs;
+    const peak = Number(params.peaking) || 0;
+    for (let k = 0; k <= half; k++) {
+      const f = k / N;
+      let hyr = 1, hyi = 0;
+      if (!lumaInf) {
+        [hyr, hyi] = analogButterworthComplex(params.luma_order, f / fcLumaCyc);
+      }
+      const dRe = 1 - Math.cos(2 * Math.PI * f);
+      const dIm = Math.sin(2 * Math.PI * f);
+      const [ynr, yni] = complexMul(hyr, hyi, dRe, dIm);
+      yNzRe[k] = ynr;
+      yNzIm[k] = yni;
+      let hyer = hyr, hyei = hyi;
+      if (peak !== 0 && !lumaInf) {
+        const [hpr, hpi] = analogButterworthComplex(params.luma_order, f / fcPeakCyc);
+        const boostRe = 1 + peak * (1 - hpr);
+        const boostIm = -peak * hpi;
+        [hyer, hyei] = complexMul(hyr, hyi, boostRe, boostIm);
+      }
+      const phY = 2 * Math.PI * gdY * f;
+      [yEqRe[k], yEqIm[k]] = complexMul(hyer, hyei, Math.cos(phY), Math.sin(phY));
+      let hcr = 1, hci = 0;
+      if (!chromaInf) {
+        [hcr, hci] = analogButterworthComplex(params.chroma_order, f / fcChrCyc);
+      }
+      cNzRe[k] = hcr;
+      cNzIm[k] = hci;
+      const phC = -2 * Math.PI * shiftCPx * f;
+      [cEqRe[k], cEqIm[k]] = complexMul(hcr, hci, Math.cos(phC), Math.sin(phC));
+    }
+    const hY = normalizeSum(idftTaps(yEqRe, yEqIm));
+    const hYNoise = normalizeL2(idftTaps(yNzRe, yNzIm));
+    const hC = normalizeSum(idftTaps(cEqRe, cEqIm));
+    const hCNoise = normalizeL2(idftTaps(cNzRe, cNzIm));
+    const texData = new Float32Array(TAPE_KERN_LEN * 4 * 2);
+    for (let i = 0; i < TAPE_KERN_LEN; i++) {
+      const o0 = i * 4;
+      texData[o0] = hY[i];
+      texData[o0 + 1] = hYNoise[i];
+      const o1 = (TAPE_KERN_LEN + i) * 4;
+      texData[o1] = hC[i];
+      texData[o1 + 1] = hCNoise[i];
+    }
+    return { texData, pxPerUs, gdY, gdC, shiftCPx };
+  }
+  function rippleEnvelope(u, att, dec) {
+    if (!(u > 0)) return 0;
+    const a = Math.max(1e-6, att);
+    const d = Math.max(1e-6, dec);
+    const raw = (1 - Math.exp(-u / a)) * Math.exp(-u / d);
+    const uPeak = a * Math.log(1 + d / a);
+    const peakNorm = (1 - Math.exp(-uPeak / a)) * Math.exp(-uPeak / d);
+    return peakNorm > 1e-12 ? raw / peakNorm : 0;
+  }
+  function gaussPair(rng) {
+    const u1 = Math.max(rng(), 1e-12);
+    const u2 = rng();
+    const r = Math.sqrt(-2 * Math.log(u1));
+    return r * Math.cos(2 * Math.PI * u2);
+  }
+  function drawPoisson(rng, lambda) {
+    if (!(lambda > 0)) return 0;
+    if (lambda < 30) {
+      const L = Math.exp(-lambda);
+      let k = 0;
+      let p = 1;
+      do {
+        k++;
+        p *= rng();
+      } while (p > L);
+      return k - 1;
+    }
+    return Math.max(0, Math.round(lambda + Math.sqrt(lambda) * gaussPair(rng)));
+  }
+  function timeBaseErrorUs(tauArray, params = {}, seed = 0, rippleEvents = null) {
+    const p = { ...DEFAULT_TAPE_PARAMS, ...params };
+    const n = tauArray.length;
+    const out = new Float32Array(n);
+    if (n === 0) return out;
+    const swayUs = Number(p.sway_us) || 0;
+    const swayHz = Number(p.sway_hz) || 3;
+    const rippleUs = Number(p.ripple_us) || 0;
+    if (swayUs !== 0) {
+      const sRng = createPrng((seed >>> 0 ^ 1369947887) >>> 0);
+      const phi0 = sRng() * 2 * Math.PI;
+      const amp = swayUs * Math.sqrt(2);
+      for (let i = 0; i < n; i++) {
+        out[i] += amp * Math.sin(2 * Math.PI * swayHz * tauArray[i] + phi0);
+      }
+    }
+    if (rippleUs === 0) return out;
+    const att = Math.max(1e-6, Number(p.ripple_attack_s) || 0.12);
+    const dec = Math.max(1e-6, Number(p.ripple_decay_s) || 0.55);
+    const uMax = 16 * dec + att;
+    const fLo = Array.isArray(p.ripple_hz) ? Number(p.ripple_hz[0]) : 140;
+    const fHi = Array.isArray(p.ripple_hz) ? Number(p.ripple_hz[1]) : 380;
+    const uPeak = att * Math.log(1 + dec / att);
+    const peakNorm = Math.max(1e-12, (1 - Math.exp(-uPeak / att)) * Math.exp(-uPeak / dec));
+    const events = [];
+    if (rippleEvents !== null && rippleEvents !== void 0) {
+      for (let idx = 0; idx < rippleEvents.length; idx++) {
+        const [tEv, ampScale] = rippleEvents[idx];
+        const eRng = createPrng((seed >>> 0 ^ Math.imul(idx + 1, 2654435761)) >>> 0);
+        events.push({
+          t0: Number(tEv),
+          amp: rippleUs * Number(ampScale),
+          freq: fLo + eRng() * (fHi - fLo),
+          phi: eRng() * 2 * Math.PI
+        });
+      }
+    } else {
+      let tMin = Infinity, tMax = -Infinity;
+      for (let i = 0; i < n; i++) {
+        if (tauArray[i] < tMin) tMin = tauArray[i];
+        if (tauArray[i] > tMax) tMax = tauArray[i];
+      }
+      const lookback = Math.max(12 * dec, 2) + att;
+      const winStart = tMin - lookback;
+      const rate = Number(p.ripple_rate_hz) || 0;
+      if (rate > 0) {
+        const blkLen = 2;
+        const bStart = Math.floor(winStart / blkLen);
+        const bEnd = Math.floor(tMax / blkLen);
+        for (let b = bStart; b <= bEnd; b++) {
+          const bRng = createPrng((seed >>> 0 ^ Math.imul(b + 65536, 2246822507)) >>> 0);
+          const count = drawPoisson(bRng, rate * blkLen);
+          for (let k = 0; k < count; k++) {
+            const t0 = (b + bRng()) * blkLen;
+            const amp = rippleUs * Math.exp(0.35 * gaussPair(bRng));
+            const freq = fLo + bRng() * (fHi - fLo);
+            const phi = bRng() * 2 * Math.PI;
+            events.push({ t0, amp, freq, phi });
+          }
+        }
+      }
+      const reelPeriod = Number(p.reel_period_s) || 0;
+      if (reelPeriod > 0) {
+        const k0 = Math.floor(winStart / reelPeriod);
+        const k1 = Math.floor(tMax / reelPeriod);
+        for (let rk = k0; rk <= k1; rk++) {
+          const rRng = createPrng((seed >>> 0 ^ Math.imul(rk + 131072, 3266489909)) >>> 0);
+          events.push({
+            t0: rk * reelPeriod,
+            amp: rippleUs * (0.85 + 0.3 * rRng()),
+            freq: fLo + rRng() * (fHi - fLo),
+            phi: rRng() * 2 * Math.PI
+          });
+        }
+      }
+    }
+    for (const ev of events) {
+      for (let i = 0; i < n; i++) {
+        const u = tauArray[i] - ev.t0;
+        if (u > 0 && u < uMax) {
+          const env = (1 - Math.exp(-u / att)) * Math.exp(-u / dec) / peakNorm;
+          out[i] += ev.amp * env * Math.sin(2 * Math.PI * ev.freq * u + ev.phi);
+        }
+      }
+    }
+    return out;
+  }
+
   // src/gl/sync_model.js
   var SNC = 25;
   var syncState = {};
   var dispData = new Float32Array(SROWS * SCHAN * 4);
   var syncSeed = null;
+  var syncOverrides = null;
+  var tauScratch = new Float64Array(SROWS);
+  function setSyncModelOverrides(ov) {
+    syncOverrides = ov ? { ...ov } : null;
+  }
   function makeChannelRng(ci) {
     if (syncSeed === null) return Math.random;
     return createPrng(syncSeed + Math.imul(ci + 1, 2654435761) >>> 0);
@@ -7171,9 +7699,67 @@ ${log}`;
   }
   function resetSyncState(ch) {
     if (ch) delete syncState[ch];
-    else for (const k in syncState) delete syncState[k];
+    else {
+      for (const k in syncState) delete syncState[k];
+    }
+  }
+  function updatePhysicalSyncChannel(ch, ci, t, gen = 0) {
+    const wear = getCur("tapeWear", ch) || 0;
+    const rippleBurst = getCur("rippleBurst", ch) || 0;
+    const ov = getTapeOverrides();
+    const p = wear > 0 ? tapeParamsFromWear(wear) : { ...DEFAULT_TAPE_PARAMS, ...tapeParamsFromWear(0) };
+    if (rippleBurst > 1e-3 && (!ov || ov.ripple_us === void 0)) {
+      p.ripple_us = Math.max(Number(p.ripple_us) || 0, rippleBurst * 0.6);
+    }
+    if (ov) Object.assign(p, ov);
+    const seedBase = (syncSeed ?? 1) >>> 0;
+    const frameId = state.frameNo >>> 0;
+    const g = gen | 0;
+    const tBase = syncOverrides && syncOverrides.t_s !== void 0 ? Number(syncOverrides.t_s) : Math.max(0, t - 100);
+    const phase = p.phase !== void 0 ? Number(p.phase) : frameId * 0.5;
+    const rpl = SROWS / NTSC_VISIBLE_FIELD_LINES;
+    const wow = wowWaveformUs(SROWS, rpl, p.tbe_wow_us, seedBase ^ ci * 131, phase, g);
+    const jitRng = p.tbe_jitter_us ? createPrng((seedBase ^ 1243053650 ^ Math.imul(frameId + 1, 2654435761) ^ Math.imul(ci + 1, 2246822507) ^ Math.imul(g + 1, 3266489909)) >>> 0) : null;
+    const skewDecay = Math.max(1e-6, Number(p.skew_decay_lines) || 12);
+    const hsLines = Number(p.head_switch_lines) || 7;
+    const hsUs = Number(p.head_switch_us) || 0;
+    let flutter = null;
+    if ((Number(p.sway_us) || 0) !== 0 || (Number(p.ripple_us) || 0) !== 0) {
+      for (let r = 0; r < SROWS; r++) {
+        const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+        tauScratch[r] = tBase + lineTop * NTSC_LINE_PERIOD_S;
+      }
+      flutter = timeBaseErrorUs(tauScratch, p, seedBase + Math.imul(g, 1000003) >>> 0, syncOverrides?.rippleEvents ?? null);
+    }
+    const off = ci * SROWS * 4;
+    for (let r = 0; r < SROWS; r++) {
+      const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+      let dxUs = wow[r];
+      if (jitRng) dxUs += gaussR(jitRng) * (Number(p.tbe_jitter_us) || 0);
+      if (p.skew_us) dxUs += Number(p.skew_us) * Math.exp(-lineTop / skewDecay);
+      if (hsUs !== 0 && NTSC_VISIBLE_FIELD_LINES - lineTop <= hsLines) dxUs += hsUs;
+      if (flutter) dxUs += flutter[r];
+      const o = off + r * 4;
+      dispData[o] = dxUs / NTSC_ACTIVE_LINE_US;
+      dispData[o + 1] = 1;
+      dispData[o + 2] = 0;
+      dispData[o + 3] = 0;
+    }
+  }
+  function uploadPhysicalSyncGen(ch, ci, t, gen) {
+    updatePhysicalSyncChannel(ch, ci, t, gen);
+    const gl = getGL();
+    if (!gl || !targets.dispTex) return;
+    const off = ci * SROWS * 4;
+    gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, ci, SROWS, 1, gl.RGBA, gl.FLOAT, dispData.subarray(off, off + SROWS * 4));
   }
   function updateSyncChannel(ch, ci, dt, t) {
+    const sigModel = getCur("sigModel", ch) || 0;
+    if (sigModel >= 0.5) {
+      updatePhysicalSyncChannel(ch, ci, t, 0);
+      return;
+    }
     if (!syncState[ch]) syncState[ch] = newSyncState(ci);
     const S = syncState[ch];
     const rng = S.rng || Math.random;
@@ -7284,6 +7870,16 @@ ${log}`;
       dispData[o + 1] = gn;
       dispData[o + 2] = ng;
       dispData[o + 3] = Math.min(1, hf);
+    }
+    const rippleBurst = getCur("rippleBurst", ch) || 0;
+    if (rippleBurst > 1e-3) {
+      const tBase = syncOverrides && syncOverrides.t_s !== void 0 ? Number(syncOverrides.t_s) : Math.max(0, t - 100);
+      for (let r = 0; r < SROWS; r++) {
+        const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+        tauScratch[r] = tBase + lineTop * NTSC_LINE_PERIOD_S;
+      }
+      const fl = timeBaseErrorUs(tauScratch, { ripple_us: rippleBurst * 0.6 }, (syncSeed ?? 1) >>> 0, syncOverrides?.rippleEvents ?? null);
+      for (let r = 0; r < SROWS; r++) dispData[off + r * 4] += fl[r] / NTSC_ACTIVE_LINE_US;
     }
   }
   function updateSyncModel(dt, t, live) {
@@ -7940,6 +8536,1222 @@ ${log}`;
     for (const ch of CHANNELS2) clearRawInput(ch);
   }
 
+  // src/gl/tape_pass.js
+  var kernTex = null;
+  var kernCacheKey = "";
+  var tapePingA = null;
+  var tapePingB = null;
+  function setTapeOverrides2(ov) {
+    setTapeOverrides(ov);
+    kernCacheKey = "";
+  }
+  function freeTapeTargets() {
+    const gl = getGL();
+    if (kernTex && gl) gl.deleteTexture(kernTex);
+    kernTex = null;
+    kernCacheKey = "";
+    freeRT(tapePingA);
+    tapePingA = null;
+    freeRT(tapePingB);
+    tapePingB = null;
+  }
+  registerTargetCleaner(freeTapeTargets);
+  function ensureTapePool(w, h) {
+    const useFloat = hasFloatRT();
+    if (!tapePingA || tapePingA.w !== w || tapePingA.h !== h || tapePingA.float16 !== useFloat) {
+      freeRT(tapePingA);
+      tapePingA = makeRT(w, h, useFloat);
+    }
+    if (!tapePingB || tapePingB.w !== w || tapePingB.h !== h || tapePingB.float16 !== useFloat) {
+      freeRT(tapePingB);
+      tapePingB = makeRT(w, h, useFloat);
+    }
+    return tapePingA && tapePingB;
+  }
+  function resolveEffectiveTapeParams(ch) {
+    const wear = getCur("tapeWear", ch) || 0;
+    const rippleBurst = getCur("rippleBurst", ch) || 0;
+    const tapeOverrides = getTapeOverrides();
+    const p = wear > 0 ? tapeParamsFromWear(wear) : { ...DEFAULT_TAPE_PARAMS, ...tapeParamsFromWear(0) };
+    if (wear <= 0 && !tapeOverrides) {
+      const cb = getCur("chromaBleed", ch) || 0;
+      const cd = getCur("chromaDelay", ch) || 0;
+      const ring = getCur("ringing", ch) || 0;
+      const sn = getCur("signalNoise", ch) || 0;
+      const cn = getCur("chromaNoise", ch) || 0;
+      const tr = getCur("tracking", ch) || 0;
+      const drp = getCur("dropout", ch) || 0;
+      const gl = getCur("genLoss", ch) || 0;
+      if (cb > 1e-3 || Math.abs(cd) > 1e-3 || ring > 1e-3 || sn > 1e-3 || cn > 1e-3 || tr > 1e-3 || drp > 1e-3 || gl > 1e-3) {
+        p.generations = Math.max(1, Math.round(getCur("genCount", ch) || 1));
+        p.luma_bw_mhz = 3 - 0.8 * cb;
+        p.chroma_bw_mhz = 0.5 - 0.15 * cb;
+        p.chroma_lag_us = cd * 0.45;
+        p.peaking = ring;
+        p.comb = cb > 0.01 ? 1 : 0;
+        p.luma_snr_db = sn > 0 ? -20 * Math.log10(Math.max(1e-4, sn * 0.15)) : 120;
+        p.chroma_snr_db = cn > 0 ? -20 * Math.log10(Math.max(1e-4, cn * 0.15)) : 120;
+        p.noise_gain = sn > 0 || cn > 0 ? 1 : 0;
+        p.tracking = tr;
+        p.dropouts_per_frame = drp * 3;
+      }
+    }
+    if (rippleBurst > 1e-3 && (!tapeOverrides || tapeOverrides.ripple_us === void 0)) {
+      p.ripple_us = Math.max(Number(p.ripple_us) || 0, rippleBurst * 0.6);
+    }
+    if (tapeOverrides) {
+      Object.assign(p, tapeOverrides);
+    }
+    if (p.generations === 0 && (!tapeOverrides || tapeOverrides.generations === void 0)) {
+      const anyTbeOrMod = rippleBurst > 1e-3 || (Number(p.ripple_us) || 0) !== 0 || (Number(p.sway_us) || 0) !== 0 || (Number(p.tbe_wow_us) || 0) !== 0 || (Number(p.tbe_jitter_us) || 0) !== 0 || (Number(p.skew_us) || 0) !== 0 || (Number(p.head_switch_us) || 0) !== 0 || (Number(p.tracking) || 0) > 1e-3 || (Number(p.dropouts_per_frame) || 0) > 1e-3;
+      if (anyTbeOrMod) p.generations = 1;
+    }
+    return p;
+  }
+  function uploadKernTex(gl, widthPx, p) {
+    const key = `${widthPx}|${p.luma_bw_mhz}|${p.chroma_bw_mhz}|${p.luma_order}|${p.chroma_order}|${p.chroma_lag_us}|${p.peaking}`;
+    if (!kernTex) {
+      kernTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, kernTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      kernCacheKey = "";
+    }
+    if (key !== kernCacheKey) {
+      const { texData } = buildTapeKernels(widthPx, p);
+      gl.bindTexture(gl.TEXTURE_2D, kernTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TAPE_KERN_LEN, 2, 0, gl.RGBA, gl.FLOAT, texData);
+      kernCacheKey = key;
+    }
+  }
+  function runTapePass(inTex, dstRT, now, ch) {
+    const gl = getGL();
+    const progs = getPrograms();
+    const p = resolveEffectiveTapeParams(ch);
+    const gens = Math.max(0, Math.round(p.generations || 0));
+    if (gens === 0) {
+      const prC = progs.COPY;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fbo);
+      gl.viewport(0, 0, dstRT.w, dstRT.h);
+      gl.useProgram(prC.prog);
+      gl.uniform2f(U(prC, "u_res"), dstRT.w, dstRT.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, inTex);
+      gl.uniform1i(U(prC, "u_tex"), 0);
+      drawQuad();
+      return;
+    }
+    if (!ensureTapePool(dstRT.w, dstRT.h)) return;
+    uploadKernTex(gl, dstRT.w, p);
+    const ci = Math.max(0, CHANNELS2.indexOf(ch));
+    const seedBase = (getSyncSeed() ?? 1) >>> 0;
+    const frameId = state.frameNo >>> 0;
+    const pxPerUs = dstRT.w / NTSC_ACTIVE_LINE_US;
+    const ng = Math.max(0, Number(p.noise_gain) || 0);
+    const lumaSig = p.luma_snr_db < 120 ? Math.pow(10, -p.luma_snr_db / 20) * ng : 0;
+    const chromaSig = p.chroma_snr_db < 120 ? Math.pow(10, -p.chroma_snr_db / 20) * ng : 0;
+    let trackPos = 0.5;
+    const tracking = Math.max(0, Math.min(1, Number(p.tracking) || 0));
+    if (tracking > 1e-3) {
+      const phase = (getCur("trackPhase", ch) || 0) + (now - 100) * 0.4;
+      const k0 = Math.floor(phase);
+      const fr = phase - k0;
+      const p0 = createPrng((seedBase ^ Math.imul(k0 + 1024, 2654435761)) >>> 0)();
+      const p1 = createPrng((seedBase ^ Math.imul(k0 + 1025, 2654435761)) >>> 0)();
+      trackPos = 1 - (p0 * (1 - fr) + p1 * fr);
+    }
+    const hsRows = Math.round((Number(p.head_switch_lines) || 7) * (dstRT.h / NTSC_VISIBLE_FIELD_LINES));
+    const hsFrac = (Number(p.head_switch_us) || 0) / NTSC_ACTIVE_LINE_US;
+    const pr = progs.TAPE;
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    if (hadBlend) gl.disable(gl.BLEND);
+    const clampedLumaSnr = Number.isFinite(p.luma_snr_db) ? Math.min(120, Number(p.luma_snr_db)) : 120;
+    let curTex = inTex;
+    for (let g = 0; g < gens; g++) {
+      if (g > 0) uploadPhysicalSyncGen(ch, ci, now, g);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tapePingA.fbo);
+      gl.viewport(0, 0, tapePingA.w, tapePingA.h);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), tapePingA.w, tapePingA.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, curTex);
+      gl.uniform1i(U(pr, "u_tex"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, kernTex);
+      gl.uniform1i(U(pr, "u_kernTex"), 1);
+      gl.uniform1i(U(pr, "u_pass"), 0);
+      gl.uniform1f(U(pr, "u_chromaGain"), Number(p.chroma_gain ?? 1));
+      drawQuad();
+      const isLast = g === gens - 1;
+      const outFbo = isLast ? dstRT : tapePingB;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo.fbo);
+      gl.viewport(0, 0, outFbo.w, outFbo.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tapePingA.tex);
+      gl.uniform1i(U(pr, "u_tex"), 0);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+      gl.uniform1i(U(pr, "u_dispT"), 2);
+      gl.uniform1f(U(pr, "u_rows"), SROWS);
+      gl.uniform1f(U(pr, "u_chanIdx"), ci);
+      gl.uniform1i(U(pr, "u_pass"), 1);
+      gl.uniform1f(U(pr, "u_comb"), Number(p.comb ?? 1));
+      gl.uniform1f(U(pr, "u_lumaSigma"), lumaSig);
+      gl.uniform1f(U(pr, "u_chromaSigma"), chromaSig);
+      gl.uniform1f(U(pr, "u_lumaSnrDb"), clampedLumaSnr);
+      gl.uniform1f(U(pr, "u_noiseGain"), ng);
+      gl.uniform1f(U(pr, "u_tracking"), tracking);
+      gl.uniform1f(U(pr, "u_trackPos"), trackPos);
+      gl.uniform1f(U(pr, "u_dropRate"), Number(p.dropouts_per_frame) || 0);
+      gl.uniform1f(U(pr, "u_headSwitchRows"), hsRows);
+      gl.uniform1f(U(pr, "u_headSwitchNoiseGain"), Number(p.head_switch_noise_gain) || 1);
+      gl.uniform1f(U(pr, "u_headSwitchFrac"), hsFrac);
+      gl.uniform1ui(U(pr, "u_genIdx"), g >>> 0);
+      gl.uniform1f(U(pr, "u_isLastGen"), isLast ? 1 : 0);
+      gl.uniform1ui(U(pr, "u_frameId"), frameId);
+      gl.uniform1ui(U(pr, "u_seed"), seedBase);
+      drawQuad();
+      curTex = outFbo.tex;
+      void pxPerUs;
+    }
+    if (gens > 1 && state.switches.probeMode > 0) uploadPhysicalSyncGen(ch, ci, now, 0);
+    if (hadBlend) gl.enable(gl.BLEND);
+  }
+
+  // src/gl/lens_model.js
+  function cocDiameterPx(fMm, nStop, focusM, subjectM, sensorWMm = 36, widthPx = 1280) {
+    const f = Number(fMm);
+    const n = Number(nStop);
+    const s1 = Number(focusM) * 1e3;
+    const s2 = Number(subjectM) * 1e3;
+    if (!(f > 0 && n > 0 && sensorWMm > 0 && widthPx > 0)) {
+      throw new Error("Lens parameters must be positive");
+    }
+    if (!(s1 > f)) throw new Error("Focus distance must exceed focal length");
+    if (!(s2 > 0)) throw new Error("Subject distance must be positive");
+    const cMm = !Number.isFinite(s2) ? f / n * f / (s1 - f) : f / n * f * Math.abs(s2 - s1) / (s2 * (s1 - f));
+    return cMm * (widthPx / sensorWMm);
+  }
+  function buildDiscPsf(diamPx, catEye = 0) {
+    const d = Number(diamPx) || 0;
+    if (d <= 1) {
+      return { ksize: 1, data: new Float32Array([1]) };
+    }
+    const r = 0.5 * d;
+    const r2 = r * r;
+    let ksize = Math.ceil(d) + 2;
+    if (ksize % 2 === 0) ksize += 1;
+    const c = Math.floor(ksize / 2);
+    const ce = Math.max(0, Math.min(0.99, Number(catEye) || 0));
+    const sub = [-0.375, -0.125, 0.125, 0.375];
+    const data = new Float32Array(ksize * ksize);
+    let sum = 0;
+    for (let iy = 0; iy < ksize; iy++) {
+      const cy = iy - c;
+      for (let ix = 0; ix < ksize; ix++) {
+        const cx = ix - c;
+        let hits = 0;
+        for (let sy = 0; sy < 4; sy++) {
+          const py = cy + sub[sy];
+          for (let sx = 0; sx < 4; sx++) {
+            const px = cx + sub[sx];
+            const inMain = px * px + py * py <= r2;
+            const inCat = ce <= 0 || (px - ce * r) * (px - ce * r) + py * py <= r2;
+            if (inMain && inCat) hits++;
+          }
+        }
+        const w = hits / 16;
+        data[iy * ksize + ix] = w;
+        sum += w;
+      }
+    }
+    if (sum > 0) {
+      const inv = 1 / sum;
+      for (let i = 0; i < data.length; i++) data[i] *= inv;
+    } else {
+      data[c * ksize + c] = 1;
+    }
+    return { ksize, data };
+  }
+  function validatePsfMix(components) {
+    if (!Array.isArray(components) || components.length === 0) {
+      throw new Error("psf_mix requires at least one (weight, sigma) component");
+    }
+    let sumW = 0;
+    const out = [];
+    for (const item of components) {
+      const w = Number(item[0]);
+      const sigma = Number(item[1]);
+      if (!(w >= 0) || !(sigma >= 0)) {
+        throw new Error(`Invalid psf_mix component [${w}, ${sigma}]`);
+      }
+      sumW += w;
+      out.push([w, sigma]);
+    }
+    if (Math.abs(sumW - 1) > 1e-6) {
+      throw new Error(`psf_mix weights must sum to 1.0 (got ${sumW})`);
+    }
+    return out;
+  }
+  var DEFAULT_TUBE_RHO = [0.5, 0.32, 0.22];
+  var DEFAULT_CRT_STATIC = [[1.6, 0], [0, 0], [-1.6, 0]];
+  var DEFAULT_CRT_DYNAMIC = [[4.5, 1.2], [0, 0], [-4.5, -1.2]];
+  function crtParamsFromStrength(strength, widthPx = 1280) {
+    const sf = Math.max(0, Number(strength) || 0);
+    if (sf === 0) {
+      return {
+        rho_rgb: [0, 0, 0],
+        static_px: [[0, 0], [0, 0], [0, 0]],
+        dynamic_px: [[0, 0], [0, 0], [0, 0]],
+        halo: 0,
+        halo_sigma_px: 0
+      };
+    }
+    const scale = widthPx / 1280;
+    const sClamp = Math.min(1, sf);
+    return {
+      rho_rgb: DEFAULT_TUBE_RHO.map((r) => r * sClamp),
+      static_px: DEFAULT_CRT_STATIC.map(([x, y]) => [x * sf * scale, y * sf * scale]),
+      dynamic_px: DEFAULT_CRT_DYNAMIC.map(([x, y]) => [x * sf * scale, y * sf * scale]),
+      halo: 0.12 * Math.min(1, sf / 0.2),
+      halo_sigma_px: 7 * (0.6 + 0.4 * sClamp) * scale
+    };
+  }
+  function prerollFrames(rhoRgb, tol = 1e-3) {
+    const maxRho = Math.max(...rhoRgb.map(Number));
+    if (!(maxRho > 0)) return 0;
+    return Math.ceil(Math.log(tol) / Math.log(maxRho));
+  }
+
+  // src/gl/lens_pass.js
+  var psfTex = null;
+  var psfCacheKey = "";
+  var psfKsize = 1;
+  var discLinRT = null;
+  var discDownRT = null;
+  var discWorkRT = null;
+  var discRT = null;
+  var mixOutRT = null;
+  var blurTmpRT = null;
+  var blurDownRTs = [];
+  var blurRTs = [];
+  var blurAccRT = null;
+  var glareComponentsOverride = null;
+  function setGlareComponents(comps) {
+    glareComponentsOverride = comps ? validatePsfMix(comps) : null;
+  }
+  function freeLensTargets() {
+    const gl = getGL();
+    if (psfTex && gl) gl.deleteTexture(psfTex);
+    psfTex = null;
+    psfCacheKey = "";
+    freeRT(discLinRT);
+    discLinRT = null;
+    freeRT(discDownRT);
+    discDownRT = null;
+    freeRT(discWorkRT);
+    discWorkRT = null;
+    freeRT(discRT);
+    discRT = null;
+    freeRT(mixOutRT);
+    mixOutRT = null;
+    freeRT(blurTmpRT);
+    blurTmpRT = null;
+    freeRT(blurAccRT);
+    blurAccRT = null;
+    for (const r of blurDownRTs) freeRT(r);
+    blurDownRTs = [];
+    for (const r of blurRTs) freeRT(r);
+    blurRTs = [];
+  }
+  registerTargetCleaner(freeLensTargets);
+  function ensureRT(cur, w, h) {
+    const useFloat = hasFloatRT();
+    if (cur && cur.w === w && cur.h === h && cur.float16 === useFloat) return cur;
+    freeRT(cur);
+    return makeRT(w, h, useFloat);
+  }
+  function drawGauss1D(pr, srcTex, dstRT, dirX, dirY, sigma, radius) {
+    const gl = getGL();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fbo);
+    gl.viewport(0, 0, dstRT.w, dstRT.h);
+    gl.useProgram(pr.prog);
+    gl.uniform2f(U(pr, "u_res"), dstRT.w, dstRT.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(U(pr, "u_tex"), 0);
+    gl.uniform2f(U(pr, "u_dir"), dirX, dirY);
+    gl.uniform1f(U(pr, "u_sigma"), sigma);
+    gl.uniform1i(U(pr, "u_radius"), radius);
+    gl.uniform1i(U(pr, "u_padMode"), 2);
+    drawQuad();
+  }
+  function runDiscPsfPass(inTex, w, h, { isLinear = false, outDelinearize = false, catEye = 0 } = {}) {
+    const diam = getCur("cocPx", "A") || 0;
+    if (!(diam > 1)) return null;
+    const gl = getGL();
+    const progs = getPrograms();
+    let scale = 1;
+    if (diam > 46 && diam <= 92) scale = 2;
+    else if (diam > 92) scale = 4;
+    const effDiam = diam / scale;
+    const key = `${effDiam.toFixed(3)}|${catEye.toFixed(3)}`;
+    if (!psfTex) {
+      psfTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, psfTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      psfCacheKey = "";
+    }
+    if (key !== psfCacheKey) {
+      const { ksize, data } = buildDiscPsf(effDiam, catEye);
+      psfKsize = ksize;
+      gl.bindTexture(gl.TEXTURE_2D, psfTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ksize, ksize, 0, gl.RED, gl.FLOAT, data);
+      psfCacheKey = key;
+    }
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    if (hadBlend) gl.disable(gl.BLEND);
+    try {
+      let src = inTex;
+      let rw = w, rh = h;
+      let linIn = isLinear;
+      if (scale > 1) {
+        rw = Math.max(1, Math.round(w / scale));
+        rh = Math.max(1, Math.round(h / scale));
+        discLinRT = ensureRT(discLinRT, w, h);
+        discDownRT = ensureRT(discDownRT, rw, rh);
+        discWorkRT = ensureRT(discWorkRT, rw, rh);
+        discRT = ensureRT(discRT, w, h);
+        if (!discLinRT || !discDownRT || !discWorkRT || !discRT) return null;
+        const pr2 = progs.DISC_PSF;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, discLinRT.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(pr2.prog);
+        gl.uniform2f(U(pr2, "u_res"), w, h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, inTex);
+        gl.uniform1i(U(pr2, "u_tex"), 0);
+        gl.uniform1i(U(pr2, "u_ksize"), 1);
+        gl.uniform1f(U(pr2, "u_linearize"), isLinear ? 0 : 1);
+        gl.uniform1f(U(pr2, "u_delinearize"), 0);
+        drawQuad();
+        const prC = progs.COPY;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, discDownRT.fbo);
+        gl.viewport(0, 0, rw, rh);
+        gl.useProgram(prC.prog);
+        gl.uniform2f(U(prC, "u_res"), rw, rh);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, discLinRT.tex);
+        gl.uniform1i(U(prC, "u_tex"), 0);
+        drawQuad();
+        src = discDownRT.tex;
+        linIn = true;
+      } else {
+        discRT = ensureRT(discRT, w, h);
+        if (!discRT) return null;
+      }
+      const workRT = scale > 1 ? discWorkRT : discRT;
+      const pr = progs.DISC_PSF;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, workRT.fbo);
+      gl.viewport(0, 0, rw, rh);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), rw, rh);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, src);
+      gl.uniform1i(U(pr, "u_tex"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, psfTex);
+      gl.uniform1i(U(pr, "u_psfTex"), 1);
+      gl.uniform1i(U(pr, "u_ksize"), psfKsize);
+      gl.uniform1f(U(pr, "u_linearize"), linIn ? 0 : 1);
+      gl.uniform1f(U(pr, "u_delinearize"), scale === 1 && outDelinearize ? 1 : 0);
+      drawQuad();
+      if (scale > 1) {
+        const prC = progs.COPY;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, discRT.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(prC.prog);
+        gl.uniform2f(U(prC, "u_res"), w, h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, workRT.tex);
+        gl.uniform1i(U(prC, "u_tex"), 0);
+        drawQuad();
+        if (outDelinearize) {
+          const prD = progs.DISC_PSF;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, discLinRT.fbo);
+          gl.viewport(0, 0, w, h);
+          gl.useProgram(prD.prog);
+          gl.uniform2f(U(prD, "u_res"), w, h);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, discRT.tex);
+          gl.uniform1i(U(prD, "u_tex"), 0);
+          gl.uniform1i(U(prD, "u_ksize"), 1);
+          gl.uniform1f(U(prD, "u_linearize"), 0);
+          gl.uniform1f(U(prD, "u_delinearize"), 1);
+          drawQuad();
+          return discLinRT;
+        }
+      }
+      return discRT;
+    } finally {
+      if (hadBlend) gl.enable(gl.BLEND);
+    }
+  }
+  function runPsfMixPass(inTex, w, h, components, { isLinear = false, outDelinearize = false } = {}) {
+    const comps = validatePsfMix(components);
+    if (comps.length === 1 && comps[0][1] <= 0) {
+      return null;
+    }
+    const gl = getGL();
+    const progs = getPrograms();
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    if (hadBlend) gl.disable(gl.BLEND);
+    try {
+      let linTex = inTex;
+      if (!isLinear) {
+        blurRTs[0] = ensureRT(blurRTs[0], w, h);
+        if (!blurRTs[0]) return null;
+        const prD = progs.DISC_PSF;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurRTs[0].fbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(prD.prog);
+        gl.uniform2f(U(prD, "u_res"), w, h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, inTex);
+        gl.uniform1i(U(prD, "u_tex"), 0);
+        gl.uniform1i(U(prD, "u_ksize"), 1);
+        gl.uniform1f(U(prD, "u_linearize"), 1);
+        gl.uniform1f(U(prD, "u_delinearize"), 0);
+        drawQuad();
+        linTex = blurRTs[0].tex;
+      }
+      const termTexs = [];
+      const termWeights = [];
+      for (let i = 0; i < comps.length; i++) {
+        const [wt, sigma] = comps[i];
+        if (sigma <= 0) {
+          termTexs.push(linTex);
+          termWeights.push(wt);
+          continue;
+        }
+        const ds = sigma > 40 ? 4 : sigma > 20 ? 2 : 1;
+        const dw = ds > 1 ? Math.max(1, Math.round(w / ds)) : w;
+        const dh = ds > 1 ? Math.max(1, Math.round(h / ds)) : h;
+        const effSigma = sigma / ds;
+        const rad = Math.min(64, Math.max(1, Math.ceil(3 * effSigma)));
+        const slotIdx = 2 + termTexs.length;
+        let blurSrcTex = linTex;
+        if (ds > 1) {
+          blurDownRTs[slotIdx] = ensureRT(blurDownRTs[slotIdx], dw, dh);
+          if (!blurDownRTs[slotIdx]) return null;
+          const prC = progs.COPY;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, blurDownRTs[slotIdx].fbo);
+          gl.viewport(0, 0, dw, dh);
+          gl.useProgram(prC.prog);
+          gl.uniform2f(U(prC, "u_res"), dw, dh);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, linTex);
+          gl.uniform1i(U(prC, "u_tex"), 0);
+          drawQuad();
+          blurSrcTex = blurDownRTs[slotIdx].tex;
+        }
+        blurTmpRT = ensureRT(blurTmpRT, dw, dh);
+        blurRTs[slotIdx] = ensureRT(blurRTs[slotIdx], dw, dh);
+        if (!blurTmpRT || !blurRTs[slotIdx]) return null;
+        drawGauss1D(progs.GAUSS1D, blurSrcTex, blurTmpRT, 1 / dw, 0, effSigma, rad);
+        drawGauss1D(progs.GAUSS1D, blurTmpRT.tex, blurRTs[slotIdx], 0, 1 / dh, effSigma, rad);
+        termTexs.push(blurRTs[slotIdx].tex);
+        termWeights.push(wt);
+      }
+      mixOutRT = ensureRT(mixOutRT, w, h);
+      if (!mixOutRT) return null;
+      const prM = progs.PSF_MIX;
+      let accRT = mixOutRT;
+      const firstN = Math.min(3, termTexs.length);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, accRT.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(prM.prog);
+      gl.uniform2f(U(prM, "u_res"), w, h);
+      for (let i = 0; i < firstN; i++) {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, termTexs[i]);
+        gl.uniform1i(U(prM, "u_tex" + i), i);
+        gl.uniform1f(U(prM, "u_w" + i), termWeights[i]);
+      }
+      gl.uniform1i(U(prM, "u_count"), firstN);
+      gl.uniform1f(U(prM, "u_delinearize"), termTexs.length <= 3 && outDelinearize ? 1 : 0);
+      drawQuad();
+      for (let i = 3; i < termTexs.length; i += 2) {
+        blurAccRT = ensureRT(blurAccRT, w, h);
+        if (!blurAccRT) return accRT;
+        const isEnd = i + 2 >= termTexs.length;
+        const nMore = Math.min(2, termTexs.length - i);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurAccRT.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, accRT.tex);
+        gl.uniform1i(U(prM, "u_tex0"), 0);
+        gl.uniform1f(U(prM, "u_w0"), 1);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, termTexs[i]);
+        gl.uniform1i(U(prM, "u_tex1"), 1);
+        gl.uniform1f(U(prM, "u_w1"), termWeights[i]);
+        if (nMore === 2) {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, termTexs[i + 1]);
+          gl.uniform1i(U(prM, "u_tex2"), 2);
+          gl.uniform1f(U(prM, "u_w2"), termWeights[i + 1]);
+        }
+        gl.uniform1i(U(prM, "u_count"), 1 + nMore);
+        gl.uniform1f(U(prM, "u_delinearize"), isEnd && outDelinearize ? 1 : 0);
+        drawQuad();
+        const tmp = mixOutRT;
+        mixOutRT = blurAccRT;
+        blurAccRT = tmp;
+        accRT = mixOutRT;
+      }
+      return accRT;
+    } finally {
+      if (hadBlend) gl.enable(gl.BLEND);
+    }
+  }
+  function runGlarePass(inTex, w, h, opts = {}) {
+    const veil = getCur("glareVeil", "A") || 0;
+    let comps = glareComponentsOverride;
+    if (!comps) {
+      if (!(veil > 1e-4)) return null;
+      const scale = w / 1280;
+      const s1 = Math.max(2, 12 * scale);
+      const s2 = Math.max(4, 48 * scale);
+      const g = Math.min(0.5, veil * 0.25);
+      comps = [[1 - g, 0], [g * 0.45, s1], [g * 0.55, s2]];
+    }
+    return runPsfMixPass(inTex, w, h, comps, opts);
+  }
+
+  // src/gl/exposure_model.js
+  function gaussR2(rng) {
+    const u1 = Math.max(rng(), 1e-12);
+    const u2 = rng();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  }
+  function backsideFogRgb(tGreen = 0.35, tBlue = 0.08) {
+    return [1, Number(tGreen), Number(tBlue)];
+  }
+  function frontsideFogRgb(tint = [1, 0.94, 0.82]) {
+    return [Number(tint[0]), Number(tint[1]), Number(tint[2])];
+  }
+  function seededDrift1D(h, rollPhase, seed) {
+    const rng = createPrng(seed >>> 0 || 1);
+    const nH = 6;
+    const amps = new Float64Array(nH);
+    const phases = new Float64Array(nH);
+    for (let m = 0; m < nH; m++) {
+      amps[m] = gaussR2(rng) / Math.pow(m + 1, 1.5);
+      phases[m] = rng() * 2 * Math.PI;
+    }
+    const raw = new Float64Array(h);
+    let mn = Infinity, mx = -Infinity;
+    for (let y = 0; y < h; y++) {
+      const ty = y / Math.max(1, h) + rollPhase;
+      let s = 0;
+      for (let m = 0; m < nH; m++) {
+        s += amps[m] * Math.cos(2 * Math.PI * (m + 1) * ty + phases[m]);
+      }
+      raw[y] = s;
+      if (s < mn) mn = s;
+      if (s > mx) mx = s;
+    }
+    const out = new Float32Array(h);
+    const span = mx - mn;
+    for (let y = 0; y < h; y++) {
+      out[y] = span > 1e-12 ? 0.35 + 0.65 * ((raw[y] - mn) / span) : 1;
+    }
+    return out;
+  }
+  function edgeLeakField(h, w, side = "right", penetrationFrac = 0.2, rollPhase = 0, seed = 0) {
+    const sideKey = typeof side === "number" ? ["right", "left", "top", "bottom"][Math.round(side)] || "right" : side;
+    const noiseY = seededDrift1D(h, rollPhase, seed);
+    const out = new Float32Array(h * w);
+    const isHoriz = sideKey === "left" || sideKey === "right";
+    const extent = isHoriz ? w : h;
+    const L = penetrationFrac * extent;
+    for (let y = 0; y < h; y++) {
+      const ny = noiseY[y];
+      for (let x = 0; x < w; x++) {
+        let d;
+        if (sideKey === "left") d = x;
+        else if (sideKey === "right") d = w - 1 - x;
+        else if (sideKey === "top") d = y;
+        else d = h - 1 - y;
+        const falloff = L <= 0 ? d === 0 ? 1 : 0 : Math.exp(-d / L);
+        out[y * w + x] = Math.max(0, falloff * ny);
+      }
+    }
+    return out;
+  }
+  function gaussianBlurWrapReflect(src, h, w, sigma) {
+    const rad = Math.max(1, Math.ceil(3 * sigma));
+    const kern = new Float64Array(2 * rad + 1);
+    let ksum = 0;
+    for (let i = -rad; i <= rad; i++) {
+      const wt = Math.exp(-0.5 * (i * i) / Math.max(sigma * sigma, 1e-6));
+      kern[i + rad] = wt;
+      ksum += wt;
+    }
+    for (let i = 0; i < kern.length; i++) kern[i] /= ksum;
+    const tmp = new Float64Array(h * w);
+    const reflectX = (x) => {
+      let rx = x;
+      while (rx < 0 || rx >= w) {
+        if (rx < 0) rx = -rx - 1;
+        if (rx >= w) rx = 2 * w - 1 - rx;
+      }
+      return rx;
+    };
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let i = -rad; i <= rad; i++) {
+          acc += kern[i + rad] * src[row + reflectX(x + i)];
+        }
+        tmp[row + x] = acc;
+      }
+    }
+    const dst = new Float32Array(h * w);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let i = -rad; i <= rad; i++) {
+          const yy = ((y + i) % h + h) % h;
+          acc += kern[i + rad] * tmp[yy * w + x];
+        }
+        dst[row + x] = acc;
+      }
+    }
+    return dst;
+  }
+  function perforationLeakField(h, w, side = "right", perfsPerFrame = 4, perfWFrac = 0.06, perfHFrac = 0.09, penetrationFrac = 0.2, rollPhase = 0, seed = 0) {
+    const sideKey = typeof side === "number" ? side === 1 || side === 2 ? "left" : "right" : side;
+    const rng = createPrng(seed >>> 0 || 1);
+    const nPerfs = Math.max(1, Math.round(perfsPerFrame));
+    const pitch = h / nPerfs;
+    const pw = perfWFrac * w;
+    const phPx = perfHFrac * h;
+    const hx = 0.5 * pw;
+    const hy = 0.5 * phPx;
+    const rc = Math.min(0.25 * phPx, hx, hy);
+    const amps = new Float64Array(nPerfs);
+    for (let m = 0; m < nPerfs; m++) amps[m] = 0.7 + 0.6 * rng();
+    const phaseMod = (rollPhase % 1 + 1) % 1;
+    const maskSum = new Float64Array(h * w);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let m = 0; m < nPerfs; m++) {
+        const ym = (m + 0.5 + phaseMod) % nPerfs * pitch;
+        const dy = Math.abs(((y - ym + 0.5 * h) % h + h) % h - 0.5 * h);
+        const qy = Math.max(dy - (hy - rc), 0);
+        if (qy > rc) continue;
+        for (let x = 0; x < w; x++) {
+          const d = sideKey === "left" ? x : w - 1 - x;
+          const qx = Math.max(Math.abs(d - hx) - (hx - rc), 0);
+          if (qx * qx + qy * qy <= rc * rc) {
+            maskSum[row + x] += amps[m];
+          }
+        }
+      }
+    }
+    const sigmaP = Math.max(0.5, 0.35 * phPx);
+    const blurred = gaussianBlurWrapReflect(maskSum, h, w, sigmaP);
+    const L = penetrationFrac * w;
+    let peak = 0;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const d = sideKey === "left" ? x : w - 1 - x;
+        const falloff = L <= 0 ? d === 0 ? 1 : 0 : Math.exp(-d / L);
+        const v = Math.max(0, blurred[row + x] * falloff);
+        blurred[row + x] = v;
+        if (v > peak) peak = v;
+      }
+    }
+    if (peak > 1e-12) {
+      const inv = 1 / peak;
+      for (let i = 0; i < blurred.length; i++) blurred[i] *= inv;
+    }
+    return blurred;
+  }
+  function transportStreak(field, h, w, travelFrac) {
+    const nRows = Math.max(1, Math.round(travelFrac * h));
+    if (!(travelFrac > 0) || nRows <= 1 || h <= 0 || w <= 0) return new Float32Array(field);
+    const out = new Float32Array(h * w);
+    const halfBefore = Math.floor((nRows - 1) / 2);
+    const inv = 1 / nRows;
+    if (nRows >= h) {
+      for (let x = 0; x < w; x++) {
+        let colSum = 0;
+        for (let y = 0; y < h; y++) colSum += field[y * w + x];
+        const fullLoops = Math.floor(nRows / h);
+        const rem = nRows % h;
+        let win = 0;
+        for (let j = 0; j < rem; j++) {
+          const yy = ((j - halfBefore) % h + h) % h;
+          win += field[yy * w + x];
+        }
+        for (let y = 0; y < h; y++) {
+          out[y * w + x] = (fullLoops * colSum + win) * inv;
+          const outIdx = ((y - halfBefore) % h + h) % h;
+          const inIdx = ((y + rem - halfBefore) % h + h) % h;
+          win += field[inIdx * w + x] - field[outIdx * w + x];
+        }
+      }
+      return out;
+    }
+    for (let x = 0; x < w; x++) {
+      let win = 0;
+      for (let j = 0; j < nRows; j++) {
+        const yy = ((j - halfBefore) % h + h) % h;
+        win += field[yy * w + x];
+      }
+      for (let y = 0; y < h; y++) {
+        out[y * w + x] = win * inv;
+        const outIdx = ((y - halfBefore) % h + h) % h;
+        const inIdx = ((y + nRows - halfBefore) % h + h) % h;
+        win += field[inIdx * w + x] - field[outIdx * w + x];
+      }
+    }
+    return out;
+  }
+  function rolloutSchedule(k, n, f0, tauFrames) {
+    return {
+      level: f0 * Math.exp((k - (n - 1)) / tauFrames),
+      penetrationFrac: 0.08 + 0.42 * (k + 1) / n
+    };
+  }
+
+  // src/gl/exposure_pass.js
+  var leakFieldTex = null;
+  var leakFieldKey = "";
+  var leakRT = null;
+  var leakOverrides = null;
+  function setLeakOverrides(ov) {
+    leakOverrides = ov ? { ...ov } : null;
+    leakFieldKey = "";
+  }
+  function freeExposureTargets() {
+    const gl = getGL();
+    if (leakFieldTex && gl) gl.deleteTexture(leakFieldTex);
+    leakFieldTex = null;
+    leakFieldKey = "";
+    freeRT(leakRT);
+    leakRT = null;
+  }
+  registerTargetCleaner(freeExposureTargets);
+  function runLeakPass(inTex, w, h, now, { isLinear = false, outDelinearize = false } = {}) {
+    const strength = getCur("lightLeak", "A") || 0;
+    if (!(strength > 3e-3) && !leakOverrides) return null;
+    const effStrength = leakOverrides && leakOverrides.strength !== void 0 ? Number(leakOverrides.strength) : strength;
+    if (!(effStrength > 1e-6)) return null;
+    const gl = getGL();
+    const progs = getPrograms();
+    const useFloat = hasFloatRT();
+    if (!leakRT || leakRT.w !== w || leakRT.h !== h || leakRT.float16 !== useFloat) {
+      freeRT(leakRT);
+      leakRT = makeRT(w, h, useFloat);
+    }
+    if (!leakRT) return null;
+    const side = leakOverrides && leakOverrides.side !== void 0 ? leakOverrides.side : Math.round(getCur("leakSide", "A") || 0);
+    const perfs = leakOverrides && leakOverrides.perfs !== void 0 ? Number(leakOverrides.perfs) : getCur("leakPerfs", "A") || 0;
+    const basePhase = getCur("leakPhase", "A") || 0;
+    const rollPhase = leakOverrides && leakOverrides.rollPhase !== void 0 ? Number(leakOverrides.rollPhase) : basePhase + (now - 100) * 0.15;
+    const seed = leakOverrides && leakOverrides.seed !== void 0 ? Number(leakOverrides.seed) : (getSyncSeed() ?? 1) >>> 0;
+    const penetration = leakOverrides && leakOverrides.penetrationFrac !== void 0 ? Number(leakOverrides.penetrationFrac) : Math.min(0.5, 0.12 + 0.25 * effStrength);
+    const travelFrac = leakOverrides && leakOverrides.travelFrac !== void 0 ? Number(leakOverrides.travelFrac) : 0;
+    const frontside = leakOverrides && leakOverrides.frontside !== void 0 ? Boolean(leakOverrides.frontside) : (getCur("leakHue", "A") || 0.05) >= 0.5;
+    const maxDim = 256;
+    const fScale = Math.max(w, h) > maxDim ? maxDim / Math.max(w, h) : 1;
+    const fw = Math.max(1, Math.round(w * fScale));
+    const fh = Math.max(1, Math.round(h * fScale));
+    const downscaled = fw < w || fh < h;
+    const f32Lin = downscaled ? Boolean(gl.getExtension("OES_texture_float_linear")) : false;
+    const filter = downscaled ? gl.LINEAR : gl.NEAREST;
+    const texMode = downscaled ? f32Lin ? "r32f-lin" : "r8-lin" : "r32f-near";
+    const key = `${fw}x${fh}|${texMode}|${side}|${perfs.toFixed(3)}|${rollPhase.toFixed(5)}|${penetration.toFixed(4)}|${travelFrac.toFixed(4)}|${seed}`;
+    if (!leakFieldTex) {
+      leakFieldTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, leakFieldTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      leakFieldKey = "";
+    }
+    if (key !== leakFieldKey) {
+      let field = perfs > 0.5 ? perforationLeakField(fh, fw, side, 4, 0.06, 0.09, penetration, rollPhase, seed) : edgeLeakField(fh, fw, side, penetration, rollPhase, seed);
+      if (travelFrac > 0) field = transportStreak(field, fh, fw, travelFrac);
+      gl.bindTexture(gl.TEXTURE_2D, leakFieldTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      if (!downscaled || f32Lin) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, fw, fh, 0, gl.RED, gl.FLOAT, field);
+      } else {
+        const u8 = new Uint8Array(field.length);
+        for (let i = 0; i < field.length; i++) u8[i] = Math.max(0, Math.min(255, Math.round(field[i] * 255)));
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, fw, fh, 0, gl.RED, gl.UNSIGNED_BYTE, u8);
+      }
+      leakFieldKey = key;
+    }
+    const fog = leakOverrides && leakOverrides.fogRgb ? leakOverrides.fogRgb : frontside ? frontsideFogRgb() : backsideFogRgb();
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    if (hadBlend) gl.disable(gl.BLEND);
+    const pr = progs.LEAK;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, leakRT.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(pr.prog);
+    gl.uniform2f(U(pr, "u_res"), w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, inTex);
+    gl.uniform1i(U(pr, "u_tex"), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, leakFieldTex);
+    gl.uniform1i(U(pr, "u_leakTex"), 1);
+    gl.uniform3f(U(pr, "u_fogRgb"), fog[0], fog[1], fog[2]);
+    gl.uniform1f(U(pr, "u_strength"), effStrength);
+    gl.uniform1f(U(pr, "u_linearize"), isLinear ? 0 : 1);
+    gl.uniform1f(U(pr, "u_delinearize"), outDelinearize ? 1 : 0);
+    drawQuad();
+    if (hadBlend) gl.enable(gl.BLEND);
+    return leakRT;
+  }
+
+  // src/gl/film_presets.js
+  var FILM_STOCK_NAMES = [
+    "off",
+    "vision3_250d",
+    "vision3_500t",
+    "pilot_16mm_pro",
+    "kodak_2383_warm"
+  ];
+  var FILM_PRESETS = {
+    vision3_250d: {
+      hdr_boost: 0.45,
+      mtf: 0.14,
+      hal_thresh: 0.58,
+      hal_strength: 0.24,
+      warmth: 0.18,
+      toe: 2e-3,
+      vignette: 0.11,
+      grain_amp: 0.022,
+      grain_size: 0.92,
+      grain_chroma: 0.24,
+      black_guard: 1
+    },
+    vision3_500t: {
+      hdr_boost: 0.6,
+      mtf: 0.2,
+      hal_thresh: 0.48,
+      hal_strength: 0.36,
+      warmth: 0.24,
+      toe: 3e-3,
+      vignette: 0.13,
+      grain_amp: 0.028,
+      grain_size: 1.05,
+      grain_chroma: 0.26,
+      black_guard: 1
+    },
+    pilot_16mm_pro: {
+      hdr_boost: 0.72,
+      mtf: 0.28,
+      hal_thresh: 0.44,
+      hal_strength: 0.44,
+      warmth: 0.26,
+      toe: 45e-4,
+      vignette: 0.16,
+      grain_amp: 0.036,
+      grain_size: 1.35,
+      grain_chroma: 0.28,
+      black_guard: 1
+    },
+    kodak_2383_warm: {
+      hdr_boost: 0.5,
+      mtf: 0.12,
+      hal_thresh: 0.54,
+      hal_strength: 0.28,
+      warmth: 0.36,
+      toe: 25e-4,
+      vignette: 0.14,
+      grain_amp: 0.024,
+      grain_size: 0.95,
+      grain_chroma: 0.22,
+      black_guard: 1
+    }
+  };
+  function resolveFilmPreset(stockIndex, overrides = null) {
+    const idx = Math.round(Number(stockIndex) || 0);
+    const name = FILM_STOCK_NAMES[idx] || "off";
+    const base = FILM_PRESETS[name] ? { ...FILM_PRESETS[name], name } : {
+      name: "off",
+      hdr_boost: 0,
+      mtf: 0,
+      hal_thresh: 0.55,
+      hal_strength: 0,
+      warmth: 0,
+      toe: 0,
+      vignette: 0,
+      grain_amp: 0,
+      grain_size: 1,
+      grain_chroma: 0.25,
+      black_guard: 1
+    };
+    if (overrides && typeof overrides === "object") {
+      for (const [k, v] of Object.entries(overrides)) {
+        if (v !== void 0 && v !== null && k in base && k !== "name") base[k] = Number(v);
+      }
+    }
+    return base;
+  }
+
+  // src/gl/film_pass.js
+  var fboPool = null;
+  var filmOverrides = null;
+  var filmFrameIdxOverride = null;
+  function setFilmOverrides(ov) {
+    filmOverrides = ov ? { ...ov } : null;
+  }
+  function setFilmFrameIndex(idx) {
+    filmFrameIdxOverride = idx === null || idx === void 0 ? null : Number(idx);
+  }
+  function freeFilmTargets() {
+    if (!fboPool) return;
+    for (const k of Object.keys(fboPool.fbos)) freeRT(fboPool.fbos[k]);
+    fboPool = null;
+  }
+  registerTargetCleaner(freeFilmTargets);
+  function makeFilmRT(w, h) {
+    const gl = getGL();
+    if (!gl || !hasFloatRT()) return makeRT(w, h, false);
+    if (!gl.getExtension("OES_texture_float_linear")) return makeRT(w, h, true);
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    if (!ok) {
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(fbo);
+      return makeRT(w, h, true);
+    }
+    return { tex, fbo, w, h, float16: true };
+  }
+  function ensureFilmPool(w, h) {
+    if (fboPool && fboPool.w === w && fboPool.h === h) return fboPool;
+    freeFilmTargets();
+    const hw = Math.max(1, Math.floor(w / 2));
+    const hh = Math.max(1, Math.floor(h / 2));
+    const qw = Math.max(1, Math.floor(w / 4));
+    const qh = Math.max(1, Math.floor(h / 4));
+    const mk = (rw, rh) => makeFilmRT(rw, rh);
+    const fbos = {
+      linOrig: mk(w, h),
+      linMtf: mk(w, h),
+      hal1a: mk(w, h),
+      hal1b: mk(w, h),
+      hal2a: mk(hw, hh),
+      hal2b: mk(hw, hh),
+      hal3a: mk(qw, qh),
+      hal3b: mk(qw, qh),
+      noiseA: mk(w, h),
+      noiseB: mk(w, h),
+      out: mk(w, h)
+    };
+    for (const k of Object.keys(fbos)) {
+      if (!fbos[k]) {
+        for (const j of Object.keys(fbos)) freeRT(fbos[j]);
+        return null;
+      }
+    }
+    fboPool = { w, h, hw, hh, qw, qh, fbos };
+    return fboPool;
+  }
+  function drawGauss1D2(pr, srcTex, dstRT, dirX, dirY, sigma, radius, padMode) {
+    const gl = getGL();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fbo);
+    gl.viewport(0, 0, dstRT.w, dstRT.h);
+    gl.useProgram(pr.prog);
+    gl.uniform2f(U(pr, "u_res"), dstRT.w, dstRT.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(U(pr, "u_tex"), 0);
+    gl.uniform2f(U(pr, "u_dir"), dirX, dirY);
+    gl.uniform1f(U(pr, "u_sigma"), sigma);
+    gl.uniform1i(U(pr, "u_radius"), radius);
+    gl.uniform1i(U(pr, "u_padMode"), padMode);
+    drawQuad();
+  }
+  function resolveActiveFilmParams() {
+    const stock = Math.round(getCur("filmStock", "A") || 0);
+    const ov = filmOverrides || {};
+    const hdrOverride = getCur("filmHdrBoost", "A");
+    const mtfOverride = getCur("filmMtf", "A");
+    const halOverride = getCur("filmHalation", "A");
+    const active = stock >= 1 || hdrOverride > 1e-4 || mtfOverride > 1e-4 || halOverride > 1e-4 || Boolean(filmOverrides);
+    if (!active) return null;
+    const p = resolveFilmPreset(stock, ov);
+    if (ov.hdr_boost === void 0 && hdrOverride > 1e-4) p.hdr_boost = hdrOverride;
+    if (ov.mtf === void 0 && mtfOverride > 1e-4) p.mtf = mtfOverride;
+    if (ov.hal_strength === void 0 && halOverride > 1e-4) p.hal_strength = halOverride;
+    if (stock === 0 && !filmOverrides) {
+      p.warmth = 0;
+      p.toe = 0;
+      p.vignette = 0;
+      p.grain_amp = 0;
+    }
+    return p;
+  }
+  function runFilmPass(inTex, w, h, { isLinear = false, outLinear = false, dstRT = null } = {}) {
+    const params = resolveActiveFilmParams();
+    if (!params) return null;
+    const gl = getGL();
+    const progs = getPrograms();
+    const pool = ensureFilmPool(w, h);
+    if (!pool) return null;
+    const { fbos, hw, hh, qw, qh } = pool;
+    const scaleW = w / 1280;
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    if (hadBlend) gl.disable(gl.BLEND);
+    {
+      const pr = progs.FILM_LIN_HDR;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.linOrig.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), w, h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, inTex);
+      gl.uniform1i(U(pr, "u_src"), 0);
+      gl.uniform1f(U(pr, "u_hdrBoost"), params.hdr_boost);
+      gl.uniform1f(U(pr, "u_isLinear"), isLinear ? 1 : 0);
+      drawQuad();
+    }
+    const mtfSig = Math.max(0.35, 0.75 * scaleW);
+    const mtfRad = Math.min(6, Math.max(2, Math.ceil(3 * mtfSig)));
+    drawGauss1D2(progs.GAUSS1D, fbos.linOrig.tex, fbos.hal1a, 1 / w, 0, mtfSig, mtfRad, 0);
+    {
+      const pr = progs.FILM_MTF;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.linMtf.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), w, h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, fbos.linOrig.tex);
+      gl.uniform1i(U(pr, "u_linOrig"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, fbos.hal1a.tex);
+      gl.uniform1i(U(pr, "u_blurH"), 1);
+      gl.uniform2f(U(pr, "u_dir"), 0, 1 / h);
+      gl.uniform1f(U(pr, "u_sigma"), mtfSig);
+      gl.uniform1i(U(pr, "u_radius"), mtfRad);
+      gl.uniform1f(U(pr, "u_mtf"), params.mtf);
+      drawQuad();
+    }
+    {
+      const pr = progs.FILM_EXCITE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.hal1a.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), w, h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, fbos.linMtf.tex);
+      gl.uniform1i(U(pr, "u_lin"), 0);
+      gl.uniform1f(U(pr, "u_halThresh"), params.hal_thresh);
+      drawQuad();
+    }
+    const s1 = Math.max(1, 3 * scaleW);
+    const r1 = Math.min(48, Math.max(4, Math.ceil(3 * s1)));
+    drawGauss1D2(progs.GAUSS1D, fbos.hal1a.tex, fbos.hal1b, 1 / w, 0, s1, r1, 1);
+    drawGauss1D2(progs.GAUSS1D, fbos.hal1b.tex, fbos.hal1a, 0, 1 / h, s1, r1, 1);
+    const s2 = Math.max(1.5, 5.81 * scaleW);
+    const r2 = Math.min(48, Math.max(6, Math.ceil(3 * s2)));
+    drawGauss1D2(progs.GAUSS1D, fbos.hal1a.tex, fbos.hal2b, 1 / hw, 0, s2, r2, 1);
+    drawGauss1D2(progs.GAUSS1D, fbos.hal2b.tex, fbos.hal2a, 0, 1 / hh, s2, r2, 1);
+    const s3 = Math.max(2, 8.485 * scaleW);
+    const r3 = Math.min(48, Math.max(8, Math.ceil(3 * s3)));
+    drawGauss1D2(progs.GAUSS1D, fbos.hal2a.tex, fbos.hal3b, 1 / qw, 0, s3, r3, 1);
+    drawGauss1D2(progs.GAUSS1D, fbos.hal3b.tex, fbos.hal3a, 0, 1 / qh, s3, r3, 1);
+    if (params.grain_amp > 1e-5 && params.black_guard > 1e-5) {
+      const fIdx = filmFrameIdxOverride !== null ? filmFrameIdxOverride : Math.max(0, (state.frameNo | 0) - 1);
+      const prGen = progs.FILM_GRAIN_GEN;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos.noiseA.fbo);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(prGen.prog);
+      gl.uniform2f(U(prGen, "u_res"), w, h);
+      gl.uniform1ui(U(prGen, "u_seed"), (fIdx >>> 0) + 1 >>> 0);
+      drawQuad();
+      const gScale = scaleW * params.grain_size;
+      const sigR = Math.max(0.25, 0.72 * gScale);
+      const sigG = Math.max(0.2, 0.42 * gScale);
+      const sigB = Math.max(0.35, 1.15 * gScale);
+      const gRad = Math.min(8, Math.max(3, Math.ceil(3 * sigB)));
+      const prBlur = progs.FILM_GRAIN_BLUR;
+      const drawGB = (tex, dst, dx, dy) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(prBlur.prog);
+        gl.uniform2f(U(prBlur, "u_res"), w, h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(U(prBlur, "u_tex"), 0);
+        gl.uniform2f(U(prBlur, "u_dir"), dx, dy);
+        gl.uniform3f(U(prBlur, "u_sigmas"), sigR, sigG, sigB);
+        gl.uniform1i(U(prBlur, "u_radius"), gRad);
+        drawQuad();
+      };
+      drawGB(fbos.noiseA.tex, fbos.noiseB, 1 / w, 0);
+      drawGB(fbos.noiseB.tex, fbos.noiseA, 0, 1 / h);
+    }
+    const target = dstRT || fbos.out;
+    const prF = progs.FILM_FINAL;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.viewport(0, 0, target.w, target.h);
+    gl.useProgram(prF.prog);
+    gl.uniform2f(U(prF, "u_res"), target.w, target.h);
+    const bindUnit = (u, name, tex) => {
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(U(prF, name), u);
+    };
+    bindUnit(0, "u_lin", fbos.linMtf.tex);
+    bindUnit(1, "u_halCore", fbos.hal1a.tex);
+    bindUnit(2, "u_halMid", fbos.hal2a.tex);
+    bindUnit(3, "u_halWide", fbos.hal3a.tex);
+    bindUnit(4, "u_grainTex", fbos.noiseA.tex);
+    gl.uniform1f(U(prF, "u_halStrength"), params.hal_strength);
+    gl.uniform1f(U(prF, "u_warmth"), params.warmth);
+    gl.uniform1f(U(prF, "u_toe"), params.toe);
+    gl.uniform1f(U(prF, "u_vignette"), params.vignette);
+    gl.uniform1f(U(prF, "u_grainAmp"), params.grain_amp);
+    gl.uniform1f(U(prF, "u_grainChroma"), params.grain_chroma);
+    gl.uniform1f(U(prF, "u_blackGuard"), params.black_guard);
+    gl.uniform1f(U(prF, "u_outLinear"), outLinear ? 1 : 0);
+    drawQuad();
+    if (hadBlend) gl.enable(gl.BLEND);
+    return target;
+  }
+
   // src/gl/renderer.js
   var FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
   var LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -7988,6 +9800,15 @@ ${log}`;
   var osdBlink = 0;
   var osdPrevNow = -1;
   var headlessPaused = false;
+  var crtOverrides = null;
+  function setCrtOverrides(ov) {
+    crtOverrides = ov ? { ...ov } : null;
+  }
+  function resetTubeLagState() {
+    targets.persistInitialized = false;
+    if (targets.persistA) clearRT(targets.persistA);
+    if (targets.persistB) clearRT(targets.persistB);
+  }
   function setHeadlessPaused(on) {
     headlessPaused = Boolean(on);
   }
@@ -8322,7 +10143,10 @@ ${log}`;
       runPass(progs.DCT, inTex, tmp.fbo, state.procW, state.procH, (pr) => gl.uniform1f(U(pr, "u_axis"), 0), ch);
       return runPass(progs.DCT, tmp.tex, dstRT.fbo, state.procW, state.procH, (pr) => gl.uniform1f(U(pr, "u_axis"), 1), ch);
     }
-    if (id === "sig") return runPass(progs.SIG, inTex, dstRT.fbo, state.procW, state.procH, (pr) => sigExtras(pr, now, ch), ch);
+    if (id === "sig") {
+      if (getCur("sigModel", ch) >= 0.5) return runTapePass(inTex, dstRT, now, ch);
+      return runPass(progs.SIG, inTex, dstRT.fbo, state.procW, state.procH, (pr) => sigExtras(pr, now, ch), ch);
+    }
     if (id === "col") return runPass(progs.COL, inTex, dstRT.fbo, state.procW, state.procH, (pr) => colExtras(pr, now, ch), ch);
     if (id === "glitch") return runPass(progs.GLITCH, inTex, dstRT.fbo, state.procW, state.procH, (pr) => {
       gl.uniform1f(U(pr, "u_time"), now);
@@ -8868,12 +10692,93 @@ ${log}`;
       if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
     }
     const activeOut16 = useOut16 && targets.out16 ? targets.out16 : null;
-    const wantPersist = mCur.phosphor > 3e-3;
+    let curIsLinear = state.workingSpace === "linear16f";
+    let filmDone = false;
+    const useTubeLag = mCur.tubeLagModel >= 0.5;
+    let crtP = crtParamsFromStrength(mCur.crtDynConv || 0, canvas.width);
+    if (useTubeLag && !(mCur.crtDynConv > 1e-3) && !(crtOverrides && crtOverrides.rho_rgb)) {
+      crtP = {
+        ...crtP,
+        rho_rgb: DEFAULT_TUBE_RHO.map((r) => mCur.phosphor > 3e-3 ? r * mCur.phosphor : r)
+      };
+    }
+    if (mCur.crtDynConv > 1e-3 && !useTubeLag && (!crtOverrides || crtOverrides.halo === void 0)) {
+      crtP = { ...crtP, halo: 0 };
+    }
+    if (crtOverrides) {
+      crtP = { ...crtP, ...crtOverrides };
+    }
+    if (useTubeLag) {
+      ensureShared("persistA");
+      ensureShared("persistB");
+      if (targets.persistA && targets.persistB) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
+        gl.viewport(0, 0, state.procW, state.procH);
+        gl.useProgram(progs.PHOS.prog);
+        gl.uniform2f(U(progs.PHOS, "u_res"), state.procW, state.procH);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, outTex);
+        gl.uniform1i(U(progs.PHOS, "u_cur"), 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
+        gl.uniform1i(U(progs.PHOS, "u_prev"), 1);
+        setParamUniforms(progs.PHOS, "A");
+        gl.uniform1f(U(progs.PHOS, "u_tubeLagModel"), 1);
+        gl.uniform1f(U(progs.PHOS, "u_linearInput"), curIsLinear ? 1 : 0);
+        gl.uniform1f(U(progs.PHOS, "u_tubeInit"), targets.persistInitialized ? 0 : 1);
+        gl.uniform3f(U(progs.PHOS, "u_rhoRgb"), crtP.rho_rgb[0], crtP.rho_rgb[1], crtP.rho_rgb[2]);
+        drawQuad();
+        const t = targets.persistA;
+        targets.persistA = targets.persistB;
+        targets.persistB = t;
+        targets.persistInitialized = true;
+        outTex = targets.persistA.tex;
+        curIsLinear = true;
+      }
+    }
+    if (mCur.lensPsfModel >= 0.5) {
+      const discRes = runDiscPsfPass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outDelinearize: false });
+      if (discRes) {
+        outTex = discRes.tex;
+        curIsLinear = true;
+      }
+      const glareRes = runGlarePass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outDelinearize: false });
+      if (glareRes) {
+        outTex = glareRes.tex;
+        curIsLinear = true;
+      }
+    }
+    if (mCur.leakModel >= 0.5) {
+      const leakRes = runLeakPass(outTex, state.procW, state.procH, now, { isLinear: curIsLinear, outDelinearize: false });
+      if (leakRes) {
+        outTex = leakRes.tex;
+        curIsLinear = true;
+      }
+    }
+    const wantRawLinearOut = state.workingSpace === "linear16f" && !state.linearOdt;
+    const filmRes = runFilmPass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outLinear: wantRawLinearOut });
+    if (filmRes) {
+      outTex = filmRes.tex;
+      curIsLinear = wantRawLinearOut;
+      filmDone = !wantRawLinearOut;
+    }
+    const wantPersist = !useTubeLag && mCur.phosphor > 3e-3;
     if (wantPersist) {
       ensureShared("persistA");
       ensureShared("persistB");
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, activeOut16 ? activeOut16.fbo : null);
+    const wantCrtHalo = !filmDone && !wantRawLinearOut && crtP.halo > 1e-4 && crtP.halo_sigma_px > 1e-4;
+    let crtTargetFbo = activeOut16 ? activeOut16.fbo : null;
+    if (!activeOut16 && wantCrtHalo) {
+      const wantF16 = hasFloatRT();
+      if (targets.crtHaloRT && (targets.crtHaloRT.w !== canvas.width || targets.crtHaloRT.h !== canvas.height || targets.crtHaloRT.float16 !== wantF16)) {
+        freeRT(targets.crtHaloRT);
+        targets.crtHaloRT = null;
+      }
+      if (!targets.crtHaloRT) targets.crtHaloRT = makeRT(canvas.width, canvas.height, wantF16);
+      if (targets.crtHaloRT) crtTargetFbo = targets.crtHaloRT.fbo;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, crtTargetFbo);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(progs.CRT.prog);
     gl.uniform2f(U(progs.CRT, "u_res"), canvas.width, canvas.height);
@@ -8899,7 +10804,37 @@ ${log}`;
     gl.uniform1f(U(progs.CRT, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
     gl.uniform1f(U(progs.CRT, "u_linearOdt"), state.linearOdt ? 1 : 0);
     setParamUniforms(progs.CRT, "A");
+    const hasConv = mCur.crtDynConv > 1e-3 || Boolean(crtOverrides && (crtOverrides.static_px || crtOverrides.dynamic_px));
+    const physActive = useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5 || filmDone || hasConv || CHANNELS2.some((c) => state.liveNow[c] && getCur("sigModel", c) >= 0.5);
+    gl.uniform1f(U(progs.CRT, "u_crtDynConv"), hasConv ? Math.max(mCur.crtDynConv || 0, 1) : 0);
+    gl.uniform1f(U(progs.CRT, "u_filmDone"), filmDone ? 1 : 0);
+    gl.uniform1f(U(progs.CRT, "u_texIsLinear"), curIsLinear ? 1 : 0);
+    gl.uniform1f(U(progs.CRT, "u_physActive"), physActive ? 1 : 0);
+    gl.uniform2f(U(progs.CRT, "u_crtStaticR"), crtP.static_px[0][0], crtP.static_px[0][1]);
+    gl.uniform2f(U(progs.CRT, "u_crtStaticB"), crtP.static_px[2][0], crtP.static_px[2][1]);
+    gl.uniform2f(U(progs.CRT, "u_crtDynR"), crtP.dynamic_px[0][0], crtP.dynamic_px[0][1]);
+    gl.uniform2f(U(progs.CRT, "u_crtDynB"), crtP.dynamic_px[2][0], crtP.dynamic_px[2][1]);
     drawQuad();
+    if (wantCrtHalo) {
+      const srcHalo = activeOut16 || targets.crtHaloRT;
+      if (srcHalo) {
+        const haloRes = runPsfMixPass(
+          srcHalo.tex,
+          canvas.width,
+          canvas.height,
+          [[1 - crtP.halo, 0], [crtP.halo, crtP.halo_sigma_px]],
+          { isLinear: false, outDelinearize: true }
+        );
+        if (haloRes) {
+          const dstFbo = activeOut16 ? activeOut16.fbo : null;
+          runPass(progs.COPY, haloRes.tex, dstFbo, canvas.width, canvas.height, null, "A");
+        } else if (!activeOut16) {
+          runPass(progs.COPY, srcHalo.tex, null, canvas.width, canvas.height, null, "A");
+        }
+      } else if (!activeOut16) {
+        runPass(progs.COPY, outTex, null, canvas.width, canvas.height, null, "A");
+      }
+    }
     const moshActive = mCur.moshAmt >= 3e-3;
     if (!sw.moshRecycle) {
       if (activeOut16 && moshActive) runPass(progs.COPY, activeOut16.tex, null, canvas.width, canvas.height, null, "A");
@@ -8911,6 +10846,7 @@ ${log}`;
       hooks.moshPush();
     }
     if (wantPersist) {
+      targets.persistInitialized = false;
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
       gl.viewport(0, 0, state.procW, state.procH);
       gl.useProgram(progs.PHOS.prog);
@@ -8922,6 +10858,7 @@ ${log}`;
       gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
       gl.uniform1i(U(progs.PHOS, "u_prev"), 1);
       setParamUniforms(progs.PHOS, "A");
+      gl.uniform1f(U(progs.PHOS, "u_tubeLagModel"), 0);
       drawQuad();
       const t = targets.persistA;
       targets.persistA = targets.persistB;
@@ -8929,6 +10866,20 @@ ${log}`;
     }
     if (sw.rescanMode) {
       gl.useProgram(progs.CRT.prog);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, targets.persistA ? targets.persistA.tex : targets.blackTex);
+      gl.uniform1i(U(progs.CRT, "u_persist"), 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, osdTex);
+      gl.uniform1i(U(progs.CRT, "u_osd"), 2);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+      gl.uniform1i(U(progs.CRT, "u_probeT"), 3);
+      gl.uniform1f(U(progs.CRT, "u_filmDone"), 0);
+      gl.uniform1f(U(progs.CRT, "u_texIsLinear"), state.workingSpace === "linear16f" ? 1 : 0);
+      gl.uniform1f(U(progs.CRT, "u_crtDynConv"), 0);
+      gl.uniform1f(U(progs.CRT, "u_hasPersist"), 0);
+      gl.uniform1f(U(progs.CRT, "u_physActive"), 0);
       for (const ch of CHANNELS2) {
         if (!state.liveNow[ch] || !targets.chanRT[ch].allocated) continue;
         gl.bindFramebuffer(gl.FRAMEBUFFER, targets.chanRT[ch].crt.fbo);
@@ -17583,6 +19534,14 @@ ${log}`;
     moshStop();
     setSyncSeed(null);
     setRuntimeSeed(null);
+    setSyncModelOverrides(null);
+    setTapeOverrides2(null);
+    setFilmOverrides(null);
+    setFilmFrameIndex(null);
+    setGlareComponents(null);
+    setLeakOverrides(null);
+    setCrtOverrides(null);
+    resetTubeLagState();
     _seededRng = null;
     _readF32 = null;
     _readF32Flip = null;
@@ -18149,6 +20108,7 @@ ${log}`;
       },
       flush: () => {
         flushBuffers();
+        resetTubeLagState();
         if (getSyncSeed() !== null) {
           resetSyncState();
           resetRuntimeRng();
@@ -18158,6 +20118,7 @@ ${log}`;
       },
       resetEngine: () => {
         hooks.engineReset();
+        resetTubeLagState();
         if (getSyncSeed() !== null) {
           resetSyncState();
           resetRuntimeRng();
@@ -18469,6 +20430,36 @@ ${log}`;
       validateAutomate: (a) => validateAutomateMap(a),
       offlineRender: (o) => offlineRender({ skipPicker: true, ...o || {} }),
       lastRenderStats: () => ({ ...getLastOfflineStats() }),
+      mediaphys: {
+        setTapeOverrides: setTapeOverrides2,
+        setSyncOverrides: setSyncModelOverrides,
+        setFilmOverrides,
+        setFilmFrameIndex,
+        setGlareComponents,
+        setLeakOverrides,
+        setCrtOverrides,
+        resetTubeLag: resetTubeLagState,
+        tapeParamsFromWear,
+        buildTapeKernels,
+        rippleEnvelope,
+        timeBaseErrorUs,
+        resolveEffectiveTapeParams,
+        FILM_STOCK_NAMES,
+        FILM_PRESETS,
+        resolveFilmPreset,
+        resolveActiveFilmParams,
+        cocDiameterPx,
+        buildDiscPsf,
+        validatePsfMix,
+        crtParamsFromStrength,
+        prerollFrames,
+        backsideFogRgb,
+        frontsideFogRgb,
+        edgeLeakField,
+        perforationLeakField,
+        transportStreak,
+        rolloutSchedule
+      },
       /* Clean internal test inspection API for browser integration tests (tests/app.test.mjs). */
       _test: {
         state,

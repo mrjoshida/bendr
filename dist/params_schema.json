@@ -3319,6 +3319,15 @@
       "default": 0.05
     },
     {
+      "id": "sigModel",
+      "label": "SIG MODEL",
+      "section": "signal",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
       "id": "hWobble",
       "label": "H WOBBLE",
       "section": "sync",
@@ -3587,6 +3596,24 @@
       "min": 1,
       "max": 12,
       "default": 1
+    },
+    {
+      "id": "tapeWear",
+      "label": "TAPE WEAR",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "rippleBurst",
+      "label": "RIPPLE BURST",
+      "section": "vhs",
+      "scope": "channel",
+      "min": 0,
+      "max": 1,
+      "default": 0
     },
     {
       "id": "rGain",
@@ -4165,6 +4192,87 @@
       "default": 0.66
     },
     {
+      "id": "filmStock",
+      "label": "FILM STOCK",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 4,
+      "default": 0
+    },
+    {
+      "id": "filmHdrBoost",
+      "label": "FILM HDR",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "filmMtf",
+      "label": "FILM MTF",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "filmHalation",
+      "label": "FILM HALATION",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "tubeLagModel",
+      "label": "TUBE LAG",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "crtDynConv",
+      "label": "CRT CONV",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 2,
+      "default": 0
+    },
+    {
+      "id": "lensPsfModel",
+      "label": "LENS PSF",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "cocPx",
+      "label": "COC DIAM",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 150,
+      "default": 0
+    },
+    {
+      "id": "glareVeil",
+      "label": "GLARE VEIL",
+      "section": "crt",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
       "id": "letterbox",
       "label": "LETTERBOX",
       "section": "overlay",
@@ -4307,6 +4415,42 @@
       "min": 0,
       "max": 1,
       "default": 0.05
+    },
+    {
+      "id": "leakModel",
+      "label": "LEAK MODEL",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "leakSide",
+      "label": "LEAK SIDE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 3,
+      "default": 0
+    },
+    {
+      "id": "leakPhase",
+      "label": "LEAK PHASE",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 100,
+      "default": 0
+    },
+    {
+      "id": "leakPerfs",
+      "label": "LEAK PERFS",
+      "section": "overlay",
+      "scope": "master",
+      "min": 0,
+      "max": 1,
+      "default": 0
     },
     {
       "id": "gateWeave",

@@ -7,10 +7,18 @@ import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
 import { getCanvas, getGL, getPrograms, hasFloatRT, getMaxTex } from "../gl/context.js";
 import { targets, allocRTs, ensureChanRT, clearRT, flushBuffers, setProcRes, makeSrcTex } from "../gl/targets.js";
-import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
+import { setSyncSeed, getSyncSeed, resetSyncState, setSyncModelOverrides } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
-import { renderFrame, runPass, setHeadlessPaused, resetOsdState } from "../gl/renderer.js";
+import { renderFrame, runPass, setHeadlessPaused, resetOsdState, setCrtOverrides, resetTubeLagState } from "../gl/renderer.js";
 import { uploadRawFrame, uploadRawToRT, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
+import { setTapeOverrides, resolveEffectiveTapeParams } from "../gl/tape_pass.js";
+import { tapeParamsFromWear, buildTapeKernels, rippleEnvelope, timeBaseErrorUs } from "../gl/tape_model.js";
+import { setFilmOverrides, setFilmFrameIndex, resolveActiveFilmParams } from "../gl/film_pass.js";
+import { FILM_STOCK_NAMES, FILM_PRESETS, resolveFilmPreset } from "../gl/film_presets.js";
+import { setGlareComponents } from "../gl/lens_pass.js";
+import { cocDiameterPx, buildDiscPsf, validatePsfMix, crtParamsFromStrength, prerollFrames } from "../gl/lens_model.js";
+import { setLeakOverrides } from "../gl/exposure_pass.js";
+import { backsideFogRgb, frontsideFogRgb, edgeLeakField, perforationLeakField, transportStreak, rolloutSchedule } from "../gl/exposure_model.js";
 import { audioCfg, audioState } from "../audio/engine.js";
 import { stemsState } from "../audio/stems.js";
 import { modState, defaultMods, mkLfo, mkMacro, modById, rebuildMODSRC } from "../audio/mod_engine.js";
@@ -146,6 +154,14 @@ function resetFullState() {
   moshStop();
   setSyncSeed(null);
   setRuntimeSeed(null);
+  setSyncModelOverrides(null);
+  setTapeOverrides(null);
+  setFilmOverrides(null);
+  setFilmFrameIndex(null);
+  setGlareComponents(null);
+  setLeakOverrides(null);
+  setCrtOverrides(null);
+  resetTubeLagState();
   _seededRng = null;
   _readF32 = null;
   _readF32Flip = null;
@@ -633,6 +649,7 @@ export function createHeadlessBridge() {
     },
     flush: () => {
       flushBuffers();
+      resetTubeLagState();
       if (getSyncSeed() !== null) {
         resetSyncState();
         resetRuntimeRng();
@@ -642,6 +659,7 @@ export function createHeadlessBridge() {
     },
     resetEngine: () => {
       hooks.engineReset();
+      resetTubeLagState();
       if (getSyncSeed() !== null) {
         resetSyncState();
         resetRuntimeRng();
@@ -947,6 +965,36 @@ export function createHeadlessBridge() {
     validateAutomate: (a) => validateAutomateMap(a),
     offlineRender: (o) => offlineRender({ skipPicker: true, ...(o || {}) }),
     lastRenderStats: () => ({ ...getLastOfflineStats() }),
+    mediaphys: {
+      setTapeOverrides,
+      setSyncOverrides: setSyncModelOverrides,
+      setFilmOverrides,
+      setFilmFrameIndex,
+      setGlareComponents,
+      setLeakOverrides,
+      setCrtOverrides,
+      resetTubeLag: resetTubeLagState,
+      tapeParamsFromWear,
+      buildTapeKernels,
+      rippleEnvelope,
+      timeBaseErrorUs,
+      resolveEffectiveTapeParams,
+      FILM_STOCK_NAMES,
+      FILM_PRESETS,
+      resolveFilmPreset,
+      resolveActiveFilmParams,
+      cocDiameterPx,
+      buildDiscPsf,
+      validatePsfMix,
+      crtParamsFromStrength,
+      prerollFrames,
+      backsideFogRgb,
+      frontsideFogRgb,
+      edgeLeakField,
+      perforationLeakField,
+      transportStreak,
+      rolloutSchedule,
+    },
 
     /* Clean internal test inspection API for browser integration tests (tests/app.test.mjs). */
     _test: {

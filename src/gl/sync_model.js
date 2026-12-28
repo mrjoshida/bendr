@@ -4,11 +4,21 @@ import { createPrng } from "../core/prng.js";
 import { state, getCur } from "../core/state.js";
 import { getGL } from "./context.js";
 import { SROWS, SCHAN, targets } from "./targets.js";
+import {
+  NTSC_ACTIVE_LINE_US, NTSC_VISIBLE_FIELD_LINES, NTSC_LINE_PERIOD_S,
+  DEFAULT_TAPE_PARAMS, tapeParamsFromWear, wowWaveformUs, timeBaseErrorUs, getTapeOverrides,
+} from "./tape_model.js";
 
 const SNC = 25;
 export const syncState = {};
 export const dispData = new Float32Array(SROWS * SCHAN * 4);
 let syncSeed = null;
+let syncOverrides = null;
+const tauScratch = new Float64Array(SROWS);
+
+export function setSyncModelOverrides(ov) {
+  syncOverrides = ov ? { ...ov } : null;
+}
 
 function makeChannelRng(ci) {
   if (syncSeed === null) return Math.random;
@@ -54,10 +64,75 @@ export function getSyncSeed() {
 
 export function resetSyncState(ch) {
   if (ch) delete syncState[ch];
-  else for (const k in syncState) delete syncState[k];
+  else {
+    for (const k in syncState) delete syncState[k];
+  }
+}
+
+function updatePhysicalSyncChannel(ch, ci, t, gen = 0) {
+  const wear = getCur("tapeWear", ch) || 0;
+  const rippleBurst = getCur("rippleBurst", ch) || 0;
+  const ov = getTapeOverrides();
+  const p = wear > 0 ? tapeParamsFromWear(wear) : { ...DEFAULT_TAPE_PARAMS, ...tapeParamsFromWear(0) };
+  if (rippleBurst > 0.001 && (!ov || ov.ripple_us === undefined)) {
+    p.ripple_us = Math.max(Number(p.ripple_us) || 0, rippleBurst * 0.6);
+  }
+  if (ov) Object.assign(p, ov);
+
+  const seedBase = (syncSeed ?? 1) >>> 0;
+  const frameId = state.frameNo >>> 0;
+  const g = gen | 0;
+  const tBase = (syncOverrides && syncOverrides.t_s !== undefined) ? Number(syncOverrides.t_s) : Math.max(0, t - 100);
+  const phase = (p.phase !== undefined) ? Number(p.phase) : (frameId * 0.5);
+  const rpl = SROWS / NTSC_VISIBLE_FIELD_LINES;
+  const wow = wowWaveformUs(SROWS, rpl, p.tbe_wow_us, seedBase ^ (ci * 131), phase, g);
+  const jitRng = p.tbe_jitter_us
+    ? createPrng((seedBase ^ 0x4A177E52 ^ Math.imul(frameId + 1, 0x9E3779B1) ^ Math.imul(ci + 1, 0x85EBCA6B) ^ Math.imul(g + 1, 0xC2B2AE35)) >>> 0)
+    : null;
+  const skewDecay = Math.max(1e-6, Number(p.skew_decay_lines) || 12.0);
+  const hsLines = Number(p.head_switch_lines) || 7;
+  const hsUs = Number(p.head_switch_us) || 0;
+
+  let flutter = null;
+  if ((Number(p.sway_us) || 0) !== 0 || (Number(p.ripple_us) || 0) !== 0) {
+    for (let r = 0; r < SROWS; r++) {
+      const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+      tauScratch[r] = tBase + lineTop * NTSC_LINE_PERIOD_S;
+    }
+    flutter = timeBaseErrorUs(tauScratch, p, (seedBase + Math.imul(g, 1000003)) >>> 0, syncOverrides?.rippleEvents ?? null);
+  }
+
+  const off = ci * SROWS * 4;
+  for (let r = 0; r < SROWS; r++) {
+    const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+    let dxUs = wow[r];
+    if (jitRng) dxUs += gaussR(jitRng) * (Number(p.tbe_jitter_us) || 0);
+    if (p.skew_us) dxUs += Number(p.skew_us) * Math.exp(-lineTop / skewDecay);
+    if (hsUs !== 0 && (NTSC_VISIBLE_FIELD_LINES - lineTop) <= hsLines) dxUs += hsUs;
+    if (flutter) dxUs += flutter[r];
+    const o = off + r * 4;
+    dispData[o] = dxUs / NTSC_ACTIVE_LINE_US;
+    dispData[o + 1] = 1;
+    dispData[o + 2] = 0;
+    dispData[o + 3] = 0;
+  }
+}
+
+export function uploadPhysicalSyncGen(ch, ci, t, gen) {
+  updatePhysicalSyncChannel(ch, ci, t, gen);
+  const gl = getGL();
+  if (!gl || !targets.dispTex) return;
+  const off = ci * SROWS * 4;
+  gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, ci, SROWS, 1, gl.RGBA, gl.FLOAT, dispData.subarray(off, off + SROWS * 4));
 }
 
 export function updateSyncChannel(ch, ci, dt, t) {
+  const sigModel = getCur("sigModel", ch) || 0;
+  if (sigModel >= 0.5) {
+    updatePhysicalSyncChannel(ch, ci, t, 0);
+    return;
+  }
   if (!syncState[ch]) syncState[ch] = newSyncState(ci);
   const S = syncState[ch];
   const rng = S.rng || Math.random;
@@ -160,6 +235,16 @@ export function updateSyncChannel(ch, ci, dt, t) {
     dispData[o + 1] = gn;
     dispData[o + 2] = ng;
     dispData[o + 3] = Math.min(1, hf);
+  }
+  const rippleBurst = getCur("rippleBurst", ch) || 0;
+  if (rippleBurst > 0.001) {
+    const tBase = (syncOverrides && syncOverrides.t_s !== undefined) ? Number(syncOverrides.t_s) : Math.max(0, t - 100);
+    for (let r = 0; r < SROWS; r++) {
+      const lineTop = (SROWS - 1 - r) * (NTSC_VISIBLE_FIELD_LINES / (SROWS - 1));
+      tauScratch[r] = tBase + lineTop * NTSC_LINE_PERIOD_S;
+    }
+    const fl = timeBaseErrorUs(tauScratch, { ripple_us: rippleBurst * 0.6 }, (syncSeed ?? 1) >>> 0, syncOverrides?.rippleEvents ?? null);
+    for (let r = 0; r < SROWS; r++) dispData[off + r * 4] += fl[r] / NTSC_ACTIVE_LINE_US;
   }
 }
 

@@ -26,6 +26,17 @@ import FS_TILE_RAW from "./shaders/tile.frag.glsl";
 import FS_GRADE_RAW from "./shaders/grade.frag.glsl";
 import FS_UNPACK16_RAW from "./shaders/unpack16.frag.glsl";
 import FS_UNPACK_F32P_RAW from "./shaders/unpack_f32p.frag.glsl";
+import FS_GAUSS1D_RAW from "./shaders/gauss1d.frag.glsl";
+import FS_FILM_LIN_HDR_RAW from "./shaders/film_lin_hdr.frag.glsl";
+import FS_FILM_MTF_RAW from "./shaders/film_mtf.frag.glsl";
+import FS_FILM_EXCITE_RAW from "./shaders/film_excite.frag.glsl";
+import FS_FILM_GRAIN_GEN_RAW from "./shaders/film_grain_gen.frag.glsl";
+import FS_FILM_GRAIN_BLUR_RAW from "./shaders/film_grain_blur.frag.glsl";
+import FS_FILM_FINAL_RAW from "./shaders/film.frag.glsl";
+import FS_TAPE_RAW from "./shaders/tape.frag.glsl";
+import FS_DISC_PSF_RAW from "./shaders/disc_psf.frag.glsl";
+import FS_PSF_MIX_RAW from "./shaders/psf_mix.frag.glsl";
+import FS_LEAK_RAW from "./shaders/leak.frag.glsl";
 
 export const VS = VS_RAW;
 export const COMMON = COMMON_RAW;
@@ -54,6 +65,17 @@ export const FS_TILE = COMMON + FS_TILE_RAW;
 export const FS_GRADE = COMMON + FS_GRADE_RAW;
 export const FS_UNPACK16 = FS_UNPACK16_RAW;
 export const FS_UNPACK_F32P = FS_UNPACK_F32P_RAW;
+export const FS_GAUSS1D = COMMON + FS_GAUSS1D_RAW;
+export const FS_FILM_LIN_HDR = COMMON + FS_FILM_LIN_HDR_RAW;
+export const FS_FILM_MTF = COMMON + FS_FILM_MTF_RAW;
+export const FS_FILM_EXCITE = COMMON + FS_FILM_EXCITE_RAW;
+export const FS_FILM_GRAIN_GEN = COMMON + FS_FILM_GRAIN_GEN_RAW;
+export const FS_FILM_GRAIN_BLUR = COMMON + FS_FILM_GRAIN_BLUR_RAW;
+export const FS_FILM_FINAL = COMMON + FS_FILM_FINAL_RAW;
+export const FS_TAPE = COMMON + FS_TAPE_RAW;
+export const FS_DISC_PSF = COMMON + FS_DISC_PSF_RAW;
+export const FS_PSF_MIX = COMMON + FS_PSF_MIX_RAW;
+export const FS_LEAK = COMMON + FS_LEAK_RAW;
 
 export const SHADER_FILES = {
   "VS": "quad.vert.glsl",
@@ -82,5 +104,16 @@ export const SHADER_FILES = {
   "FS_TILE": "tile.frag.glsl",
   "FS_GRADE": "grade.frag.glsl",
   "FS_UNPACK16": "unpack16.frag.glsl",
-  "FS_UNPACK_F32P": "unpack_f32p.frag.glsl"
+  "FS_UNPACK_F32P": "unpack_f32p.frag.glsl",
+  "FS_GAUSS1D": "gauss1d.frag.glsl",
+  "FS_FILM_LIN_HDR": "film_lin_hdr.frag.glsl",
+  "FS_FILM_MTF": "film_mtf.frag.glsl",
+  "FS_FILM_EXCITE": "film_excite.frag.glsl",
+  "FS_FILM_GRAIN_GEN": "film_grain_gen.frag.glsl",
+  "FS_FILM_GRAIN_BLUR": "film_grain_blur.frag.glsl",
+  "FS_FILM_FINAL": "film.frag.glsl",
+  "FS_TAPE": "tape.frag.glsl",
+  "FS_DISC_PSF": "disc_psf.frag.glsl",
+  "FS_PSF_MIX": "psf_mix.frag.glsl",
+  "FS_LEAK": "leak.frag.glsl"
 };
