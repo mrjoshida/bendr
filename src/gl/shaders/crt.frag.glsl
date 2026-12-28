@@ -175,7 +175,9 @@ void main(){
          returning the edge pixel again and stacking it into a bright rim */
       float inb = step(0.0,tp.x)*step(tp.x,1.0)*step(0.0,tp.y)*step(tp.y,1.0);
       float w = inb/(1.0+r*1.4);
-      blur += texture(u_tex, clamp(tp,0.0,1.0)).rgb*w; wsum += w;
+      vec3 bt = texture(u_tex, clamp(tp,0.0,1.0)).rgb;
+      if(alreadyOdt) bt = linearToSrgb(clamp(bt, 0.0, 1.0));
+      blur += bt*w; wsum += w;
     }
     blur = (wsum > 0.0001) ? blur/wsum : c;
     if(u_lensPsfModel < 0.5) c = mix(c, blur, u_defocus*0.85);

@@ -66,6 +66,14 @@ export function usage() {
     "  --float16               Render internal targets and pipe inputs/outputs in 16-bit / RGBA16F precision",
     "  --linear-hdr            Run pipeline in unbounded scene-linear RGBA16F workingSpace (implies --float16)",
     "  --hdr-boost <num>       Highlight expansion factor for SDR inputs under --linear-hdr (default: 0)",
+    "  --shutter-angle <deg>   Rotary shutter open angle in degrees (default: 0 = off; e.g. 180)",
+    "  --shutter-sweep <deg>   Rolling-shutter gate sweep angle in degrees (default: 0 = global shutter)",
+    "  --shutter-subframes <N> Fixed sub-frame sample count (0 = adaptive via --px-per-sample)",
+    "  --px-per-sample <num>   Adaptive shutter motion step bound in px (default: 0.35)",
+    "  --shutter-n-min <N>     Minimum adaptive shutter sub-frames (default: 4)",
+    "  --shutter-n-max <N>     Maximum adaptive shutter sub-frames (default: 64)",
+    "  --shutter-ramp <a,b>    Smoothstep pan-shutter ramp 0->angle from frame a to frame b",
+    "  --shutter-strict        Fail closed if any visible layer exceeds --shutter-n-max * --px-per-sample",
     "  --flow-prime <CH=p[,r]> Prime flow stage previous/reference frames before frame 0",
     "  --strict                Fail with non-zero exit if any frame lock error occurs",
     "  --timeout <sec>         Render timeout in seconds (default: scaled from frame count, min 240s)",
@@ -143,6 +151,8 @@ export function parseArgs(argv) {
     width: 1280, height: 960, fps: 30, duration: 4, warmup: 24,
     _explicitWidth: false, _explicitHeight: false, _explicitDuration: false,
     strict: false, float16: false, linearHdr: false, hdrBoost: 0, proresProfile: "hq", timeout: 0,
+    shutterAngle: 0, shutterSweep: 0, shutterSubframes: 0, pxPerSample: 0.35,
+    shutterNMin: 4, shutterNMax: 64, shutterRamp: null, shutterStrict: false,
     flowPrime: {},
     json: false, dryRun: false, describe: null,
     batch: null, continueOnError: false,
@@ -152,7 +162,7 @@ export function parseArgs(argv) {
   };
 
   const boolFlags = new Set([
-    "--strict", "--float16", "--linear-hdr", "--json", "--dry-run", "--continue-on-error",
+    "--strict", "--float16", "--linear-hdr", "--shutter-strict", "--json", "--dry-run", "--continue-on-error",
     "--serve", "--allow-remote", "--legacy-webcodecs",
   ]);
   const valueFlags = new Set([
@@ -160,7 +170,8 @@ export function parseArgs(argv) {
     "--source", "--text", "--font", "--text-size", "--ink", "--bg", "--param", "--automate",
     "--fcpxml-cuts", "--fcpxml-project",
     "--width", "--height", "--fps", "--duration", "--warmup", "--seed", "--timeout",
-    "--hdr-boost", "--flow-prime",
+    "--hdr-boost", "--shutter-angle", "--shutter-sweep", "--shutter-subframes",
+    "--px-per-sample", "--shutter-n-min", "--shutter-n-max", "--shutter-ramp", "--flow-prime",
     "--out", "--png", "--png-at", "--out-frames", "--out-exr", "--out-prores", "--prores-profile",
     "--export-fcp-moef", "--export-fcpxml-rig", "--fcp-name",
     "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
@@ -188,6 +199,7 @@ export function parseArgs(argv) {
       if (k === "--strict") args.strict = true;
       else if (k === "--float16") args.float16 = true;
       else if (k === "--linear-hdr") { args.linearHdr = true; args.float16 = true; }
+      else if (k === "--shutter-strict") args.shutterStrict = true;
       else if (k === "--json") args.json = true;
       else if (k === "--dry-run") args.dryRun = true;
       else if (k === "--continue-on-error") args.continueOnError = true;
@@ -248,6 +260,21 @@ export function parseArgs(argv) {
     else if (k === "--seed") args.seed = parseStrictInt(k, v);
     else if (k === "--timeout") args.timeout = parseFloat(v);
     else if (k === "--hdr-boost") args.hdrBoost = parseFloat(v);
+    else if (k === "--shutter-angle") args.shutterAngle = parseFloat(v);
+    else if (k === "--shutter-sweep") args.shutterSweep = parseFloat(v);
+    else if (k === "--shutter-subframes") args.shutterSubframes = parseStrictInt(k, v);
+    else if (k === "--px-per-sample") args.pxPerSample = parseFloat(v);
+    else if (k === "--shutter-n-min") args.shutterNMin = parseStrictInt(k, v);
+    else if (k === "--shutter-n-max") args.shutterNMax = parseStrictInt(k, v);
+    else if (k === "--shutter-ramp") {
+      const parts = v.split(",").map((x) => x.trim());
+      if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) {
+        throw new Error(`Invalid --shutter-ramp "${v}" (expected <startF,endF> non-negative integers)`);
+      }
+      const a = parseInt(parts[0], 10), b = parseInt(parts[1], 10);
+      if (b <= a) throw new Error(`Invalid --shutter-ramp "${v}" (endF must be > startF)`);
+      args.shutterRamp = [a, b];
+    }
     else if (k === "--flow-prime") {
       const eq = v.indexOf("=");
       if (eq <= 0 || eq === v.length - 1) throw new Error(`Invalid --flow-prime "${v}" (expected <A|B|C|D>=<prev>[,<ref>])`);
@@ -319,6 +346,24 @@ export function parseArgs(argv) {
     if (!Number.isFinite(args[numKey]) || (numKey !== "warmup" && numKey !== "timeout" && args[numKey] <= 0) || args[numKey] < 0) {
       throw new Error(`Invalid numeric value for --${numKey}: ${args[numKey]}`);
     }
+  }
+  if (!Number.isFinite(args.shutterAngle) || args.shutterAngle < 0) {
+    throw new Error(`Invalid --shutter-angle: ${args.shutterAngle}`);
+  }
+  if (!Number.isFinite(args.shutterSweep) || args.shutterSweep < 0) {
+    throw new Error(`Invalid --shutter-sweep: ${args.shutterSweep}`);
+  }
+  if (!Number.isInteger(args.shutterSubframes) || args.shutterSubframes < 0) {
+    throw new Error(`Invalid --shutter-subframes: ${args.shutterSubframes}`);
+  }
+  if (!Number.isFinite(args.pxPerSample) || args.pxPerSample <= 0) {
+    throw new Error(`Invalid --px-per-sample: ${args.pxPerSample}`);
+  }
+  if (!Number.isInteger(args.shutterNMin) || args.shutterNMin < 1) {
+    throw new Error(`Invalid --shutter-n-min: ${args.shutterNMin}`);
+  }
+  if (!Number.isInteger(args.shutterNMax) || args.shutterNMax < args.shutterNMin) {
+    throw new Error(`Invalid --shutter-n-max: ${args.shutterNMax} (must be >= shutterNMin=${args.shutterNMin})`);
   }
   if (args.sheetCols !== undefined && (!Number.isInteger(args.sheetCols) || args.sheetCols < 1)) {
     throw new Error(`Invalid numeric value for --sheet-cols: ${args.sheetCols}`);

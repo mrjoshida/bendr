@@ -219,6 +219,46 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
   const linearHdr = workingSpace === "linear16f" || Boolean(merged.linearHdr) || Boolean(merged.outExr);
   const float16 = Boolean(merged.float16 || merged.outProres || linearHdr);
 
+  const shObj = (merged.shutter && typeof merged.shutter === "object" && !Array.isArray(merged.shutter))
+    ? merged.shutter
+    : {};
+  const optStrictNum = (v, def, name) => {
+    if (v === undefined) return def;
+    if (v === null || v === "" || typeof v === "boolean") throw new Error(`Invalid numeric value for ${name}: ${JSON.stringify(v)}`);
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error(`Invalid numeric value for ${name}: ${JSON.stringify(v)}`);
+    return n;
+  };
+  const optStrictBool = (v, def) => {
+    if (v === undefined) return def;
+    if (typeof v === "boolean") return v;
+    if (typeof v === "string") {
+      const s = v.trim().toLowerCase();
+      if (s === "true" || s === "1" || s === "on") return true;
+      if (s === "false" || s === "0" || s === "off" || s === "") return false;
+    }
+    return Boolean(v);
+  };
+
+  let shutterRamp = null;
+  const rawRamp = merged.shutterRamp !== undefined ? merged.shutterRamp : shObj.ramp;
+  if (rawRamp !== undefined && rawRamp !== null) {
+    if (Array.isArray(rawRamp)) {
+      if (rawRamp.some((x) => x === null || x === "" || typeof x === "boolean")) {
+        throw new Error(`Invalid --shutter-ramp: ${JSON.stringify(rawRamp)}`);
+      }
+      shutterRamp = rawRamp.map(Number);
+    } else if (typeof rawRamp === "string") {
+      if (!rawRamp.trim()) throw new Error('Invalid --shutter-ramp: ""');
+      const parts = rawRamp.split(",").map((s) => s.trim());
+      if (parts.some((x) => x === "")) throw new Error(`Invalid --shutter-ramp: ${JSON.stringify(rawRamp)}`);
+      shutterRamp = parts.map(Number);
+    } else {
+      throw new Error(`Invalid --shutter-ramp: ${JSON.stringify(rawRamp)}`);
+    }
+  }
+  const extraLayers = merged.extraLayers !== undefined ? merged.extraLayers : shObj.extraLayers;
+
   return {
     id: merged.id || null,
     preset: merged.preset,
@@ -252,6 +292,15 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
     linearHdr,
     workingSpace,
     hdrBoost: merged.hdrBoost !== undefined ? Number(merged.hdrBoost) : 0,
+    shutterAngle: optStrictNum(merged.shutterAngle !== undefined ? merged.shutterAngle : shObj.angleDeg, 0, "shutterAngle"),
+    shutterSweep: optStrictNum(merged.shutterSweep !== undefined ? merged.shutterSweep : shObj.sweepDeg, 0, "shutterSweep"),
+    shutterSubframes: optStrictNum(merged.shutterSubframes !== undefined ? merged.shutterSubframes : shObj.subframes, 0, "shutterSubframes"),
+    pxPerSample: optStrictNum(merged.pxPerSample !== undefined ? merged.pxPerSample : shObj.pxPerSample, 0.35, "pxPerSample"),
+    shutterNMin: optStrictNum(merged.shutterNMin !== undefined ? merged.shutterNMin : shObj.nMin, 4, "shutterNMin"),
+    shutterNMax: optStrictNum(merged.shutterNMax !== undefined ? merged.shutterNMax : shObj.nMax, 64, "shutterNMax"),
+    shutterRamp,
+    shutterStrict: optStrictBool(merged.shutterStrict !== undefined ? merged.shutterStrict : shObj.strict, false),
+    extraLayers: extraLayers !== undefined ? extraLayers : null,
     strict: Boolean(merged.strict),
     timeout: merged.timeout !== undefined ? Number(merged.timeout) : 0,
     png: merged.png,
@@ -810,6 +859,17 @@ export class BendrWorker {
           seed: preJob.seed,
           resetEngine: true,
           strict: preJob.strict,
+          shutter: (preJob.shutterAngle > 0 || preJob.shutterSweep > 0) ? {
+            angleDeg: preJob.shutterAngle,
+            sweepDeg: preJob.shutterSweep,
+            subframes: preJob.shutterSubframes,
+            pxPerSample: preJob.pxPerSample,
+            nMin: preJob.shutterNMin,
+            nMax: preJob.shutterNMax,
+            ramp: preJob.shutterRamp,
+            strict: preJob.shutterStrict,
+            extraLayers: preJob.extraLayers || [],
+          } : null,
           outWant16: Boolean(preJob.float16),
           outFormat,
           flowPrimes,
@@ -907,6 +967,7 @@ export class BendrWorker {
       workingSpace: initInfo.workingSpace,
       seed: preJob.seed ?? null,
       flushes: timelineResult && timelineResult.stats ? (timelineResult.stats.flushes || 0) : validated.resolved.flushes,
+      shutter: timelineResult && timelineResult.stats ? (timelineResult.stats.shutter || null) : null,
       elapsedMs,
       fpsEffective: totalFrames > 0 && elapsedMs > 0 ? +((totalFrames * 1000) / elapsedMs).toFixed(2) : null,
       inputs: inputStats,

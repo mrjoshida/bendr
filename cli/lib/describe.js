@@ -21,6 +21,7 @@ export const CLI_CAPABILITIES = {
   mp4: true,
   pngSequence: ["8bit", "16bit"],
   exrSequence: true,
+  shutterIntegration: true,
   pipedInputs: ["video", "prores", "image-sequence", "still", "exr"],
   batch: true,
   serve: true,
@@ -395,6 +396,82 @@ export function validateJobSpec(job, opts = {}) {
   if (!Number.isFinite(hdrBoost) || hdrBoost < 0) {
     throw new Error(`Invalid --hdr-boost value: ${job.hdrBoost}`);
   }
+  const shutterAngle = job.shutterAngle !== undefined ? Number(job.shutterAngle) : 0;
+  const shutterSweep = job.shutterSweep !== undefined ? Number(job.shutterSweep) : 0;
+  const shutterSubframes = job.shutterSubframes !== undefined ? Number(job.shutterSubframes) : 0;
+  const pxPerSample = job.pxPerSample !== undefined ? Number(job.pxPerSample) : 0.35;
+  const shutterNMin = job.shutterNMin !== undefined ? Number(job.shutterNMin) : 4;
+  const shutterNMax = job.shutterNMax !== undefined ? Number(job.shutterNMax) : 64;
+  const shutterRamp = job.shutterRamp || null;
+  if (!Number.isFinite(shutterAngle) || shutterAngle < 0) {
+    throw new Error(`Invalid --shutter-angle value: ${job.shutterAngle}`);
+  }
+  if (!Number.isFinite(shutterSweep) || shutterSweep < 0) {
+    throw new Error(`Invalid --shutter-sweep value: ${job.shutterSweep}`);
+  }
+  if (!Number.isInteger(shutterSubframes) || shutterSubframes < 0) {
+    throw new Error(`Invalid --shutter-subframes value: ${job.shutterSubframes}`);
+  }
+  if (!Number.isFinite(pxPerSample) || pxPerSample <= 0) {
+    throw new Error(`Invalid --px-per-sample value: ${job.pxPerSample}`);
+  }
+  if (!Number.isInteger(shutterNMin) || shutterNMin < 1) {
+    throw new Error(`Invalid --shutter-n-min value: ${job.shutterNMin}`);
+  }
+  if (!Number.isInteger(shutterNMax) || shutterNMax < shutterNMin) {
+    throw new Error(`Invalid --shutter-n-max value: ${job.shutterNMax}`);
+  }
+  if (shutterRamp !== null) {
+    if (!Array.isArray(shutterRamp) || shutterRamp.length !== 2
+        || !Number.isInteger(shutterRamp[0]) || !Number.isInteger(shutterRamp[1])
+        || shutterRamp[0] < 0 || shutterRamp[1] <= shutterRamp[0]) {
+      throw new Error(`Invalid --shutter-ramp value: ${JSON.stringify(shutterRamp)}`);
+    }
+    if (!(shutterAngle > 0)) {
+      throw new Error("--shutter-ramp requires positive --shutter-angle > 0");
+    }
+  }
+  if (job.extraLayers !== undefined && job.extraLayers !== null) {
+    if (!Array.isArray(job.extraLayers)) {
+      throw new Error("extraLayers must be an array of layer motion descriptors");
+    }
+    for (let i = 0; i < job.extraLayers.length; i++) {
+      const ly = job.extraLayers[i];
+      if (!ly || typeof ly !== "object") {
+        throw new Error(`extraLayers[${i}] must be an object`);
+      }
+      if (ly.pointsT0 !== undefined || ly.pointsT1 !== undefined) {
+        if (!Array.isArray(ly.pointsT0) || !Array.isArray(ly.pointsT1) || ly.pointsT0.length !== ly.pointsT1.length) {
+          throw new Error(`extraLayers[${i}] requires matching pointsT0 and pointsT1 coordinate arrays`);
+        }
+      }
+      if (ly.velocityPxPerSec !== undefined && !Number.isFinite(Number(ly.velocityPxPerSec))) {
+        throw new Error(`Invalid velocityPxPerSec in extraLayers[${i}]: ${ly.velocityPxPerSec}`);
+      }
+    }
+  }
+  const shutterActive = shutterAngle > 0 || shutterSweep > 0;
+  if (shutterActive) {
+    if (job.legacyWebcodecs) {
+      throw new Error("--shutter-angle/--shutter-sweep cannot be used with --legacy-webcodecs");
+    }
+    if (job.shutterStrict && shutterSubframes === 1) {
+      throw new Error("--shutter-subframes 1 cannot satisfy --shutter-strict");
+    }
+    if (shutterSubframes === 1) {
+      warnings.push("--shutter-subframes 1 disables multi-sample temporal blur");
+    }
+    if (shutterAngle + shutterSweep > 360) {
+      warnings.push(`Shutter span (${shutterAngle + shutterSweep} deg) exceeds 360 deg and overlaps adjacent frame intervals`);
+    }
+    if (workingSpace !== "linear16f") {
+      warnings.push("Shutter accumulation works best with --linear-hdr (linear16f); combining shutter with srgb8 mode may clip HDR light or legacy 8-bit stages");
+    }
+    const hasTimelineOut = Boolean(job.out || job.outProres || job.outFrames || job.outExr);
+    if (!hasTimelineOut && (job.png || job.contactSheet)) {
+      warnings.push("--shutter-angle/--shutter-sweep only integrates timeline outputs (--out/--out-prores/--out-frames/--out-exr); --png and --contact-sheet render single samples");
+    }
+  }
   if (job.stageEnabled && typeof job.stageEnabled === "object") {
     const validStages = new Set([...CHAIN_STAGES, "melt"]);
     for (const k of Object.keys(job.stageEnabled)) {
@@ -485,6 +562,17 @@ export function validateJobSpec(job, opts = {}) {
       float16,
       workingSpace,
       hdrBoost,
+      shutter: {
+        enabled: shutterAngle > 0 || shutterSweep > 0,
+        angleDeg: shutterAngle,
+        sweepDeg: shutterSweep,
+        subframes: shutterSubframes,
+        pxPerSample,
+        nMin: shutterNMin,
+        nMax: shutterNMax,
+        ramp: shutterRamp,
+        strict: Boolean(job.shutterStrict),
+      },
       seed: job.seed ?? null,
       flushes: flushes.length,
       flushTimes: flushes,

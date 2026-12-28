@@ -6309,6 +6309,7 @@ video {
     FS_PHOS: () => FS_PHOS,
     FS_PSF_MIX: () => FS_PSF_MIX,
     FS_SCAN: () => FS_SCAN,
+    FS_SHUTTER_ACC: () => FS_SHUTTER_ACC,
     FS_SIG: () => FS_SIG,
     FS_TAPE: () => FS_TAPE,
     FS_TDISP: () => FS_TDISP,
@@ -6368,7 +6369,7 @@ video {
   var col_frag_default = "float keyOf(vec3 c, float mode, float hue, float th, float soft, float inv){\n  float v;\n  if(mode<0.5){ v = dot(c, vec3(0.299,0.587,0.114)); }\n  else {\n    vec3 yq = rgb2yiq(c);\n    float ang = (abs(yq.y) + abs(yq.z)) > 1e-12 ? atan(yq.z, yq.y) : 0.0;\n    float target = (hue*2.0-1.0)*3.14159;\n    float d = abs(atan(sin(ang-target), cos(ang-target)))/3.14159;\n    v = (1.0-d)*smoothstep(0.02,0.25,length(yq.yz));\n  }\n  /* A soft key is not a smoothstep. On a real keyer it is a high-gain\n     amplifier driven into its rails: k = clamp(gain*(v - threshold) + 0.5).\n     The edge is therefore made of a percentage of the source itself, so noise\n     in the source becomes noise in the edge and grain becomes grain. A\n     smoothstep edge is clean in a way nothing else in this signal path is. */\n  float gain = 1.0/max(soft, 0.0156);\n  float k = clamp((v - th)*gain + 0.5, 0.0, 1.0);\n  return mix(k, 1.0-k, clamp(inv,0.0,1.0));\n}\nuniform sampler2D u_tex;\nuniform float u_time,u_bypass,u_saturation,u_hue,u_brightness,u_contrast,u_posterize,u_solarize,u_glow;\nuniform float u_colorize,u_colorBands,u_colorSweep,u_lumaHue,u_sharpEcho,u_echoSpace,u_rgbSep,u_invFlick;\nuniform float u_rGain,u_gGain,u_bGain;\nuniform float u_contour,u_contourBands,u_contourWidth,u_contourHue,u_contourFill;\nuniform float u_lumaSteps,u_stepCount,u_dither;\nuniform float u_mline,u_mlineScale,u_mlineGain,u_mlineBias,u_mlineFb,u_mlineWin,u_mlineTint,u_mlineCol,u_mlineSerp;\nuniform float u_keyMode,u_keyThresh,u_keySoft,u_keyInv,u_keyHue,u_keyFx,u_showKey;\nuniform float u_negative,u_negMode,u_monoCol,u_monoHue,u_colorPass,u_passHue,u_passWidth;\nuniform float u_silhouette,u_silThresh,u_silHue,u_findEdge,u_edgeHue,u_emboss,u_embossDir;\nuniform float u_ampAmt,u_ampBands,u_ampPick,u_ampCol,u_diffAmt,u_diffScale,u_diffPolar;\nuniform float u_fgPos,u_fgNeg,u_fgZero,u_linearHdr;\nfloat lum(vec2 p){ return dot(texture(u_tex, clamp(p,0.0,1.0)).rgb, vec3(0.299,0.587,0.114)); }\nvec3 hsv2(float h, float sa, float v){\n  vec3 k = fract(vec3(h) + vec3(0.0, 2.0/3.0, 1.0/3.0));\n  return v * mix(vec3(1.0), clamp(abs(k*6.0-3.0)-1.0, 0.0, 1.0), sa);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  if(u_showKey>0.5){ float km = keyOf(texture(u_tex,uv).rgb, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv); O = vec4(vec3(km),1.0); return; }\n  if(u_bypass>0.5){ O=texture(u_tex,uv); return; }\n  if(u_linearHdr>0.5){\n    bool neutralCol = u_rgbSep <= 0.0005\n      && abs(u_rGain - 1.0) <= 1e-4 && abs(u_gGain - 1.0) <= 1e-4 && abs(u_bGain - 1.0) <= 1e-4\n      && u_sharpEcho <= 0.001 && abs(u_hue) <= 1e-4 && abs(u_lumaHue) <= 1e-4\n      && abs(u_saturation - 1.0) <= 1e-4 && abs(u_contrast - 1.0) <= 1e-4 && abs(u_brightness) <= 1e-4\n      && u_colorize <= 0.001 && u_solarize <= 0.001 && u_invFlick <= 0.001 && u_posterize <= 0.001\n      && u_lumaSteps <= 0.003 && u_mline <= 0.003 && u_contour <= 0.003\n      && u_negative <= 0.003 && u_colorPass <= 0.003 && u_monoCol <= 0.003\n      && u_silhouette <= 0.003 && u_findEdge <= 0.003 && u_emboss <= 0.003\n      && u_ampAmt <= 0.003 && u_diffAmt <= 0.003\n      && abs(u_fgPos) <= 0.003 && abs(u_fgNeg) <= 0.003 && u_fgZero <= 0.003\n      && u_glow <= 0.0005 && u_keyFx <= 0.001;\n    if(neutralCol){ O = texture(u_tex, uv); return; }\n  }\n  float px = 1.0/u_res.x;\n  /* bent enhancer: RGB channel split */\n  float sep = u_rgbSep*20.0*px;\n  vec3 c;\n  c.r = texture(u_tex, uv+vec2(sep,0.0)).r;\n  c.g = texture(u_tex, uv).g;\n  c.b = texture(u_tex, uv-vec2(sep,0.0)).b;\n  /* enhancer front panel: per-channel gain knobs */\n  c *= vec3(u_rGain, u_gGain, u_bGain);\n  /* bent enhancer: sharpness circuit driven into oscillation \u2014 repeated edge ghosts */\n  if(u_sharpEcho>0.001){\n    float y0 = dot(c, vec3(0.299,0.587,0.114));\n    float sp = (2.0+u_echoSpace*22.0)*px;\n    float e = 0.0; float w = 1.0;\n    for(int k=1;k<=5;k++){ w *= 0.72; e += w*(y0 - lum(uv - vec2(float(k)*sp, 0.0))); }\n    c += u_sharpEcho*2.2*e*vec3(1.25,1.0,1.45);\n  }\n  vec3 y = rgb2yiq(c);\n  /* luma-driven hue slew (colours chase brightness) */\n  float ha = u_hue*6.2832 + clamp(y.x,0.0,1.0)*u_lumaHue*6.2832;\n  float hc=cos(ha), hs=sin(ha);\n  y.yz = mat2(hc,-hs,hs,hc)*y.yz;\n  y.yz *= u_saturation;\n  y.x = (y.x-0.5)*u_contrast + 0.5 + u_brightness*0.5;\n  c = yiq2rgb(y);\n  /* bent enhancer: luma-keyed rainbow colorizer */\n  if(u_colorize>0.001){\n    float hph = clamp(y.x,0.0,1.2)*u_colorBands + u_time*u_colorSweep*0.55;\n    vec3 pal = 0.5+0.5*cos(6.2832*(hph + vec3(0.0,0.33,0.67)));\n    pal *= 0.3+1.0*smoothstep(0.02,0.85,y.x);\n    c = mix(c, pal, u_colorize);\n  }\n  if(u_solarize>0.001){ c = mix(c, abs(1.0-abs(1.0-2.0*c)), u_solarize); }\n  /* bent enhancer: flickering luma-keyed inversion */\n  if(u_invFlick>0.001){\n    float gate = step(fract(u_time*(1.5+13.0*u_invFlick)), 0.5);\n    float thr = 0.45+0.3*sin(u_time*0.9);\n    float m = gate*step(thr, dot(c,vec3(0.333)));\n    c = mix(c, 1.0-c, m*min(1.0,u_invFlick*1.6));\n  }\n  if(u_posterize>0.001){ float L = 2.0 + (1.0-u_posterize)*14.0; c = mix(c, floor(c*L+0.5)/L, min(u_posterize*2.0,1.0)); }\n  /* ---- flatten: quantise luma into hard steps for solid colour fields ---- */\n  if(u_lumaSteps>0.003){\n    float L0 = dot(c, vec3(0.299,0.587,0.114));\n    float N = max(2.0, floor(u_stepCount));\n    float dth = 0.0;\n    if(u_dither>0.003){\n      ivec2 bp = ivec2(mod(gl_FragCoord.xy, 4.0));\n      float bayer[16] = float[16](0.0,8.0,2.0,10.0, 12.0,4.0,14.0,6.0, 3.0,11.0,1.0,9.0, 15.0,7.0,13.0,5.0);\n      dth = (bayer[bp.y*4+bp.x]/16.0 - 0.5)*u_dither/N;\n    }\n    float Lq = floor((L0+dth)*N + 0.5)/N;\n    vec3 flat_ = (L0 > 0.001) ? c*(Lq/max(L0,0.001)) : vec3(Lq);\n    c = mix(c, clamp(flat_,0.0,1.6), u_lumaSteps);\n  }\n  if(u_mline > 0.003){\n    float stp = (1.0/u_res.x) * u_mlineScale;\n    int W = int(clamp(u_mlineWin, 4.0, 64.0));\n    /* alternate rows sweep the other way, or the error lays the same diagonal\n       down every line and the picture grows a corduroy that is not in it */\n    float dir = (u_mlineSerp > 0.5 && mod(floor(gl_FragCoord.y), 2.0) > 0.5) ? -1.0 : 1.0;\n    vec3 q = vec3(0.0), err = vec3(0.0);\n    for(int i=0;i<64;i++){\n      if(i > W) break;\n      vec2 su = clamp(vec2(uv.x - dir*float(W-i)*stp, uv.y), 0.0, 1.0);\n      vec3 sc = texture(u_tex, su).rgb;\n      if(u_mlineCol < 0.5) sc = vec3(dot(sc, vec3(0.299,0.587,0.114)));\n      vec3 v = sc*u_mlineGain + u_mlineBias + err;\n      q = step(vec3(0.5), v);\n      err = (v - q) * u_mlineFb;\n    }\n    /* the lines can be struck in white or in the colour that was there, which\n       is the difference between an engraving and a screen print */\n    c = mix(c, q * mix(vec3(1.0), c, u_mlineTint), u_mline);\n  }\n  /* ---- contour: draw the isolines between luma bands (bent-enhancer outlines) ---- */\n  if(u_contour>0.003){\n    /* smooth the luma first so grain doesn't spawn false isolines */\n    vec2 sp = 1.4/u_res;\n    float L1 = dot(c, vec3(0.299,0.587,0.114))*0.36;\n    L1 += dot(texture(u_tex, uv+vec2( sp.x,0.0)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(-sp.x,0.0)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(0.0, sp.y)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    L1 += dot(texture(u_tex, uv+vec2(0.0,-sp.y)).rgb, vec3(0.299,0.587,0.114))*0.16;\n    float b = L1*u_contourBands;\n    float g = length(vec2(dFdx(b), dFdy(b))) + 1e-4;\n    float f = fract(b);\n    float dist = min(f, 1.0-f)/g;\n    float line = 1.0 - smoothstep(u_contourWidth*0.5, u_contourWidth*0.5+1.0, dist);\n    float band = floor(b);\n    vec3 lc = 0.5+0.5*cos(6.2832*(band/u_contourBands*1.5 + u_contourHue + vec3(0.0,0.33,0.67)));\n    lc = mix(vec3(1.0), lc, smoothstep(0.0,0.15,u_contourHue));\n    vec3 bg = c*u_contourFill;\n    c = mix(c, mix(bg, lc, line), u_contour);\n  }\n  /* ---- the video-mixer effect family ---- */\n  float lm2 = dot(c, vec3(0.299,0.587,0.114));\n  /* NEGATIVE: invert brightness, colour, or both */\n  if(u_negative>0.003){\n    vec3 nb = vec3(1.0) - c;\n    vec3 nv;\n    if(u_negMode < 0.5) nv = nb;\n    else if(u_negMode < 1.5) nv = clamp(vec3(lm2) + (vec3(lm2) - (c - vec3(lm2))) - vec3(lm2), 0.0, 1.0);\n    else nv = clamp(c + vec3(1.0 - 2.0*lm2), 0.0, 1.0);\n    c = mix(c, nv, u_negative);\n  }\n  /* COLORPASS: one hue survives, everything else goes monochrome */\n  if(u_colorPass>0.003){\n    vec3 q = rgb2yiq(c);\n    float ang = ((abs(q.y) + abs(q.z)) > 1e-12 ? atan(q.z, q.y) : 0.0)/6.2832 + 0.5;\n    float d = abs(fract(ang - u_passHue + 0.5) - 0.5)*2.0;\n    float keep = 1.0 - smoothstep(u_passWidth*0.5, u_passWidth*0.5 + 0.12, d);\n    keep *= smoothstep(0.02, 0.16, length(q.yz));\n    c = mix(mix(vec3(lm2), c, keep), c, 1.0 - u_colorPass);\n  }\n  /* MONOCOLOR: the whole picture through one colour */\n  if(u_monoCol>0.003) c = mix(c, hsv2(u_monoHue, 1.0, 1.0)*(0.15 + lm2*1.15), u_monoCol);\n  /* SILHOUETTE: threshold to a flat colour on black */\n  if(u_silhouette>0.003){\n    float sm = smoothstep(u_silThresh-0.06, u_silThresh+0.06, lm2);\n    c = mix(c, hsv2(u_silHue, 1.0, 1.0)*sm, u_silhouette);\n  }\n  /* FINDEDGE: a Sobel outline, coloured, on a dark ground */\n  if(u_findEdge>0.003){\n    vec2 e = 1.0/u_res;\n    float gx = lum(uv+vec2(e.x,0.0)) - lum(uv-vec2(e.x,0.0));\n    float gy = lum(uv+vec2(0.0,e.y)) - lum(uv-vec2(0.0,e.y));\n    float g = clamp(length(vec2(gx,gy))*4.5, 0.0, 1.0);\n    c = mix(c, hsv2(u_edgeHue + g*0.25, 0.9, 1.0)*g, u_findEdge);\n  }\n  /* EMBOSS: a directional difference lit from one side */\n  if(u_emboss>0.003){\n    float a2 = u_embossDir*6.2832;\n    vec2 d2 = vec2(cos(a2), sin(a2))*1.6/u_res;\n    float em = (lum(uv+d2) - lum(uv-d2))*3.0 + 0.5;\n    c = mix(c, vec3(em)*mix(vec3(1.0), c*1.6, 0.35), u_emboss);\n  }\n  /* ---- amplitude classifier ----\n     A string of comparators against evenly spaced thresholds, producing a set\n     of discrete binary channels rather than a colour map. The point is not the\n     posterisation: it is that each band is a separate signal you can isolate,\n     invert or colour independently, which is a combinatorial space rather than\n     a look. */\n  if(u_ampAmt > 0.003){\n    float n = floor(2.0 + u_ampBands*6.0);\n    float y = dot(c, vec3(0.299,0.587,0.114));\n    float bi = floor(clamp(y,0.0,0.999)*n);\n    vec3 banded;\n    if(u_ampPick > 0.003){\n      /* isolate one band as a matte */\n      float want = floor(clamp(u_ampPick,0.0,0.999)*n);\n      float on = abs(bi-want) < 0.5 ? 1.0 : 0.0;\n      banded = mix(vec3(on), c*on, 1.0-u_ampCol);\n    } else {\n      float lev = (bi+0.5)/n;\n      banded = mix(vec3(lev), hsv2(fract(bi/n + u_ampCol), 0.9, lev*1.15), u_ampCol);\n    }\n    c = mix(c, banded, u_ampAmt);\n  }\n  /* ---- differentiator bank ----\n     Not one edge detector but a bank of six with progressively longer time\n     constants, so you can pick how coarse the derivative is. Sharp finds\n     texture; slow finds shape. */\n  if(u_diffAmt > 0.003){\n    float r = pow(2.0, floor(u_diffScale*5.999))/u_res.y;\n    float cx = lum(uv+vec2(r,0.0)) - lum(uv-vec2(r,0.0));\n    float cy = lum(uv+vec2(0.0,r)) - lum(uv-vec2(0.0,r));\n    float mag = length(vec2(cx,cy));\n    vec3 dv = (u_diffPolar > 0.5)\n      ? hsv2(fract(((abs(cx) + abs(cy)) > 1e-12 ? atan(cy,cx) : 0.0)/6.2832 + 0.5), 0.9, clamp(mag*4.0,0.0,1.0))\n      : vec3(clamp(mag*4.0, 0.0, 1.0));\n    c = mix(c, dv, u_diffAmt);\n  }\n  /* ---- function generator ----\n     A non-linear amplifier with independently shaped response above, below and\n     around the midpoint. The dead zone is the part nobody implements and the\n     part where the interesting behaviour lives: widen it and the picture\n     separates into what is definitely bright, what is definitely dark, and a\n     flat nothing in between. */\n  if(abs(u_fgPos) > 0.003 || abs(u_fgNeg) > 0.003 || u_fgZero > 0.003){\n    vec3 d = c - 0.5;\n    vec3 dz = max(abs(d) - u_fgZero*0.5, 0.0)*sign(d);\n    vec3 pos = pow(clamp(dz*2.0, 0.0, 1.0), vec3(exp(-u_fgPos*2.0)))*0.5;\n    vec3 neg = pow(clamp(-dz*2.0, 0.0, 1.0), vec3(exp(-u_fgNeg*2.0)))*0.5;\n    c = 0.5 + pos - neg;\n  }\n  c += c*c*u_glow*0.8;\n  if(u_keyFx>0.001){\n    vec3 dry = texture(u_tex, uv).rgb;\n    float km = keyOf(dry, u_keyMode, u_keyHue, u_keyThresh, u_keySoft, u_keyInv);\n    c = mix(dry, c, 1.0 - u_keyFx*(1.0-km));\n  }\n  O = vec4(u_linearHdr > 0.5 ? max(c, 0.0) : clamp(c, 0.0, 1.4), texture(u_tex, uv).a);\n}\n";
 
   // src/gl/shaders/crt.frag.glsl
-  var crt_frag_default = "uniform sampler2D u_tex; uniform sampler2D u_persist;\nuniform vec2 u_procRes;\nuniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\nuniform float u_vignette,u_time,u_outModel,u_hasPersist;\nuniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\nuniform uint u_frameId;\nuniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\nuniform float u_phosphor,u_hvSag;\nuniform float u_letterbox,u_pillarbox,u_bezel,u_glassRefl,u_dust,u_scratches,u_ovMoire,u_rollShutter,u_safeArea;\nuniform sampler2D u_osd;\nuniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;\nuniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;\nuniform float u_osdShow,u_osdGlow;\nuniform float u_linearHdr,u_linearOdt;\nuniform float u_crtDynConv,u_tubeLagModel,u_leakModel,u_lensPsfModel,u_filmDone,u_texIsLinear,u_physActive;\nuniform vec2 u_crtStaticR,u_crtStaticB,u_crtDynR,u_crtDynB;\nuniform sampler2D u_probeT; uniform float u_probe,u_rows;\nvec3 hsvOut(vec3 c){\n  vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);\n  return c.z * mix(vec3(1.0), clamp(q-1.0, 0.0, 1.0), c.y);\n}\n/* value noise: four hashed corners, smoothstep between them. Used for the\n   smears on the glass and for the gate weave, both of which need something\n   that drifts rather than fizzes. */\nfloat vnoise(vec2 p){\n  vec2 i = floor(p), f = fract(p);\n  f = f*f*(3.0-2.0*f);\n  float a = h21(i), b = h21(i+vec2(1.0,0.0)), c2 = h21(i+vec2(0.0,1.0)), d2 = h21(i+vec2(1.0,1.0));\n  return mix(mix(a,b,f.x), mix(c2,d2,f.x), f.y);\n}\nfloat fbm2(vec2 p){ return vnoise(p)*0.6 + vnoise(p*2.1+7.3)*0.3 + vnoise(p*4.3+13.1)*0.1; }\nfloat lum3(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\nvec3 maskAt(vec2 fc, float model){\n  float dark = 1.0 - u_maskDark*0.55;\n  if(model<1.5){ float m = mod(fc.x, 3.0);\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark); }\n  if(model<2.5){ vec2 g = floor(fc/vec2(3.0,6.0));\n    float off = mod(g.y,2.0)*1.5;\n    float m = mod(fc.x+off, 3.0);\n    float v = mod(fc.y, 6.0) < 5.0 ? 1.0 : dark;\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark)*v; }\n  if(model<3.5){ vec2 q = fc/vec2(6.0,6.0);\n    vec2 f = fract(q)-0.5;\n    float r = length(f);\n    float tri = mod(floor(q.x)+floor(q.y)*2.0, 3.0);\n    vec3 t = vec3(tri<0.5?1.0:dark, (tri>=0.5&&tri<1.5)?1.0:dark, tri>=1.5?1.0:dark);\n    return t*(1.0-smoothstep(0.28,0.5,r)*u_maskDark); }\n  if(model<4.5){ float m = mod(fc.x, 2.0);\n    return mix(vec3(1.0), vec3(m<1.0?1.06:dark), 0.85); }\n  return vec3(1.0);\n}\nvec3 sampleDispBilinear(sampler2D tx, vec2 uv, vec2 res, bool doOdt){\n  if(!doOdt) return texture(tx, uv).rgb;\n  vec2 f = clamp(uv * res - 0.5, vec2(0.0), res - 1.0);\n  ivec2 i0 = ivec2(floor(f));\n  ivec2 i1 = min(i0 + 1, ivec2(res) - 1);\n  vec2 w = fract(f);\n  vec3 c00 = linearToSrgb(clamp(texelFetch(tx, i0, 0).rgb, 0.0, 1.0));\n  vec3 c10 = linearToSrgb(clamp(texelFetch(tx, ivec2(i1.x, i0.y), 0).rgb, 0.0, 1.0));\n  vec3 c01 = linearToSrgb(clamp(texelFetch(tx, ivec2(i0.x, i1.y), 0).rgb, 0.0, 1.0));\n  vec3 c11 = linearToSrgb(clamp(texelFetch(tx, i1, 0).rgb, 0.0, 1.0));\n  return mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 p = uv*2.0-1.0;\n  /* geometry: barrel + HV sag (picture breathes wider as it gets brighter) */\n  float sag = 0.0;\n  if(u_hvSag>0.003){ sag = u_hvSag*0.035*(lum3(texture(u_tex, vec2(0.5)).rgb)+0.35); }\n  p *= 1.0 + u_curvature*0.09*dot(p,p) - sag;\n  vec2 cuv = p*0.5+0.5;\n  /* the lens, as distinct from the tube: a real barrel or pincushion term\n     applied to the whole picture, plus the gate weave of a projector whose\n     registration pins have worn. Both happen before anything is sampled, so\n     the picture genuinely moves rather than being smeared. */\n  if(abs(u_lensDist)>0.003){\n    vec2 dl = cuv-0.5; float r2 = dot(dl,dl);\n    cuv = 0.5 + dl*(1.0 + u_lensDist*0.9*r2);\n  }\n  if(u_gateWeave>0.003){\n    float tw = u_time*1.7;\n    vec2 wv = vec2(vnoise(vec2(tw, 3.1))-0.5, vnoise(vec2(tw*0.8+11.0, 7.9))-0.5);\n    wv += vec2(0.0, (h21(vec2(floor(u_time*24.0), 5.0))-0.5)*0.35);\n    cuv += wv*u_gateWeave*0.03;\n  }\n  /* Rounded corners and the raster edge, anti-aliased.\n     This used to be a hard discard, which put a full-brightness picture texel\n     immediately against pure black. On bright material that reads as a lit rim\n     tracing the tube, and every curve stair-steps. The mask is now built in\n     screen space with fwidth, so the picture fades out across the pixel the\n     edge actually falls on, the way a real raster does. */\n  float tube = 1.0;\n  bool flatPhys = (u_physActive > 0.5)\n    && (u_curvature <= 0.001) && (u_cornerRound <= 0.001)\n    && (abs(u_lensDist) <= 0.003) && (u_gateWeave <= 0.003) && (abs(u_hvSag) <= 0.003);\n  if (!flatPhys) {\n    vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);\n    float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;\n    float caa = fwidth(corner)*0.75 + 1e-6;\n    tube = 1.0 - smoothstep(-caa, caa, corner);\n    /* the same for the edge of the picture itself: the last texel is not a\n       bright line, it is where the raster stops */\n    vec2 ed = min(cuv, 1.0-cuv);\n    vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);\n    tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);\n    if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }\n  }\n  /* rolling shutter beat against the field rate */\n  if(u_rollShutter>0.003){ cuv.y += sin((uv.y*3.0 + u_time*0.7)*3.14159)*u_rollShutter*0.004; }\n  vec3 c = texture(u_tex, clamp(cuv,0.0,1.0)).rgb;\n  /* r^2 corner-growing CRT gun misconvergence (mediaphys/tube.py crt_convergence). */\n  bool alreadyOdt = false;\n  if(u_crtDynConv > 0.001){\n    bool rawHdr = (u_linearHdr > 0.5 && u_linearOdt < 0.5);\n    bool doOdt = (u_filmDone < 0.5) && (u_linearHdr > 0.5 || u_texIsLinear > 0.5) && !rawHdr;\n    vec2 texDim = vec2(textureSize(u_tex, 0));\n    vec2 center = 0.5 * (u_res - 1.0);\n    vec2 nc = ((gl_FragCoord.xy - 0.5) - center) / max(center, vec2(1.0));\n    float r2 = dot(nc, nc);\n    vec2 minUv = 0.5 / texDim;\n    vec2 maxUv = (texDim - 0.5) / texDim;\n    vec2 dR = u_crtStaticR + u_crtDynR * r2;\n    vec2 dB = u_crtStaticB + u_crtDynB * r2;\n    float rSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dR.x, dR.y) / u_res, minUv, maxUv), texDim, doOdt).r;\n    float bSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dB.x, dB.y) / u_res, minUv, maxUv), texDim, doOdt).b;\n    if(doOdt){\n      c = linearToSrgb(clamp(c, 0.0, 1.0));\n      alreadyOdt = true;\n    }\n    c.r = rSamp;\n    c.b = bSamp;\n  }\n  /* PROBE: put an internal signal on the output instead of the picture. Every\n     one of these already exists and drives something; none of them was ever\n     visible. A tool you cannot see inside is a tool you can only use the way\n     it was designed to be used. */\n  if(u_probe > 0.5){\n    float row = clamp(cuv.y, 0.0, 0.999)*u_rows;\n    vec4 D = texelFetch(u_probeT, ivec2(int(row), 0), 0);\n    if(u_probe < 1.5){\n      /* the sync model's per-line displacement, drawn as a trace */\n      float x = 0.5 + D.x*6.0;\n      float tr = 1.0 - smoothstep(0.0, 3.0/u_res.x, abs(cuv.x - x));\n      c = vec3(0.1,0.12,0.16)*step(abs(cuv.x-0.5), 0.0015)\n        + vec3(0.15,1.0,0.85)*tr;\n    } else if(u_probe < 2.5){\n      /* per-line AGC gain and noise, as two stacked bars */\n      c = vec3(D.y*0.9, D.z*0.9, D.w*0.9);\n    }\n  }\n  /* transverse chromatic aberration: the three primaries focus at slightly\n     different scales, so colour fringes grow towards the corners */\n  if(u_lensCA>0.003){\n    vec2 dc = cuv-0.5;\n    float kr = 1.0 + u_lensCA*0.012, kb = 1.0 - u_lensCA*0.012;\n    c.r = texture(u_tex, clamp(0.5+dc*kr, 0.0, 1.0)).r;\n    c.b = texture(u_tex, clamp(0.5+dc*kb, 0.0, 1.0)).b;\n  }\n  /* phosphor persistence */\n  if(u_tubeLagModel < 0.5 && u_phosphor>0.003 && u_hasPersist>0.5){\n    /* the decay has already been applied in the store, per channel */\n    c = max(c, texture(u_persist, clamp(cuv,0.0,1.0)).rgb);\n  }\n  /* defocus + bloom + halation */\n  if((u_lensPsfModel < 0.5 && u_defocus>0.003) || u_bloom>0.003){\n    vec2 px = 1.0/u_res;\n    vec3 blur = vec3(0.0); float wsum = 0.0;\n    float rad = (1.5 + u_bloomRad*16.0);\n    for(int i=0;i<12;i++){\n      float a = float(i)*0.5236;\n      float r = (1.0 + mod(float(i),3.0))*0.45;\n      vec2 off = vec2(cos(a), sin(a))*rad*r*px;\n      vec2 tp = cuv+off;\n      /* a tap past the edge of the picture contributes nothing, rather than\n         returning the edge pixel again and stacking it into a bright rim */\n      float inb = step(0.0,tp.x)*step(tp.x,1.0)*step(0.0,tp.y)*step(tp.y,1.0);\n      float w = inb/(1.0+r*1.4);\n      blur += texture(u_tex, clamp(tp,0.0,1.0)).rgb*w; wsum += w;\n    }\n    blur = (wsum > 0.0001) ? blur/wsum : c;\n    if(u_lensPsfModel < 0.5) c = mix(c, blur, u_defocus*0.85);\n    if(u_bloom>0.003){\n      vec3 hot = max(blur - 0.42, 0.0)*1.9;\n      vec3 tint = mix(vec3(1.0), vec3(1.25,0.62,0.42), u_halation);\n      c += hot*u_bloom*1.5*tint;\n    }\n  }\n  if(u_filmDone < 0.5 && (u_linearHdr > 0.5 || u_texIsLinear > 0.5)){\n    if(u_linearHdr > 0.5 && u_lensStreak>0.003){\n      vec3 st = vec3(0.0); float sw = 0.0;\n      for(int i=1;i<=10;i++){\n        float o = float(i)*(0.006 + u_bloomRad*0.02);\n        float ww = 1.0/float(i);\n        vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n        float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n        st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n        st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n        sw += ww*2.0;\n      }\n      st /= max(sw, 0.0001);\n      c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n    }\n    if(u_linearHdr > 0.5 && u_linearOdt < 0.5){\n      /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */\n      c = max(c - u_blackLevel, 0.0);\n      if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));\n      if(abs(u_outContrast - 1.0) > 1e-4 || abs(u_outBright) > 1e-4) c = max((c - 0.5)*u_outContrast + 0.5 + u_outBright, 0.0);\n      if(abs(u_outSat - 1.0) > 1e-4){\n        float Llin = dot(c, vec3(0.2126, 0.7152, 0.0722));\n        c = max(mix(vec3(Llin), c, u_outSat), 0.0);\n      }\n      if(abs(u_outWarmth) > 1e-4){\n        c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n      }\n      c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n      if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n      if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n      O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n      return;\n    }\n    /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */\n    if(!alreadyOdt) c = linearToSrgb(clamp(c, 0.0, 1.0));\n  }\n  /* ---- display model ---- */\n  float model = u_outModel;\n  if(model > 0.5){\n    /* beam profile scanlines (Lottes-style: gaussian beam whose width tracks brightness) */\n    float lines = u_procRes.y;\n    float fy = fract(cuv.y*lines) - 0.5;\n    float bright = lum3(c);\n    float w = u_beamWidth*(0.35 + 0.65*mix(1.0, bright, u_beamShape));\n    float beam = exp(-(fy*fy)/max(0.005, w*w*0.22));\n    c *= mix(1.0, beam*1.35, u_scanlines);\n    c *= mix(vec3(1.0), maskAt(gl_FragCoord.xy, model), u_aperture);\n    if(model>4.5) c = mix(c, vec3(lum3(c)), 0.85);\n    if(model>5.5) c *= vec3(0.75,1.0,0.8);\n  }\n  /* ---- output transform ---- */\n  c = max(c - u_blackLevel, 0.0);\n  if(u_physActive < 0.5 || abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));\n  c = (c-0.5)*u_outContrast + 0.5 + u_outBright;\n  float L = lum3(c);\n  c = mix(vec3(L), c, u_outSat);\n  c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n  c = min(c, vec3(u_whiteClip));\n  /* ---- overlays ---- */\n  c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n  if(u_glassRefl>0.003){\n    float g = smoothstep(0.75, 0.0, length(uv-vec2(0.28,0.78)));\n    c += g*u_glassRefl*0.16;\n    c += smoothstep(0.5,0.0,abs(uv.x-uv.y*0.4-0.15))*u_glassRefl*0.05;\n  }\n  if(u_bezel>0.003){\n    float edge = smoothstep(0.0, 0.06, min(min(cuv.x,1.0-cuv.x), min(cuv.y,1.0-cuv.y)));\n    c = mix(c*0.15, c, mix(1.0, edge, u_bezel));\n  }\n  if(u_ovMoire>0.003){\n    float mo = sin(gl_FragCoord.x*2.399)*sin(gl_FragCoord.y*2.017);\n    c *= 1.0 + mo*u_ovMoire*0.18;\n  }\n  if(u_dust>0.003){\n    float d = h21(floor(uv*vec2(180.0,140.0)) + floor(u_time*8.0)*13.0);\n    if(d > 1.0-u_dust*0.012) c += 0.7;\n    float dk = h21(floor(uv*vec2(150.0,120.0)) + 77.0);\n    if(dk > 1.0-u_dust*0.008) c *= 0.25;\n  }\n  if(u_scratches>0.003){\n    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n  }\n  if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n  /* ---- the lens and the room in front of the screen ---- */\n  if(u_linearHdr <= 0.5 && u_lensStreak>0.003){\n    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n       which is the one artefact that reads instantly as a lens rather than a\n       filter, and it is blue because the coatings that cause it are */\n    vec3 st = vec3(0.0); float sw = 0.0;\n    for(int i=1;i<=10;i++){\n      float o = float(i)*(0.006 + u_bloomRad*0.02);\n      float ww = 1.0/float(i);\n      vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n      float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n      st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n      st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n      sw += ww*2.0;\n    }\n    st /= max(sw, 0.0001);\n    c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n  }\n  if(u_lensSmudge>0.003){\n    /* dirty glass. A smear is only visible where something bright is behind\n       it, which is why this is gated on the highlights rather than laid over\n       the picture like a texture. */\n    float sm = fbm2(uv*vec2(5.0,3.0)) * fbm2(uv*vec2(11.0,7.0)+4.4);\n    sm = smoothstep(0.18, 0.62, sm);\n    float hl = max(lum3(c)-0.35, 0.0);\n    c += sm*hl*u_lensSmudge*1.6;\n    c = mix(c, c*(1.0-sm*0.35), u_lensSmudge*0.4);\n  }\n  if(u_leakModel < 0.5 && u_lightLeak>0.003){\n    /* film edge fog: light getting past the felt and fogging one side of the\n       frame, wandering slowly and breathing */\n    float ang = u_time*0.043;\n    vec2 dir = vec2(cos(ang), sin(ang));\n    float g = clamp(dot(uv-0.5, dir)*1.6 + 0.55, 0.0, 1.0);\n    g = pow(g, 2.4) * (0.55 + 0.45*sin(u_time*0.61) * 0.5 + 0.225);\n    g *= 0.75 + 0.25*fbm2(uv*3.0 + u_time*0.05);\n    c += g*u_lightLeak*1.1*hsvOut(vec3(fract(u_leakHue), 0.75, 1.0));\n  }\n  if(u_gateHair>0.003){\n    /* a hair caught in the gate, hanging from the top and twitching */\n    float sway = (vnoise(vec2(u_time*1.3, 2.0))-0.5)*0.05;\n    float hx = 0.26 + sway + sin(uv.y*9.0 + u_time*0.4)*0.02;\n    float hair = 1.0 - smoothstep(0.0008, 0.0026, abs(uv.x-hx));\n    hair *= smoothstep(1.0, 0.72, uv.y);\n    c = mix(c, c*0.12, hair*u_gateHair);\n  }\n  if(u_lcdGrid>0.003){\n    /* a flat panel rather than a tube: a subpixel lattice with a black grid */\n    vec2 g = fract(gl_FragCoord.xy/3.0);\n    float gx = smoothstep(0.0,0.16,g.x)*smoothstep(1.0,0.84,g.x);\n    float gy = smoothstep(0.0,0.22,g.y)*smoothstep(1.0,0.78,g.y);\n    c *= mix(1.0, gx*gy*1.22, u_lcdGrid);\n  }\n  if(u_stuckPix>0.003){\n    /* dead and stuck pixels. They never move, which is exactly what makes\n       them read as a fault in the panel and not as noise in the signal. */\n    vec2 pc = floor(gl_FragCoord.xy);\n    float r = h21(pc*0.371 + 3.7);\n    if(r > 1.0 - u_stuckPix*0.0035){\n      float kind = h21(pc*1.73 + 9.1);\n      if(kind < 0.42) c = vec3(0.0);\n      else if(kind < 0.66) c = vec3(1.0);\n      else if(kind < 0.78) c = vec3(1.0,0.0,0.0);\n      else if(kind < 0.9) c = vec3(0.0,1.0,0.0);\n      else c = vec3(0.0,0.0,1.0);\n    }\n  }\n  /* mattes and guides last */\n  if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n  if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n  if(u_safeArea>0.003){\n    vec2 d90 = abs(uv-0.5)-vec2(0.45,0.45);\n    vec2 d80 = abs(uv-0.5)-vec2(0.40,0.40);\n    float g1 = step(-0.002, max(d90.x,d90.y))*step(max(d90.x,d90.y), 0.002);\n    float g2 = step(-0.002, max(d80.x,d80.y))*step(max(d80.x,d80.y), 0.002);\n    c = mix(c, vec3(0.2,1.0,0.9), (g1+g2)*u_safeArea*0.8);\n  }\n  /* the deck's own display, drawn last because on the machine it is burnt in\n     after everything else and never obeys the picture's geometry */\n  if(u_osdShow>0.003){\n    vec4 od = texture(u_osd, vec2(uv.x, 1.0-uv.y));\n    if(u_osdGlow>0.003){\n      vec2 gp = 1.6/u_res;\n      float ga = 0.0;\n      for(int i=0;i<8;i++){\n        float an = float(i)*0.7854;\n        ga += texture(u_osd, vec2(uv.x,1.0-uv.y) + vec2(cos(an),sin(an))*gp*3.0).a;\n      }\n      c += od.rgb*(ga/8.0)*u_osdGlow*0.7*u_osdShow;\n    }\n    c = mix(c, od.rgb, od.a*u_osdShow);\n  }\n  /* the raster stops here, so everything laid over the picture stops with it */\n  /* and blanking is black on the tube, whatever the chain painted there */\n  O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n}\n";
+  var crt_frag_default = "uniform sampler2D u_tex; uniform sampler2D u_persist;\nuniform vec2 u_procRes;\nuniform float u_scanlines,u_beamWidth,u_beamShape,u_aperture,u_maskDark,u_curvature,u_cornerRound;\nuniform float u_vignette,u_time,u_outModel,u_hasPersist;\nuniform float u_bloom,u_bloomRad,u_halation,u_defocus,u_grain,u_grainSize,u_grainChroma,u_grainModel,u_grainStage;\nuniform uint u_frameId;\nuniform float u_outGamma,u_outBright,u_outContrast,u_outSat,u_outWarmth,u_blackLevel,u_whiteClip;\nuniform float u_phosphor,u_hvSag;\nuniform float u_letterbox,u_pillarbox,u_bezel,u_glassRefl,u_dust,u_scratches,u_ovMoire,u_rollShutter,u_safeArea;\nuniform sampler2D u_osd;\nuniform float u_lensDist,u_lensCA,u_lensStreak,u_streakHue,u_lensSmudge;\nuniform float u_lightLeak,u_leakHue,u_gateWeave,u_gateHair,u_stuckPix,u_lcdGrid;\nuniform float u_osdShow,u_osdGlow;\nuniform float u_linearHdr,u_linearOdt;\nuniform float u_crtDynConv,u_tubeLagModel,u_leakModel,u_lensPsfModel,u_filmDone,u_texIsLinear,u_physActive;\nuniform vec2 u_crtStaticR,u_crtStaticB,u_crtDynR,u_crtDynB;\nuniform sampler2D u_probeT; uniform float u_probe,u_rows;\nvec3 hsvOut(vec3 c){\n  vec3 q = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0);\n  return c.z * mix(vec3(1.0), clamp(q-1.0, 0.0, 1.0), c.y);\n}\n/* value noise: four hashed corners, smoothstep between them. Used for the\n   smears on the glass and for the gate weave, both of which need something\n   that drifts rather than fizzes. */\nfloat vnoise(vec2 p){\n  vec2 i = floor(p), f = fract(p);\n  f = f*f*(3.0-2.0*f);\n  float a = h21(i), b = h21(i+vec2(1.0,0.0)), c2 = h21(i+vec2(0.0,1.0)), d2 = h21(i+vec2(1.0,1.0));\n  return mix(mix(a,b,f.x), mix(c2,d2,f.x), f.y);\n}\nfloat fbm2(vec2 p){ return vnoise(p)*0.6 + vnoise(p*2.1+7.3)*0.3 + vnoise(p*4.3+13.1)*0.1; }\nfloat lum3(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\nvec3 maskAt(vec2 fc, float model){\n  float dark = 1.0 - u_maskDark*0.55;\n  if(model<1.5){ float m = mod(fc.x, 3.0);\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark); }\n  if(model<2.5){ vec2 g = floor(fc/vec2(3.0,6.0));\n    float off = mod(g.y,2.0)*1.5;\n    float m = mod(fc.x+off, 3.0);\n    float v = mod(fc.y, 6.0) < 5.0 ? 1.0 : dark;\n    return vec3(m<1.0?1.0:dark, (m>=1.0&&m<2.0)?1.0:dark, m>=2.0?1.0:dark)*v; }\n  if(model<3.5){ vec2 q = fc/vec2(6.0,6.0);\n    vec2 f = fract(q)-0.5;\n    float r = length(f);\n    float tri = mod(floor(q.x)+floor(q.y)*2.0, 3.0);\n    vec3 t = vec3(tri<0.5?1.0:dark, (tri>=0.5&&tri<1.5)?1.0:dark, tri>=1.5?1.0:dark);\n    return t*(1.0-smoothstep(0.28,0.5,r)*u_maskDark); }\n  if(model<4.5){ float m = mod(fc.x, 2.0);\n    return mix(vec3(1.0), vec3(m<1.0?1.06:dark), 0.85); }\n  return vec3(1.0);\n}\nvec3 sampleDispBilinear(sampler2D tx, vec2 uv, vec2 res, bool doOdt){\n  if(!doOdt) return texture(tx, uv).rgb;\n  vec2 f = clamp(uv * res - 0.5, vec2(0.0), res - 1.0);\n  ivec2 i0 = ivec2(floor(f));\n  ivec2 i1 = min(i0 + 1, ivec2(res) - 1);\n  vec2 w = fract(f);\n  vec3 c00 = linearToSrgb(clamp(texelFetch(tx, i0, 0).rgb, 0.0, 1.0));\n  vec3 c10 = linearToSrgb(clamp(texelFetch(tx, ivec2(i1.x, i0.y), 0).rgb, 0.0, 1.0));\n  vec3 c01 = linearToSrgb(clamp(texelFetch(tx, ivec2(i0.x, i1.y), 0).rgb, 0.0, 1.0));\n  vec3 c11 = linearToSrgb(clamp(texelFetch(tx, i1, 0).rgb, 0.0, 1.0));\n  return mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);\n}\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 p = uv*2.0-1.0;\n  /* geometry: barrel + HV sag (picture breathes wider as it gets brighter) */\n  float sag = 0.0;\n  if(u_hvSag>0.003){ sag = u_hvSag*0.035*(lum3(texture(u_tex, vec2(0.5)).rgb)+0.35); }\n  p *= 1.0 + u_curvature*0.09*dot(p,p) - sag;\n  vec2 cuv = p*0.5+0.5;\n  /* the lens, as distinct from the tube: a real barrel or pincushion term\n     applied to the whole picture, plus the gate weave of a projector whose\n     registration pins have worn. Both happen before anything is sampled, so\n     the picture genuinely moves rather than being smeared. */\n  if(abs(u_lensDist)>0.003){\n    vec2 dl = cuv-0.5; float r2 = dot(dl,dl);\n    cuv = 0.5 + dl*(1.0 + u_lensDist*0.9*r2);\n  }\n  if(u_gateWeave>0.003){\n    float tw = u_time*1.7;\n    vec2 wv = vec2(vnoise(vec2(tw, 3.1))-0.5, vnoise(vec2(tw*0.8+11.0, 7.9))-0.5);\n    wv += vec2(0.0, (h21(vec2(floor(u_time*24.0), 5.0))-0.5)*0.35);\n    cuv += wv*u_gateWeave*0.03;\n  }\n  /* Rounded corners and the raster edge, anti-aliased.\n     This used to be a hard discard, which put a full-brightness picture texel\n     immediately against pure black. On bright material that reads as a lit rim\n     tracing the tube, and every curve stair-steps. The mask is now built in\n     screen space with fwidth, so the picture fades out across the pixel the\n     edge actually falls on, the way a real raster does. */\n  float tube = 1.0;\n  bool flatPhys = (u_physActive > 0.5)\n    && (u_curvature <= 0.001) && (u_cornerRound <= 0.001)\n    && (abs(u_lensDist) <= 0.003) && (u_gateWeave <= 0.003) && (abs(u_hvSag) <= 0.003);\n  if (!flatPhys) {\n    vec2 ab = abs(p) - vec2(1.0 - u_cornerRound*0.18);\n    float corner = length(max(ab,0.0)) + min(max(ab.x, ab.y), 0.0) - u_cornerRound*0.18;\n    float caa = fwidth(corner)*0.75 + 1e-6;\n    tube = 1.0 - smoothstep(-caa, caa, corner);\n    /* the same for the edge of the picture itself: the last texel is not a\n       bright line, it is where the raster stops */\n    vec2 ed = min(cuv, 1.0-cuv);\n    vec2 ew = fwidth(cuv)*0.75 + vec2(1e-6);\n    tube *= smoothstep(0.0, ew.x, ed.x) * smoothstep(0.0, ew.y, ed.y);\n    if(tube <= 0.0){ O=vec4(0.0,0.0,0.0,1.0); return; }\n  }\n  /* rolling shutter beat against the field rate */\n  if(u_rollShutter>0.003){ cuv.y += sin((uv.y*3.0 + u_time*0.7)*3.14159)*u_rollShutter*0.004; }\n  vec3 c = texture(u_tex, clamp(cuv,0.0,1.0)).rgb;\n  /* r^2 corner-growing CRT gun misconvergence (mediaphys/tube.py crt_convergence). */\n  bool alreadyOdt = false;\n  if(u_crtDynConv > 0.001){\n    bool rawHdr = (u_linearHdr > 0.5 && u_linearOdt < 0.5);\n    bool doOdt = (u_filmDone < 0.5) && (u_linearHdr > 0.5 || u_texIsLinear > 0.5) && !rawHdr;\n    vec2 texDim = vec2(textureSize(u_tex, 0));\n    vec2 center = 0.5 * (u_res - 1.0);\n    vec2 nc = ((gl_FragCoord.xy - 0.5) - center) / max(center, vec2(1.0));\n    float r2 = dot(nc, nc);\n    vec2 minUv = 0.5 / texDim;\n    vec2 maxUv = (texDim - 0.5) / texDim;\n    vec2 dR = u_crtStaticR + u_crtDynR * r2;\n    vec2 dB = u_crtStaticB + u_crtDynB * r2;\n    float rSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dR.x, dR.y) / u_res, minUv, maxUv), texDim, doOdt).r;\n    float bSamp = sampleDispBilinear(u_tex, clamp(cuv + vec2(-dB.x, dB.y) / u_res, minUv, maxUv), texDim, doOdt).b;\n    if(doOdt){\n      c = linearToSrgb(clamp(c, 0.0, 1.0));\n      alreadyOdt = true;\n    }\n    c.r = rSamp;\n    c.b = bSamp;\n  }\n  /* PROBE: put an internal signal on the output instead of the picture. Every\n     one of these already exists and drives something; none of them was ever\n     visible. A tool you cannot see inside is a tool you can only use the way\n     it was designed to be used. */\n  if(u_probe > 0.5){\n    float row = clamp(cuv.y, 0.0, 0.999)*u_rows;\n    vec4 D = texelFetch(u_probeT, ivec2(int(row), 0), 0);\n    if(u_probe < 1.5){\n      /* the sync model's per-line displacement, drawn as a trace */\n      float x = 0.5 + D.x*6.0;\n      float tr = 1.0 - smoothstep(0.0, 3.0/u_res.x, abs(cuv.x - x));\n      c = vec3(0.1,0.12,0.16)*step(abs(cuv.x-0.5), 0.0015)\n        + vec3(0.15,1.0,0.85)*tr;\n    } else if(u_probe < 2.5){\n      /* per-line AGC gain and noise, as two stacked bars */\n      c = vec3(D.y*0.9, D.z*0.9, D.w*0.9);\n    }\n  }\n  /* transverse chromatic aberration: the three primaries focus at slightly\n     different scales, so colour fringes grow towards the corners */\n  if(u_lensCA>0.003){\n    vec2 dc = cuv-0.5;\n    float kr = 1.0 + u_lensCA*0.012, kb = 1.0 - u_lensCA*0.012;\n    c.r = texture(u_tex, clamp(0.5+dc*kr, 0.0, 1.0)).r;\n    c.b = texture(u_tex, clamp(0.5+dc*kb, 0.0, 1.0)).b;\n  }\n  /* phosphor persistence */\n  if(u_tubeLagModel < 0.5 && u_phosphor>0.003 && u_hasPersist>0.5){\n    /* the decay has already been applied in the store, per channel */\n    c = max(c, texture(u_persist, clamp(cuv,0.0,1.0)).rgb);\n  }\n  /* defocus + bloom + halation */\n  if((u_lensPsfModel < 0.5 && u_defocus>0.003) || u_bloom>0.003){\n    vec2 px = 1.0/u_res;\n    vec3 blur = vec3(0.0); float wsum = 0.0;\n    float rad = (1.5 + u_bloomRad*16.0);\n    for(int i=0;i<12;i++){\n      float a = float(i)*0.5236;\n      float r = (1.0 + mod(float(i),3.0))*0.45;\n      vec2 off = vec2(cos(a), sin(a))*rad*r*px;\n      vec2 tp = cuv+off;\n      /* a tap past the edge of the picture contributes nothing, rather than\n         returning the edge pixel again and stacking it into a bright rim */\n      float inb = step(0.0,tp.x)*step(tp.x,1.0)*step(0.0,tp.y)*step(tp.y,1.0);\n      float w = inb/(1.0+r*1.4);\n      vec3 bt = texture(u_tex, clamp(tp,0.0,1.0)).rgb;\n      if(alreadyOdt) bt = linearToSrgb(clamp(bt, 0.0, 1.0));\n      blur += bt*w; wsum += w;\n    }\n    blur = (wsum > 0.0001) ? blur/wsum : c;\n    if(u_lensPsfModel < 0.5) c = mix(c, blur, u_defocus*0.85);\n    if(u_bloom>0.003){\n      vec3 hot = max(blur - 0.42, 0.0)*1.9;\n      vec3 tint = mix(vec3(1.0), vec3(1.25,0.62,0.42), u_halation);\n      c += hot*u_bloom*1.5*tint;\n    }\n  }\n  if(u_filmDone < 0.5 && (u_linearHdr > 0.5 || u_texIsLinear > 0.5)){\n    if(u_linearHdr > 0.5 && u_lensStreak>0.003){\n      vec3 st = vec3(0.0); float sw = 0.0;\n      for(int i=1;i<=10;i++){\n        float o = float(i)*(0.006 + u_bloomRad*0.02);\n        float ww = 1.0/float(i);\n        vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n        float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n        st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n        st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n        sw += ww*2.0;\n      }\n      st /= max(sw, 0.0001);\n      c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n    }\n    if(u_linearHdr > 0.5 && u_linearOdt < 0.5){\n      /* Linear HDR output mode (--out-exr / readFrameF32): stay unbounded scene-linear >= 0. */\n      c = max(c - u_blackLevel, 0.0);\n      if(abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c, 0.0), vec3(1.0/max(0.05, u_outGamma)));\n      if(abs(u_outContrast - 1.0) > 1e-4 || abs(u_outBright) > 1e-4) c = max((c - 0.5)*u_outContrast + 0.5 + u_outBright, 0.0);\n      if(abs(u_outSat - 1.0) > 1e-4){\n        float Llin = dot(c, vec3(0.2126, 0.7152, 0.0722));\n        c = max(mix(vec3(Llin), c, u_outSat), 0.0);\n      }\n      if(abs(u_outWarmth) > 1e-4){\n        c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n      }\n      c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n      if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n      if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n      O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n      return;\n    }\n    /* Single explicit ODT linear -> sRGB before display-referred scanlines/mask/grain/overlays. */\n    if(!alreadyOdt) c = linearToSrgb(clamp(c, 0.0, 1.0));\n  }\n  /* ---- display model ---- */\n  float model = u_outModel;\n  if(model > 0.5){\n    /* beam profile scanlines (Lottes-style: gaussian beam whose width tracks brightness) */\n    float lines = u_procRes.y;\n    float fy = fract(cuv.y*lines) - 0.5;\n    float bright = lum3(c);\n    float w = u_beamWidth*(0.35 + 0.65*mix(1.0, bright, u_beamShape));\n    float beam = exp(-(fy*fy)/max(0.005, w*w*0.22));\n    c *= mix(1.0, beam*1.35, u_scanlines);\n    c *= mix(vec3(1.0), maskAt(gl_FragCoord.xy, model), u_aperture);\n    if(model>4.5) c = mix(c, vec3(lum3(c)), 0.85);\n    if(model>5.5) c *= vec3(0.75,1.0,0.8);\n  }\n  /* ---- output transform ---- */\n  c = max(c - u_blackLevel, 0.0);\n  if(u_physActive < 0.5 || abs(u_outGamma - 1.0) > 1e-4) c = pow(max(c,0.0), vec3(1.0/max(0.05,u_outGamma)));\n  c = (c-0.5)*u_outContrast + 0.5 + u_outBright;\n  float L = lum3(c);\n  c = mix(vec3(L), c, u_outSat);\n  c *= mix(vec3(1.0), vec3(1.12,1.0,0.86), max(u_outWarmth,0.0)) * mix(vec3(1.0), vec3(0.86,1.0,1.14), max(-u_outWarmth,0.0));\n  c = min(c, vec3(u_whiteClip));\n  /* ---- overlays ---- */\n  c *= 1.0 - u_vignette*0.9*pow(length(p*0.75), 2.6);\n  if(u_glassRefl>0.003){\n    float g = smoothstep(0.75, 0.0, length(uv-vec2(0.28,0.78)));\n    c += g*u_glassRefl*0.16;\n    c += smoothstep(0.5,0.0,abs(uv.x-uv.y*0.4-0.15))*u_glassRefl*0.05;\n  }\n  if(u_bezel>0.003){\n    float edge = smoothstep(0.0, 0.06, min(min(cuv.x,1.0-cuv.x), min(cuv.y,1.0-cuv.y)));\n    c = mix(c*0.15, c, mix(1.0, edge, u_bezel));\n  }\n  if(u_ovMoire>0.003){\n    float mo = sin(gl_FragCoord.x*2.399)*sin(gl_FragCoord.y*2.017);\n    c *= 1.0 + mo*u_ovMoire*0.18;\n  }\n  if(u_dust>0.003){\n    float d = h21(floor(uv*vec2(180.0,140.0)) + floor(u_time*8.0)*13.0);\n    if(d > 1.0-u_dust*0.012) c += 0.7;\n    float dk = h21(floor(uv*vec2(150.0,120.0)) + 77.0);\n    if(dk > 1.0-u_dust*0.008) c *= 0.25;\n  }\n  if(u_scratches>0.003){\n    float sx = h21(vec2(floor(uv.x*90.0), floor(u_time*3.0)));\n    if(sx > 1.0-u_scratches*0.05) c += vec3(0.35)*smoothstep(0.0,0.3,uv.y);\n  }\n  if(u_grainStage <= 0.5) c = applyGrain(c, gl_FragCoord.xy, (u_res.y/720.0)*max(u_grainSize, 0.25), u_time, u_frameId, u_grain, u_grainChroma, u_grainModel, max(1.0, u_whiteClip));\n  /* ---- the lens and the room in front of the screen ---- */\n  if(u_linearHdr <= 0.5 && u_lensStreak>0.003){\n    /* anamorphic streak: a horizontal flare off anything hot enough to bloom,\n       which is the one artefact that reads instantly as a lens rather than a\n       filter, and it is blue because the coatings that cause it are */\n    vec3 st = vec3(0.0); float sw = 0.0;\n    for(int i=1;i<=10;i++){\n      float o = float(i)*(0.006 + u_bloomRad*0.02);\n      float ww = 1.0/float(i);\n      vec2 lp = cuv+vec2(o,0.0), rp = cuv-vec2(o,0.0);\n      float li = step(0.0,lp.x)*step(lp.x,1.0), ri = step(0.0,rp.x)*step(rp.x,1.0);\n      st += max(texture(u_tex, clamp(lp,0.0,1.0)).rgb-0.62, 0.0)*ww*li;\n      st += max(texture(u_tex, clamp(rp,0.0,1.0)).rgb-0.62, 0.0)*ww*ri;\n      sw += ww*2.0;\n    }\n    st /= max(sw, 0.0001);\n    c += st*u_lensStreak*6.0*mix(vec3(1.0), vec3(0.3,0.55,1.7), u_streakHue);\n  }\n  if(u_lensSmudge>0.003){\n    /* dirty glass. A smear is only visible where something bright is behind\n       it, which is why this is gated on the highlights rather than laid over\n       the picture like a texture. */\n    float sm = fbm2(uv*vec2(5.0,3.0)) * fbm2(uv*vec2(11.0,7.0)+4.4);\n    sm = smoothstep(0.18, 0.62, sm);\n    float hl = max(lum3(c)-0.35, 0.0);\n    c += sm*hl*u_lensSmudge*1.6;\n    c = mix(c, c*(1.0-sm*0.35), u_lensSmudge*0.4);\n  }\n  if(u_leakModel < 0.5 && u_lightLeak>0.003){\n    /* film edge fog: light getting past the felt and fogging one side of the\n       frame, wandering slowly and breathing */\n    float ang = u_time*0.043;\n    vec2 dir = vec2(cos(ang), sin(ang));\n    float g = clamp(dot(uv-0.5, dir)*1.6 + 0.55, 0.0, 1.0);\n    g = pow(g, 2.4) * (0.55 + 0.45*sin(u_time*0.61) * 0.5 + 0.225);\n    g *= 0.75 + 0.25*fbm2(uv*3.0 + u_time*0.05);\n    c += g*u_lightLeak*1.1*hsvOut(vec3(fract(u_leakHue), 0.75, 1.0));\n  }\n  if(u_gateHair>0.003){\n    /* a hair caught in the gate, hanging from the top and twitching */\n    float sway = (vnoise(vec2(u_time*1.3, 2.0))-0.5)*0.05;\n    float hx = 0.26 + sway + sin(uv.y*9.0 + u_time*0.4)*0.02;\n    float hair = 1.0 - smoothstep(0.0008, 0.0026, abs(uv.x-hx));\n    hair *= smoothstep(1.0, 0.72, uv.y);\n    c = mix(c, c*0.12, hair*u_gateHair);\n  }\n  if(u_lcdGrid>0.003){\n    /* a flat panel rather than a tube: a subpixel lattice with a black grid */\n    vec2 g = fract(gl_FragCoord.xy/3.0);\n    float gx = smoothstep(0.0,0.16,g.x)*smoothstep(1.0,0.84,g.x);\n    float gy = smoothstep(0.0,0.22,g.y)*smoothstep(1.0,0.78,g.y);\n    c *= mix(1.0, gx*gy*1.22, u_lcdGrid);\n  }\n  if(u_stuckPix>0.003){\n    /* dead and stuck pixels. They never move, which is exactly what makes\n       them read as a fault in the panel and not as noise in the signal. */\n    vec2 pc = floor(gl_FragCoord.xy);\n    float r = h21(pc*0.371 + 3.7);\n    if(r > 1.0 - u_stuckPix*0.0035){\n      float kind = h21(pc*1.73 + 9.1);\n      if(kind < 0.42) c = vec3(0.0);\n      else if(kind < 0.66) c = vec3(1.0);\n      else if(kind < 0.78) c = vec3(1.0,0.0,0.0);\n      else if(kind < 0.9) c = vec3(0.0,1.0,0.0);\n      else c = vec3(0.0,0.0,1.0);\n    }\n  }\n  /* mattes and guides last */\n  if(u_letterbox>0.001 && (uv.y < u_letterbox || uv.y > 1.0-u_letterbox)) c = vec3(0.0);\n  if(u_pillarbox>0.001 && (uv.x < u_pillarbox || uv.x > 1.0-u_pillarbox)) c = vec3(0.0);\n  if(u_safeArea>0.003){\n    vec2 d90 = abs(uv-0.5)-vec2(0.45,0.45);\n    vec2 d80 = abs(uv-0.5)-vec2(0.40,0.40);\n    float g1 = step(-0.002, max(d90.x,d90.y))*step(max(d90.x,d90.y), 0.002);\n    float g2 = step(-0.002, max(d80.x,d80.y))*step(max(d80.x,d80.y), 0.002);\n    c = mix(c, vec3(0.2,1.0,0.9), (g1+g2)*u_safeArea*0.8);\n  }\n  /* the deck's own display, drawn last because on the machine it is burnt in\n     after everything else and never obeys the picture's geometry */\n  if(u_osdShow>0.003){\n    vec4 od = texture(u_osd, vec2(uv.x, 1.0-uv.y));\n    if(u_osdGlow>0.003){\n      vec2 gp = 1.6/u_res;\n      float ga = 0.0;\n      for(int i=0;i<8;i++){\n        float an = float(i)*0.7854;\n        ga += texture(u_osd, vec2(uv.x,1.0-uv.y) + vec2(cos(an),sin(an))*gp*3.0).a;\n      }\n      c += od.rgb*(ga/8.0)*u_osdGlow*0.7*u_osdShow;\n    }\n    c = mix(c, od.rgb, od.a*u_osdShow);\n  }\n  /* the raster stops here, so everything laid over the picture stops with it */\n  /* and blanking is black on the tube, whatever the chain painted there */\n  O = vec4(max(c,0.0)*tube*texture(u_tex, clamp(cuv,0.0,1.0)).a, 1.0);\n}\n";
 
   // src/gl/shaders/glitch.frag.glsl
   var glitch_frag_default = "uniform sampler2D u_tex;\nuniform float u_time;\nuniform float u_pixelSort,u_sortThresh,u_blockShift,u_blockSize,u_dotify,u_dotSize,u_driftWarp,u_fmWarp;\nfloat lumAt(vec2 p){ return dot(texture(u_tex, clamp(p,0.0,1.0)).rgb, vec3(0.299,0.587,0.114)); }\nvoid main(){\n  vec2 uv = gl_FragCoord.xy/u_res;\n  vec2 suv = uv;\n  /* channel-driven drift warp \u2014 pixels pushed by their own colour */\n  if(u_driftWarp>0.003){\n    for(int k=0;k<3;k++){\n      vec2 w = (texture(u_tex, fract(suv)).rg - 0.5)*u_driftWarp*0.06;\n      suv += w;\n    }\n  }\n  /* FM warp \u2014 scan phase modulated by brightness, contours ripple */\n  if(u_fmWarp>0.003){\n    float ph = uv.y*u_res.y*0.35 + lumAt(suv)*u_fmWarp*24.0 + u_time*2.0;\n    suv.x += sin(ph)*u_fmWarp*0.025;\n  }\n  vec3 c = texture(u_tex, fract(suv)).rgb;\n  /* block trash \u2014 databent macroblocks jump and corrupt */\n  if(u_blockShift>0.003){\n    float bn = mix(52.0, 7.0, u_blockSize);\n    vec2 cell = floor(uv*vec2(bn, bn*u_res.y/u_res.x));\n    float tk = floor(u_time*2.3);\n    float r1 = h21(cell*1.31 + tk*17.0);\n    if(r1 < u_blockShift*0.4){\n      vec2 off = (vec2(h21(cell+31.0+tk), h21(cell+57.0+tk))-0.5)*0.35*u_blockShift;\n      vec3 bc = texture(u_tex, fract(suv+off)).rgb;\n      float r2 = h21(cell+99.0);\n      if(r2<0.22) bc = bc.gbr;\n      else if(r2<0.38) bc = 1.0-bc;\n      else if(r2<0.5) bc = floor(bc*3.0+0.5)/3.0;\n      c = bc;\n    }\n  }\n  /* pixel sort \u2014 bright runs stretch into streaks */\n  if(u_pixelSort>0.003){\n    float th = u_sortThresh;\n    float l0 = dot(c, vec3(0.299,0.587,0.114));\n    if(l0 > th){\n      float py = 1.0/u_res.y;\n      float d = 0.0;\n      for(int k=1;k<=32;k++){\n        if(lumAt(suv + vec2(0.0, float(k)*2.0*py)) <= th) break;\n        d += 2.0*py;\n      }\n      vec3 sc = texture(u_tex, clamp(suv + vec2(0.0, d), 0.0, 1.0)).rgb;\n      c = mix(c, sc, u_pixelSort);\n    }\n  }\n  /* halftone \u2014 everything drops out except dots sized by brightness */\n  if(u_dotify>0.003){\n    float cellPx = mix(26.0, 6.0, u_dotSize);\n    vec2 g = uv*u_res/cellPx;\n    vec2 cc = (floor(g)+0.5)*cellPx/u_res;\n    vec3 cs = texture(u_tex, cc).rgb;\n    float lm = dot(cs, vec3(0.299,0.587,0.114));\n    float r = length(fract(g)-0.5);\n    float m = smoothstep(lm*0.72+0.06, lm*0.72-0.06, r);\n    c = mix(c, cs*m, u_dotify);\n  }\n  O = vec4(c, texture(u_tex, uv).a);\n}\n";
@@ -6436,6 +6437,9 @@ video {
   // src/gl/shaders/leak.frag.glsl
   var leak_frag_default = "uniform sampler2D u_tex;\nuniform sampler2D u_leakTex;\nuniform vec3 u_fogRgb;\nuniform float u_strength;\nuniform float u_linearize;\nuniform float u_delinearize;\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_res;\n  vec4 src = texture(u_tex, uv);\n  vec3 c = u_linearize > 0.5 ? srgbToLinear(clamp(src.rgb, 0.0, 1.0)) : max(src.rgb, 0.0);\n  float f = texture(u_leakTex, vec2(uv.x, 1.0 - uv.y)).r;\n  c = max(c + u_strength * f * u_fogRgb, 0.0);\n  O = vec4(u_delinearize > 0.5 ? clamp(linearToSrgb(c), 0.0, 1.0) : c, src.a);\n}\n";
 
+  // src/gl/shaders/shutter_acc.frag.glsl
+  var shutter_acc_frag_default = "uniform sampler2D u_tex;\nuniform sampler2D u_acc;\nuniform sampler2D u_weights;\nuniform float u_sampleIdx;\nuniform float u_nSamples;\nuniform float u_useWeightTex;\nuniform float u_first;\nuniform float u_finalize;\nuniform float u_srcIsLinear;\n\nvoid main() {\n  ivec2 ip = ivec2(gl_FragCoord.xy);\n  vec4 texel = texelFetch(u_tex, ip, 0);\n  vec3 c = (u_srcIsLinear < 0.5) ? srgbToLinear(clamp(texel.rgb, 0.0, 1.0)) : max(texel.rgb, 0.0);\n  float a = max(texel.a, 0.0);\n\n  int n = max(1, int(u_nSamples + 0.5));\n  int h = max(1, int(u_res.y));\n  int yTop = clamp(h - 1 - ip.y, 0, h - 1);\n  float w = 1.0 / float(n);\n  if (u_useWeightTex > 0.5) {\n    int kIdx = clamp(int(floor(u_sampleIdx + 0.5)), 0, n - 1);\n    w = texelFetch(u_weights, ivec2(kIdx, yTop), 0).r;\n  }\n\n  vec4 prev = (u_first > 0.5) ? vec4(0.0) : texelFetch(u_acc, ip, 0);\n  vec3 sumRgb = prev.rgb + c * w;\n  float sumA = prev.a + a * w;\n\n  if (u_finalize > 0.5) {\n    float sumW = 1.0;\n    if (u_useWeightTex > 0.5) {\n      sumW = 0.0;\n      for (int j = 0; j < 1024; j++) {\n        if (j >= n) break;\n        sumW += texelFetch(u_weights, ivec2(j, yTop), 0).r;\n      }\n    }\n    float invW = 1.0 / max(sumW, 1e-12);\n    O = vec4(sumRgb * invW, max(sumA * invW, 0.0));\n  } else {\n    O = vec4(sumRgb, sumA);\n  }\n}\n";
+
   // src/gl/shader_sources.js
   var VS = quad_vert_default;
   var COMMON = common_default;
@@ -6475,6 +6479,7 @@ video {
   var FS_DISC_PSF = COMMON + disc_psf_frag_default;
   var FS_PSF_MIX = COMMON + psf_mix_frag_default;
   var FS_LEAK = COMMON + leak_frag_default;
+  var FS_SHUTTER_ACC = COMMON + shutter_acc_frag_default;
   var SHADER_FILES = {
     "VS": "quad.vert.glsl",
     "COMMON": "common.glsl",
@@ -6513,7 +6518,8 @@ video {
     "FS_TAPE": "tape.frag.glsl",
     "FS_DISC_PSF": "disc_psf.frag.glsl",
     "FS_PSF_MIX": "psf_mix.frag.glsl",
-    "FS_LEAK": "leak.frag.glsl"
+    "FS_LEAK": "leak.frag.glsl",
+    "FS_SHUTTER_ACC": "shutter_acc.frag.glsl"
   };
 
   // src/core/hooks.js
@@ -6761,7 +6767,8 @@ ${log}`;
       TAPE: mp("FS_TAPE"),
       DISC_PSF: mp("FS_DISC_PSF"),
       PSF_MIX: mp("FS_PSF_MIX"),
-      LEAK: mp("FS_LEAK")
+      LEAK: mp("FS_LEAK"),
+      SHUTTER_ACC: mp("FS_SHUTTER_ACC")
     };
     try {
       checkPrograms(gl);
@@ -6845,6 +6852,7 @@ ${log}`;
       flowSrc: null,
       gen: null,
       out: null,
+      subPrevSnap: null,
       ring: null,
       ringW: 0,
       ringFilled: 0,
@@ -7009,6 +7017,8 @@ ${log}`;
     freeHist(c);
     freeRT(c.glslPrev);
     c.glslPrev = null;
+    freeRT(c.subPrevSnap);
+    c.subPrevSnap = null;
     rtFailed = false;
     for (const k of CH_RTS) c[k] = makeRT(state.procW, state.procH);
     if (rtFailed) {
@@ -7037,6 +7047,7 @@ ${log}`;
       if (!c.allocated) continue;
       for (const k of CH_RTS) clearRT(c[k]);
       if (c.glslPrev) clearRT(c.glslPrev);
+      if (c.subPrevSnap) clearRT(c.subPrevSnap);
       if (c.ring) {
         for (const r of c.ring) clearRT(r);
         c.ringW = 0;
@@ -7075,6 +7086,8 @@ ${log}`;
         for (const k of CH_RTS) freeRT(c[k]);
         freeRT(c.glslPrev);
         c.glslPrev = null;
+        freeRT(c.subPrevSnap);
+        c.subPrevSnap = null;
         clearRing(c);
         freeHist(c);
       }
@@ -9752,6 +9765,276 @@ ${log}`;
     return target;
   }
 
+  // src/gl/shutter_pass.js
+  var accPool = null;
+  var weightTex = null;
+  var weightTexW = 0;
+  var weightTexH = 0;
+  var weightBuf = null;
+  var rawSubTex = null;
+  var rawSubW = 0;
+  var rawSubH = 0;
+  var rawSubF32 = false;
+  var rawFlipBuf = null;
+  function freeShutterTargets() {
+    const gl = getGL();
+    if (accPool) {
+      freeRT(accPool.accA);
+      freeRT(accPool.accB);
+      accPool = null;
+    }
+    if (weightTex && gl) gl.deleteTexture(weightTex);
+    weightTex = null;
+    weightTexW = 0;
+    weightTexH = 0;
+    weightBuf = null;
+    if (rawSubTex && gl) gl.deleteTexture(rawSubTex);
+    rawSubTex = null;
+    rawSubW = 0;
+    rawSubH = 0;
+    rawSubF32 = false;
+    rawFlipBuf = null;
+  }
+  registerTargetCleaner(freeShutterTargets);
+  function makeShutterRT(w, h) {
+    const gl = getGL();
+    if (!gl || !hasFloatRT()) return null;
+    if (!gl.getExtension("OES_texture_float_linear")) return makeRT(w, h, true);
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    if (!ok) {
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(fbo);
+      return makeRT(w, h, true);
+    }
+    return { tex, fbo, w, h, float16: true, float32: true };
+  }
+  function ensureAccPool(w, h) {
+    if (accPool && accPool.w === w && accPool.h === h) return accPool;
+    if (accPool) {
+      freeRT(accPool.accA);
+      freeRT(accPool.accB);
+      accPool = null;
+    }
+    const accA = makeShutterRT(w, h);
+    const accB = makeShutterRT(w, h);
+    if (!accA || !accB) {
+      freeRT(accA);
+      freeRT(accB);
+      return null;
+    }
+    accPool = { w, h, accA, accB };
+    return accPool;
+  }
+  function uploadWeightTex(weights, n, h) {
+    const gl = getGL();
+    const prevActive = gl.getParameter(gl.ACTIVE_TEXTURE);
+    gl.activeTexture(gl.TEXTURE0);
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    try {
+      if (!weightTex) {
+        weightTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, weightTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        weightTexW = 0;
+        weightTexH = 0;
+      }
+      if (!weightBuf || weightBuf.length !== n * h) weightBuf = new Float32Array(n * h);
+      const src = weights.data;
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * n;
+        for (let k = 0; k < n; k++) {
+          weightBuf[rowOff + k] = src[k * h + y];
+        }
+      }
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.bindTexture(gl.TEXTURE_2D, weightTex);
+      if (weightTexW !== n || weightTexH !== h) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, h, 0, gl.RED, gl.FLOAT, weightBuf);
+        weightTexW = n;
+        weightTexH = h;
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, h, gl.RED, gl.FLOAT, weightBuf);
+      }
+      return weightTex;
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      gl.activeTexture(prevActive);
+    }
+  }
+  function beginShutterAccum(w, h, n, weights = null) {
+    const pool = ensureAccPool(w, h);
+    if (!pool) return null;
+    let wTex = null;
+    if (weights && weights.data && weights.n === n && weights.h === h) {
+      wTex = uploadWeightTex(weights, n, h);
+    }
+    return {
+      w,
+      h,
+      n,
+      useWeightTex: Boolean(wTex),
+      wTex,
+      srcRT: pool.accA,
+      dstRT: pool.accB,
+      lastRT: null
+    };
+  }
+  function pushShutterSample(sess, srcTex, sampleIdx, { isLinear = true } = {}) {
+    const gl = getGL();
+    const progs = getPrograms();
+    const pr = progs && progs.SHUTTER_ACC;
+    if (!sess || !gl || !pr) return null;
+    const hadBlend = gl.isEnabled(gl.BLEND);
+    const hadScissor = gl.isEnabled(gl.SCISSOR_TEST);
+    if (hadBlend) gl.disable(gl.BLEND);
+    if (hadScissor) gl.disable(gl.SCISSOR_TEST);
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sess.dstRT.fbo);
+      gl.viewport(0, 0, sess.w, sess.h);
+      gl.useProgram(pr.prog);
+      gl.uniform2f(U(pr, "u_res"), sess.w, sess.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, srcTex);
+      gl.uniform1i(U(pr, "u_tex"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, sess.srcRT.tex);
+      gl.uniform1i(U(pr, "u_acc"), 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, sess.useWeightTex ? sess.wTex : srcTex);
+      gl.uniform1i(U(pr, "u_weights"), 2);
+      gl.uniform1f(U(pr, "u_sampleIdx"), sampleIdx);
+      gl.uniform1f(U(pr, "u_nSamples"), sess.n);
+      gl.uniform1f(U(pr, "u_useWeightTex"), sess.useWeightTex ? 1 : 0);
+      gl.uniform1f(U(pr, "u_first"), sampleIdx === 0 ? 1 : 0);
+      gl.uniform1f(U(pr, "u_finalize"), sampleIdx === sess.n - 1 ? 1 : 0);
+      gl.uniform1f(U(pr, "u_srcIsLinear"), isLinear ? 1 : 0);
+      drawQuad();
+      sess.lastRT = sess.dstRT;
+      const tmp = sess.srcRT;
+      sess.srcRT = sess.dstRT;
+      sess.dstRT = tmp;
+      return sess.lastRT;
+    } finally {
+      if (hadBlend) gl.enable(gl.BLEND);
+      if (hadScissor) gl.enable(gl.SCISSOR_TEST);
+    }
+  }
+  function readShutterRTF32(rt, flipY = true) {
+    const gl = getGL();
+    if (!gl || !rt) throw new Error("readShutterRTF32: invalid RT");
+    if (!rt.float16) throw new Error("readShutterRTF32: requires float RGBA16F/RGBA32F target");
+    const w = rt.w, h = rt.h, rowLen = w * 4;
+    const raw = new Float32Array(w * h * 4);
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, raw);
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+    }
+    if (!flipY) return raw;
+    const out = new Float32Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const srcOff = (h - 1 - y) * rowLen;
+      out.set(raw.subarray(srcOff, srcOff + rowLen), y * rowLen);
+    }
+    return out;
+  }
+  function uploadTopDownLinearFrame(frame, w, h) {
+    const gl = getGL();
+    if (!hasFloatRT()) throw new Error("Shutter accumulation requires WebGL EXT_color_buffer_float");
+    const canF32 = Boolean(gl.getExtension("OES_texture_float_linear"));
+    const prevActive = gl.getParameter(gl.ACTIVE_TEXTURE);
+    gl.activeTexture(gl.TEXTURE0);
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    try {
+      if (!rawSubTex || rawSubW !== w || rawSubH !== h || rawSubF32 !== canF32) {
+        if (rawSubTex) gl.deleteTexture(rawSubTex);
+        rawSubTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, rawSubTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        rawSubW = w;
+        rawSubH = h;
+        rawSubF32 = canF32;
+        if (canF32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      }
+      const pix = w * h;
+      const srcChan = frame.length === pix * 3 ? 3 : 4;
+      if (frame.length !== pix * srcChan) {
+        throw new Error(`accumulateRawFramesGpu: expected ${pix * 3} or ${pix * 4} floats, got ${frame.length}`);
+      }
+      if (!rawFlipBuf || rawFlipBuf.length !== pix * 4) rawFlipBuf = new Float32Array(pix * 4);
+      for (let y = 0; y < h; y++) {
+        const sy = h - 1 - y;
+        const dstRow = y * w * 4;
+        const srcRow = sy * w * srcChan;
+        if (srcChan === 4) {
+          rawFlipBuf.set(frame.subarray(srcRow, srcRow + w * 4), dstRow);
+        } else {
+          for (let x = 0; x < w; x++) {
+            const si = srcRow + x * 3;
+            const di = dstRow + x * 4;
+            rawFlipBuf[di] = frame[si];
+            rawFlipBuf[di + 1] = frame[si + 1];
+            rawFlipBuf[di + 2] = frame[si + 2];
+            rawFlipBuf[di + 3] = 1;
+          }
+        }
+      }
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.bindTexture(gl.TEXTURE_2D, rawSubTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, rawFlipBuf);
+      return rawSubTex;
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      gl.activeTexture(prevActive);
+    }
+  }
+  function accumulateRawFramesGpu(frames, w, h, { weights = null, isLinear = true } = {}) {
+    const n = frames.length;
+    if (n < 1) throw new Error("accumulateRawFramesGpu: requires at least 1 frame");
+    const gl = getGL();
+    if (!gl || !hasFloatRT()) throw new Error("accumulateRawFramesGpu requires WebGL EXT_color_buffer_float");
+    const sess = beginShutterAccum(w, h, n, weights);
+    if (!sess) throw new Error("accumulateRawFramesGpu: failed to allocate float shutter RTs");
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const prevActive = gl.getParameter(gl.ACTIVE_TEXTURE);
+    const prevProg = gl.getParameter(gl.CURRENT_PROGRAM);
+    try {
+      let outRT = null;
+      for (let k = 0; k < n; k++) {
+        const tex = uploadTopDownLinearFrame(frames[k], w, h);
+        outRT = pushShutterSample(sess, tex, k, { isLinear });
+      }
+      return { rt: outRT, tex: outRT.tex, w, h };
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+      gl.activeTexture(prevActive);
+      gl.useProgram(prevProg);
+    }
+  }
+
   // src/gl/renderer.js
   var FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
   var LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -10087,11 +10370,13 @@ ${log}`;
     if (id === "flow") return FLOW_IDS.some((k) => Math.abs(getCur(k, ch)) > 3e-3);
     return true;
   }
-  function runStage(id, inTex, dstRT, now, ch) {
+  function runStage(id, inTex, dstRT, now, ch, opts = {}) {
     const gl = getGL();
     const progs = getPrograms();
     const sw = state.switches;
     const C = targets.chanRT[ch];
+    const freeze = Boolean(opts.freezeHistory);
+    const commit = !freeze || Boolean(opts.commitHistory);
     if (id === "scan") return runScan(inTex, dstRT, now, ch);
     if (id === "tdisp") {
       const wantF16 = Boolean(state.floatRT && hasFloatRT());
@@ -10119,9 +10404,10 @@ ${log}`;
         }
       }
       const H = C.hist;
-      H.head = (H.head + 1) % H.n;
+      const writeHead = (H.head + 1) % H.n;
+      if (commit) H.head = writeHead;
       gl.bindFramebuffer(gl.FRAMEBUFFER, H.fbo);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, H.head);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, writeHead);
       gl.viewport(0, 0, state.procW, state.procH);
       gl.useProgram(progs.COPY.prog);
       gl.uniform2f(U(progs.COPY, "u_res"), state.procW, state.procH);
@@ -10134,7 +10420,7 @@ ${log}`;
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex);
         gl.uniform1i(U(pr, "u_hist"), 1);
         gl.uniform1f(U(pr, "u_layers"), H.n);
-        gl.uniform1f(U(pr, "u_head"), H.head);
+        gl.uniform1f(U(pr, "u_head"), writeHead);
         gl.uniform1f(U(pr, "u_time"), now);
       }, ch);
     }
@@ -10176,13 +10462,15 @@ ${log}`;
         gl.bindTexture(gl.TEXTURE_2D, C.flowSrc.tex);
         gl.uniform1i(U(pr, "u_srcPrev"), 2);
       }, ch);
-      runPass(progs.COPY, inTex, C.flowSrc.fbo, state.procW, state.procH, null, ch);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dstRT.fbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.flowB.fbo);
-      gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      const t = C.flowA;
-      C.flowA = C.flowB;
-      C.flowB = t;
+      if (commit) {
+        runPass(progs.COPY, inTex, C.flowSrc.fbo, state.procW, state.procH, null, ch);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dstRT.fbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.flowB.fbo);
+        gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        const t = C.flowA;
+        C.flowA = C.flowB;
+        C.flowB = t;
+      }
     }
   }
   function uploadSource(ch, dt) {
@@ -10286,13 +10574,14 @@ ${log}`;
     }
     return glslDateCache;
   }
-  function renderGlsl(ch, now, dt) {
+  function renderGlsl(ch, now, dt, opts = {}) {
     const gl = getGL();
     const progs = getPrograms();
     const C = targets.chanRT[ch], S = hooks.getSources()[ch];
     const pr = hooks.glslProgOf(ch);
     if (!pr) return C.gen.tex;
     if (!C.glslPrev) C.glslPrev = makeRT(state.procW, state.procH);
+    const commit = !opts.freezeHistory || Boolean(opts.commitHistory);
     gl.bindFramebuffer(gl.FRAMEBUFFER, C.gen.fbo);
     gl.viewport(0, 0, state.procW, state.procH);
     gl.useProgram(pr.prog);
@@ -10333,33 +10622,40 @@ ${log}`;
     ]));
     gl.uniform1fv(u("iChannelTime[0]"), new Float32Array([S.patClock, S.patClock, S.patClock, S.patClock]));
     drawQuad();
-    S.glslFrame = (S.glslFrame | 0) + 1;
-    if (C.glslPrev) runPass(progs.COPY, C.gen.tex, C.glslPrev.fbo, state.procW, state.procH, null, ch);
+    if (commit) {
+      S.glslFrame = (S.glslFrame | 0) + 1;
+      if (C.glslPrev) runPass(progs.COPY, C.gen.tex, C.glslPrev.fbo, state.procW, state.procH, null, ch);
+    }
     return C.gen.tex;
   }
-  function renderChannel(ch, now, dt) {
+  function renderChannel(ch, now, dt, opts = {}) {
     const gl = getGL();
     const progs = getPrograms();
     const sw = state.switches;
     ensureChanRT(ch);
     const C = targets.chanRT[ch], S = hooks.getSources()[ch];
-    const chanSrcTex = S.mode === "synth" ? sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now) : S.mode === "glsl" ? sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt) : S.mode === "feed" ? feedTex(S.feed || "PGM") : S.mode === "raw" ? getRawTex(ch) : targets.srcTex[ch];
+    const freeze = Boolean(opts.freezeHistory);
+    const commit = !freeze || Boolean(opts.commitHistory);
+    const chanSrcTex = S.mode === "synth" ? sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now) : S.mode === "glsl" ? sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt, opts) : S.mode === "feed" ? feedTex(S.feed || "PGM") : S.mode === "raw" ? getRawTex(ch) : targets.srcTex[ch];
     const RING_N = targets.RING_N;
     const delayN = Math.max(1, Math.min(RING_N - 1, Math.round(getCur("delayF", ch))));
     const useTime = getCur("echo", ch) > 3e-3 || getCur("stutter", ch) > 3e-3 || stutterHeld[ch];
     if (useTime) ensureRing(C);
-    if (getCur("stutter", ch) > 3e-3) {
-      if (!stutterHeld[ch] && runtimeRandom() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
-        stutterHeld[ch] = true;
-        stutterT[ch] = 0.08 + runtimeRandom() * 0.6 * getCur("stutter", ch);
+    if (!freeze) {
+      if (getCur("stutter", ch) > 3e-3) {
+        if (!stutterHeld[ch] && runtimeRandom() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
+          stutterHeld[ch] = true;
+          stutterT[ch] = 0.08 + runtimeRandom() * 0.6 * getCur("stutter", ch);
+        }
       }
-    }
-    if (stutterHeld[ch]) {
-      stutterT[ch] -= dt;
-      if (stutterT[ch] <= 0) stutterHeld[ch] = false;
+      if (stutterHeld[ch]) {
+        stutterT[ch] -= dt;
+        if (stutterT[ch] <= 0) stutterHeld[ch] = false;
+      }
     }
     const hasDelay = C.ring && C.ringFilled >= delayN ? 1 : 0;
     const readIdx = C.ring ? (C.ringW - delayN + RING_N * 2) % RING_N : 0;
+    const prevTex = freeze && C.subPrevSnap ? C.subPrevSnap.tex : (sw.rescanMode ? C.crt : C.out).tex;
     gl.bindFramebuffer(gl.FRAMEBUFFER, C.fbNext.fbo);
     gl.viewport(0, 0, state.procW, state.procH);
     gl.useProgram(progs.FB.prog);
@@ -10367,7 +10663,7 @@ ${log}`;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, chanSrcTex);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, (sw.rescanMode ? C.crt : C.out).tex);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, hasDelay ? C.ring[readIdx].tex : chanSrcTex);
     gl.uniform1i(U(progs.FB, "u_src"), 0);
@@ -10398,7 +10694,7 @@ ${log}`;
     gl.uniform1f(U(progs.FB, "u_hdrBoost"), state.hdrBoost || 0);
     setParamUniforms(progs.FB, ch);
     drawQuad();
-    if (useTime && C.ring && !stutterHeld[ch]) {
+    if (useTime && C.ring && !stutterHeld[ch] && commit) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, C.fbNext.fbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.ring[C.ringW].fbo);
       gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -10412,7 +10708,7 @@ ${log}`;
     for (let k = 0; k < active.length; k++) {
       const last = k === active.length - 1;
       const dst = last ? C.out : scratch[si];
-      runStage(active[k], srcT, dst, now, ch);
+      runStage(active[k], srcT, dst, now, ch, opts);
       srcT = dst.tex;
       si ^= 1;
     }
@@ -10423,13 +10719,42 @@ ${log}`;
     if (!mixLocList) mixLocList = MIXP.map((id) => U(getPrograms().MIX, "u_" + id));
     return mixLocList;
   }
-  function renderFrame(now, dt) {
-    if (state.ctxLost) return;
-    const gl = getGL();
-    const canvas = getCanvas();
-    const progs = getPrograms();
+  function computeLiveChannels(sw, mCur, SRC2) {
+    const b1 = sw.busSrc.b1, b2 = sw.busSrc.b2;
+    const layers = sw.mixTopo === 1;
+    const masterLive = layers ? true : mCur.busMix > 5e-4 || state.multiView;
+    const live = { A: false, B: false, C: false, D: false };
+    if (layers) {
+      for (let i = 0; i < 4; i++) {
+        const ch = sw.laySrc[i];
+        if (!ch || CHANNELS2.indexOf(ch) < 0) continue;
+        if (i === 0 || mCur["layOp" + (i + 1)] > 5e-4 && srcReady(ch)) live[ch] = true;
+      }
+      if (state.multiView) {
+        for (const ch of CHANNELS2) if (srcReady(ch)) live[ch] = true;
+      }
+    } else {
+      live[b1[0]] = true;
+      if (srcReady(b1[1]) && (mCur.abMix > 5e-4 || state.multiView)) live[b1[1]] = true;
+      if (masterLive) {
+        if (srcReady(b2[0])) live[b2[0]] = true;
+        if (srcReady(b2[1]) && (mCur.cdMix > 5e-4 || state.multiView)) live[b2[1]] = true;
+      }
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      for (const ch of CHANNELS2) {
+        if (!live[ch]) continue;
+        const S = SRC2[ch];
+        if (S.mode !== "feed") continue;
+        const f = S.feed || "PGM";
+        if (f === "BUS1" || f === "BUS2" || f === "PGM") continue;
+        if (f !== ch && !live[f] && srcReady(f)) live[f] = true;
+      }
+    }
+    return { live, masterLive, layers, b1, b2 };
+  }
+  function advanceFramePrologue(now, dt) {
     const sw = state.switches;
-    const mCur = state.mCur;
     state.frameNo++;
     sizeCanvasIfNeeded();
     hooks.updateAudio(dt);
@@ -10469,45 +10794,30 @@ ${log}`;
       state.vrollpos[ch] = (state.vrollpos[ch] + Math.sign(vr) * Math.pow(Math.abs(vr), 2.2) * dt * 3) % 1;
       state.humpos[ch] = (state.humpos[ch] + dt * (0.05 + getCur("humBar", ch) * 0.1)) % 1;
     }
-    const SRC2 = hooks.getSources();
-    const b1 = sw.busSrc.b1, b2 = sw.busSrc.b2;
-    const layers = sw.mixTopo === 1;
-    const masterLive = layers ? true : mCur.busMix > 5e-4 || state.multiView;
-    const live = { A: false, B: false, C: false, D: false };
-    if (layers) {
-      for (let i = 0; i < 4; i++) {
-        const ch = sw.laySrc[i];
-        if (!ch || CHANNELS2.indexOf(ch) < 0) continue;
-        if (i === 0 || mCur["layOp" + (i + 1)] > 5e-4 && srcReady(ch)) live[ch] = true;
-      }
-      if (state.multiView) {
-        for (const ch of CHANNELS2) if (srcReady(ch)) live[ch] = true;
-      }
+  }
+  function renderPreShutter(now, dt, opts = {}) {
+    const gl = getGL();
+    const canvas = getCanvas();
+    const progs = getPrograms();
+    const sw = state.switches;
+    const mCur = state.mCur;
+    if (!opts.subMode && !opts.skipPrologue) {
+      advanceFramePrologue(now, dt);
     } else {
-      live[b1[0]] = true;
-      if (srcReady(b1[1]) && (mCur.abMix > 5e-4 || state.multiView)) live[b1[1]] = true;
-      if (masterLive) {
-        if (srcReady(b2[0])) live[b2[0]] = true;
-        if (srcReady(b2[1]) && (mCur.cdMix > 5e-4 || state.multiView)) live[b2[1]] = true;
-      }
+      hooks.applyParams(0);
     }
-    for (let pass = 0; pass < 3; pass++) {
-      for (const ch of CHANNELS2) {
-        if (!live[ch]) continue;
-        const S = SRC2[ch];
-        if (S.mode !== "feed") continue;
-        const f = S.feed || "PGM";
-        if (f === "BUS1" || f === "BUS2" || f === "PGM") continue;
-        if (f !== ch && !live[f] && srcReady(f)) live[f] = true;
-      }
-    }
+    const SRC2 = hooks.getSources();
+    const { live, masterLive, layers, b1, b2 } = computeLiveChannels(sw, mCur, SRC2);
     state.liveList = CHANNELS2.filter((c) => live[c]).join("+");
     state.liveNow = live;
-    updateSyncModel(dt, now, live);
+    if (!opts.syncAlreadyUpdated) {
+      updateSyncModel(dt, now, live);
+    }
+    const chDt = opts.subMode ? 0 : dt;
     for (const ch of CHANNELS2) {
       if (!live[ch]) continue;
-      uploadSource(ch, dt);
-      renderChannel(ch, now, dt);
+      uploadSource(ch, chDt);
+      renderChannel(ch, now, chDt, opts);
     }
     const meltOff = state.stageEnabled.melt === false;
     function edgeLive(ids) {
@@ -10542,6 +10852,8 @@ ${log}`;
       drawQuad();
     }
     let p1 = null, p2t = null, pM = null;
+    const swapHist = !opts.freezeHistory || opts.mixHistDoSwap !== false;
+    const useFrozenMixHist = Boolean(opts.freezeHistory && !swapHist);
     const byp1 = !!state.secBypass["mixer"], byp2 = !!state.secBypass["mixer2"], bypM = !!state.secBypass["mixerM"];
     const mMode1 = byp1 ? 0 : sw.mixMode, mBl1 = byp1 ? 0 : sw.mixBlend, mKy1 = byp1 ? 0 : sw.mixKey, mMl1 = byp1 ? 0 : sw.meltMode;
     const mMode2 = byp2 ? 0 : sw.mixMode2, mBl2 = byp2 ? 0 : sw.mixBlend2, mKy2 = byp2 ? 0 : sw.mixKey2, mMl2 = byp2 ? 0 : sw.meltMode2;
@@ -10580,9 +10892,11 @@ ${log}`;
       }
       if (edgeLive(MIXBUS.bM)) {
         ensureShared("mixHist");
-        const t = targets.mixOut;
-        targets.mixOut = targets.mixHist;
-        targets.mixHist = t;
+        if (!useFrozenMixHist) {
+          const t = targets.mixOut;
+          targets.mixOut = targets.mixHist;
+          targets.mixHist = t;
+        }
         pM = targets.mixHist.tex;
       }
       mixPass(targets.mixOut, src.tex, src.tex, false, MIXBUS.bM, 0, false, 0, 0, pM, mMlM);
@@ -10591,23 +10905,29 @@ ${log}`;
       ensureShared("busOut2");
       if (edgeLive(MIXBUS.b1)) {
         ensureShared("busHist1");
-        const t = targets.busOut1;
-        targets.busOut1 = targets.busHist1;
-        targets.busHist1 = t;
+        if (!useFrozenMixHist) {
+          const t = targets.busOut1;
+          targets.busOut1 = targets.busHist1;
+          targets.busHist1 = t;
+        }
         p1 = targets.busHist1.tex;
       }
       if (edgeLive(MIXBUS.b2)) {
         ensureShared("busHist2");
-        const t = targets.busOut2;
-        targets.busOut2 = targets.busHist2;
-        targets.busHist2 = t;
+        if (!useFrozenMixHist) {
+          const t = targets.busOut2;
+          targets.busOut2 = targets.busHist2;
+          targets.busHist2 = t;
+        }
         p2t = targets.busHist2.tex;
       }
       if (edgeLive(MIXBUS.bM)) {
         ensureShared("mixHist");
-        const t = targets.mixOut;
-        targets.mixOut = targets.mixHist;
-        targets.mixHist = t;
+        if (!useFrozenMixHist) {
+          const t = targets.mixOut;
+          targets.mixOut = targets.mixHist;
+          targets.mixHist = t;
+        }
         pM = targets.mixHist.tex;
       }
       mixPass(targets.busOut1, chanOutTex(b1[0]), chanOutTex(b1[1]), live[b1[1]], MIXBUS.b1, mMode1, sw.wipeInv, mBl1, mKy1, p1, mMl1);
@@ -10616,14 +10936,16 @@ ${log}`;
     } else {
       if (edgeLive(MIXBUS.b1)) {
         ensureShared("mixHist");
-        const t = targets.mixOut;
-        targets.mixOut = targets.mixHist;
-        targets.mixHist = t;
+        if (!useFrozenMixHist) {
+          const t = targets.mixOut;
+          targets.mixOut = targets.mixHist;
+          targets.mixHist = t;
+        }
         p1 = targets.mixHist.tex;
       }
       mixPass(targets.mixOut, chanOutTex(b1[0]), chanOutTex(b1[1]), live[b1[1]], MIXBUS.b1, mMode1, sw.wipeInv, mBl1, mKy1, p1, mMl1);
     }
-    if (state.multiView) {
+    if (!opts.subMode && state.multiView) {
       targets.finalOut16 = null;
       for (const ch of CHANNELS2) ensureChanRT(ch);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -10646,9 +10968,17 @@ ${log}`;
       for (const ch of CHANNELS2) gl.uniform1f(U(progs.MULTI, "u_live" + ch), live[ch] ? 1 : 0);
       drawQuad();
       frameEnd(now, dt);
-      return;
+      return { multiViewDone: true, outTex: targets.mixOut.tex };
     }
-    let outTex = targets.mixOut.tex;
+    return { multiViewDone: false, outTex: targets.mixOut.tex };
+  }
+  function renderPostShutter(inTex, now, dt, opts = {}) {
+    const gl = getGL();
+    const canvas = getCanvas();
+    const progs = getPrograms();
+    const sw = state.switches;
+    const mCur = state.mCur;
+    let outTex = inTex;
     if (mCur.ilAmt > 3e-3) {
       const wantF16 = Boolean(state.floatRT && hasFloatRT());
       if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH || targets.fieldPrev.float16 !== wantF16)) {
@@ -10667,7 +10997,7 @@ ${log}`;
         gl.useProgram(progs.FIELD.prog);
         gl.uniform2f(U(progs.FIELD, "u_res"), state.procW, state.procH);
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, targets.mixOut.tex);
+        gl.bindTexture(gl.TEXTURE_2D, inTex);
         gl.uniform1i(U(progs.FIELD, "u_tex"), 0);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, targets.fieldPrev.tex);
@@ -10679,7 +11009,7 @@ ${log}`;
         setParamUniforms(progs.FIELD, "A");
         drawQuad();
         outTex = targets.fieldOut.tex;
-        runPass(progs.COPY, targets.mixOut.tex, targets.fieldPrev.fbo, state.procW, state.procH, null, "A");
+        runPass(progs.COPY, inTex, targets.fieldPrev.fbo, state.procW, state.procH, null, "A");
       }
     }
     if (mCur.osdShow > 3e-3) updateOSD(now, dt);
@@ -10692,7 +11022,7 @@ ${log}`;
       if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
     }
     const activeOut16 = useOut16 && targets.out16 ? targets.out16 : null;
-    let curIsLinear = state.workingSpace === "linear16f";
+    let curIsLinear = opts.preIsLinear !== void 0 ? Boolean(opts.preIsLinear) : state.workingSpace === "linear16f";
     let filmDone = false;
     const useTubeLag = mCur.tubeLagModel >= 0.5;
     let crtP = crtParamsFromStrength(mCur.crtDynConv || 0, canvas.width);
@@ -10805,7 +11135,7 @@ ${log}`;
     gl.uniform1f(U(progs.CRT, "u_linearOdt"), state.linearOdt ? 1 : 0);
     setParamUniforms(progs.CRT, "A");
     const hasConv = mCur.crtDynConv > 1e-3 || Boolean(crtOverrides && (crtOverrides.static_px || crtOverrides.dynamic_px));
-    const physActive = useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5 || filmDone || hasConv || CHANNELS2.some((c) => state.liveNow[c] && getCur("sigModel", c) >= 0.5);
+    const physActive = Boolean(opts.shutterActive) || useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5 || filmDone || hasConv || CHANNELS2.some((c) => state.liveNow[c] && getCur("sigModel", c) >= 0.5);
     gl.uniform1f(U(progs.CRT, "u_crtDynConv"), hasConv ? Math.max(mCur.crtDynConv || 0, 1) : 0);
     gl.uniform1f(U(progs.CRT, "u_filmDone"), filmDone ? 1 : 0);
     gl.uniform1f(U(progs.CRT, "u_texIsLinear"), curIsLinear ? 1 : 0);
@@ -10852,7 +11182,7 @@ ${log}`;
       gl.useProgram(progs.PHOS.prog);
       gl.uniform2f(U(progs.PHOS, "u_res"), state.procW, state.procH);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, targets.mixOut.tex);
+      gl.bindTexture(gl.TEXTURE_2D, inTex);
       gl.uniform1i(U(progs.PHOS, "u_cur"), 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
@@ -10899,6 +11229,114 @@ ${log}`;
       gradePass(dt);
     }
     frameEnd(now, dt);
+  }
+  function renderPostShutterFromTex(inTex, now, dt, opts = {}) {
+    if (state.ctxLost) return;
+    state.frameNo++;
+    sizeCanvasIfNeeded();
+    hooks.applyParams(dt);
+    renderPostShutter(inTex, now, dt, opts);
+  }
+  function renderFrame(now, dt) {
+    if (state.ctxLost) return;
+    const pre = renderPreShutter(now, dt);
+    if (!pre || pre.multiViewDone) return;
+    renderPostShutter(pre.outTex, now, dt, {
+      preIsLinear: state.workingSpace === "linear16f",
+      shutterActive: false
+    });
+  }
+  function renderShutterFrame(tCenter, dt, opts = {}) {
+    if (state.ctxLost) return;
+    const timeOff = opts.shaderTimeOffset || 0;
+    const n = Math.max(1, Math.trunc(opts.n || 1));
+    if (state.multiView || n <= 1 || !opts.times || !opts.times.length) {
+      if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+      hooks.applyParams(0);
+      renderFrame(tCenter + timeOff, dt);
+      return;
+    }
+    const sw = state.switches;
+    const mCur = state.mCur;
+    const SRC2 = hooks.getSources();
+    const progs = getPrograms();
+    advanceFramePrologue(tCenter + timeOff, dt);
+    const endVroll = {};
+    const endHum = {};
+    const endPatClock = {};
+    for (const ch of CHANNELS2) {
+      endVroll[ch] = state.vrollpos[ch];
+      endHum[ch] = state.humpos[ch];
+      const S = SRC2[ch];
+      const rate = S ? S.speed * (S.tpRate === void 0 ? 1 : S.tpRate) : 1;
+      endPatClock[ch] = (S ? S.patClock : 0) + dt * rate;
+    }
+    const { live } = computeLiveChannels(sw, mCur, SRC2);
+    state.liveList = CHANNELS2.filter((c) => live[c]).join("+");
+    state.liveNow = live;
+    updateSyncModel(dt, tCenter + timeOff, live);
+    const accSess = beginShutterAccum(state.procW, state.procH, n, opts.weights || null);
+    if (!accSess) {
+      if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+      hooks.applyParams(0);
+      const pre = renderPreShutter(tCenter + timeOff, dt, { skipPrologue: true, syncAlreadyUpdated: true });
+      renderPostShutter(pre.outTex, tCenter + timeOff, dt, { preIsLinear: state.workingSpace === "linear16f", shutterActive: false });
+      return;
+    }
+    const wantF16Snap = Boolean(state.floatRT && hasFloatRT());
+    for (const ch of CHANNELS2) {
+      if (!live[ch] && !targets.chanRT[ch].allocated) continue;
+      ensureChanRT(ch);
+      const C = targets.chanRT[ch];
+      if (C.subPrevSnap && (C.subPrevSnap.w !== state.procW || C.subPrevSnap.h !== state.procH || C.subPrevSnap.float16 !== wantF16Snap)) {
+        freeRT(C.subPrevSnap);
+        C.subPrevSnap = null;
+      }
+      if (!C.subPrevSnap) C.subPrevSnap = makeRT(state.procW, state.procH);
+      if (C.subPrevSnap) {
+        const prevSrc = sw.rescanMode ? C.crt : C.out;
+        if (prevSrc) runPass(progs.COPY, prevSrc.tex, C.subPrevSnap.fbo, state.procW, state.procH, null, ch);
+      }
+    }
+    const preIsLinear = state.workingSpace === "linear16f";
+    let lastAccRT = null;
+    for (let k = 0; k < n; k++) {
+      const tk = opts.times[k];
+      const deltaT = tk - tCenter;
+      if (typeof opts.onSubframe === "function") opts.onSubframe(k, tk);
+      for (const ch of CHANNELS2) {
+        const S = SRC2[ch];
+        if (S) {
+          const rate = S.speed * (S.tpRate === void 0 ? 1 : S.tpRate);
+          S.patClock = Math.max(0, endPatClock[ch] + deltaT * rate);
+        }
+        const vr = getCur("vRoll", ch);
+        state.vrollpos[ch] = ((endVroll[ch] + Math.sign(vr) * Math.pow(Math.abs(vr), 2.2) * deltaT * 3) % 1 + 1) % 1;
+        state.humpos[ch] = ((endHum[ch] + deltaT * (0.05 + getCur("humBar", ch) * 0.1)) % 1 + 1) % 1;
+      }
+      const pre = renderPreShutter(tk + timeOff, 0, {
+        subMode: true,
+        syncAlreadyUpdated: true,
+        freezeHistory: true,
+        commitHistory: k === n - 1,
+        mixHistDoSwap: k === 0
+      });
+      lastAccRT = pushShutterSample(accSess, pre.outTex, k, { isLinear: preIsLinear });
+    }
+    for (const ch of CHANNELS2) {
+      const S = SRC2[ch];
+      if (S) S.patClock = endPatClock[ch];
+      state.vrollpos[ch] = endVroll[ch];
+      state.humpos[ch] = endHum[ch];
+    }
+    if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+    hooks.applyParams(0);
+    if (!lastAccRT) {
+      const pre = renderPreShutter(tCenter + timeOff, dt, { skipPrologue: true, syncAlreadyUpdated: true });
+      renderPostShutter(pre.outTex, tCenter + timeOff, dt, { preIsLinear, shutterActive: false });
+      return;
+    }
+    renderPostShutter(lastAccRT.tex, tCenter + timeOff, dt, { preIsLinear: true, shutterActive: true });
   }
   function osdCount(t) {
     const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = Math.floor(t) % 60;
@@ -16986,6 +17424,405 @@ ${log}`;
   function initPerfTake() {
   }
 
+  // src/gl/shutter_model.js
+  var DEFAULT_PX_PER_SAMPLE = 0.35;
+  var DEFAULT_SHUTTER_N_MIN = 4;
+  var DEFAULT_SHUTTER_N_MAX = 64;
+  var DEFAULT_SHUTTER_MAX_DEG = 180;
+  function sampleTimes(tCenterS, fps, angleDeg, n) {
+    const ni = Math.trunc(Number(n));
+    if (!Number.isInteger(ni) || ni < 1 || Number(n) !== ni) {
+      throw new Error(`sampleTimes: n must be an integer >= 1, got ${n}`);
+    }
+    const tc = Number(tCenterS);
+    const fpsF = Number(fps);
+    const angF = Number(angleDeg);
+    if (!Number.isFinite(tc)) throw new Error(`sampleTimes: tCenterS must be finite, got ${tCenterS}`);
+    if (!Number.isFinite(fpsF) || fpsF <= 0) throw new Error(`sampleTimes: fps must be > 0, got ${fps}`);
+    if (!Number.isFinite(angF) || angF < 0) throw new Error(`sampleTimes: angleDeg must be >= 0, got ${angleDeg}`);
+    const tOpen = angF / 360 / fpsF;
+    const t0 = tc - 0.5 * tOpen;
+    const dt = tOpen / ni;
+    const out = new Float64Array(ni);
+    for (let i = 0; i < ni; i++) {
+      out[i] = t0 + (i + 0.5) * dt;
+    }
+    return out;
+  }
+  function adaptiveN(maxMotionPx, pxPerSample = DEFAULT_PX_PER_SAMPLE, nMin = DEFAULT_SHUTTER_N_MIN, nMax = DEFAULT_SHUTTER_N_MAX) {
+    const lo = Math.trunc(Number(nMin));
+    const hi = Math.trunc(Number(nMax));
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi < lo || Number(nMin) !== lo || Number(nMax) !== hi) {
+      throw new Error(`adaptiveN: invalid bounds nMin=${nMin}, nMax=${nMax}`);
+    }
+    const pps = Number(pxPerSample);
+    if (!Number.isFinite(pps) || pps <= 0) {
+      throw new Error(`adaptiveN: pxPerSample must be > 0, got ${pxPerSample}`);
+    }
+    const mot = Number(maxMotionPx);
+    if (!Number.isFinite(mot)) throw new Error(`adaptiveN: maxMotionPx must be finite, got ${maxMotionPx}`);
+    if (mot <= 0) return lo;
+    const nRaw = Math.ceil(mot / pps);
+    return Math.max(lo, Math.min(hi, nRaw));
+  }
+  function evaluateMotionGuard({
+    maxMotionPx = 0,
+    pxPerSample = DEFAULT_PX_PER_SAMPLE,
+    nMin = DEFAULT_SHUTTER_N_MIN,
+    nMax = DEFAULT_SHUTTER_N_MAX,
+    failClosed = false
+  } = {}) {
+    const mot = Number(maxMotionPx);
+    if (!Number.isFinite(mot) || mot < 0) {
+      throw new Error(`evaluateMotionGuard: maxMotionPx must be finite >= 0, got ${maxMotionPx}`);
+    }
+    const pps = Number(pxPerSample);
+    const n = adaptiveN(mot, pps, nMin, nMax);
+    const rawN = mot <= 0 ? Math.trunc(Number(nMin)) : Math.ceil(mot / pps);
+    const exceeded = mot > Math.trunc(Number(nMax)) * pps + 1e-9;
+    const effectivePxPerSample = n > 0 ? mot / n : 0;
+    if (failClosed && exceeded) {
+      throw new Error(
+        `Shutter motion-bound exceeded: maxMotionPx=${mot.toFixed(2)}px requires n=${rawN} samples at <=${pps} px/sample (exceeds nMax=${nMax}, effective=${effectivePxPerSample.toFixed(2)} px/sample). Ramp shutter angle (0->180 deg) or hand off to an external multi-sample cache.`
+      );
+    }
+    return { n, rawN, maxMotionPx: mot, effectivePxPerSample, exceeded };
+  }
+  function rowWeights(n, h, angleDeg, sweepDeg = 0) {
+    const ni = Math.trunc(Number(n));
+    const hi = Math.trunc(Number(h));
+    if (!Number.isInteger(ni) || ni < 1 || Number(n) !== ni) {
+      throw new Error(`rowWeights: n must be integer >= 1, got ${n}`);
+    }
+    if (!Number.isInteger(hi) || hi < 1 || Number(h) !== hi) {
+      throw new Error(`rowWeights: h must be integer >= 1, got ${h}`);
+    }
+    const ang = Number(angleDeg);
+    const swp = Number(sweepDeg);
+    if (!Number.isFinite(ang) || ang < 0 || !Number.isFinite(swp) || swp < 0) {
+      throw new Error(`rowWeights: angleDeg (${angleDeg}) and sweepDeg (${sweepDeg}) must be >= 0`);
+    }
+    const data = new Float32Array(ni * hi);
+    const span = ang + swp;
+    if (swp === 0 || span <= 0) {
+      data.fill(1 / ni);
+      return { n: ni, h: hi, data };
+    }
+    const dtheta = span / ni;
+    if (ang === 0) {
+      for (let y = 0; y < hi; y++) {
+        const openY = -0.5 * span + y / hi * swp;
+        const idx = Math.max(0, Math.min(ni - 1, Math.floor((openY + 0.5 * span) / dtheta)));
+        data[idx * hi + y] = 1;
+      }
+      return { n: ni, h: hi, data };
+    }
+    const col = new Float64Array(ni);
+    for (let y = 0; y < hi; y++) {
+      const openY = -0.5 * span + y / hi * swp;
+      const closeY = openY + ang;
+      let sum = 0;
+      for (let k = 0; k < ni; k++) {
+        const aSlice = -0.5 * span + k * dtheta;
+        const bSlice = aSlice + dtheta;
+        const w = Math.max(0, Math.min(bSlice, closeY) - Math.max(aSlice, openY));
+        col[k] = w;
+        sum += w;
+      }
+      if (sum > 0) {
+        for (let k = 0; k < ni; k++) data[k * hi + y] = col[k] / sum;
+      } else {
+        for (let k = 0; k < ni; k++) data[k * hi + y] = 1 / ni;
+      }
+    }
+    return { n: ni, h: hi, data };
+  }
+  function smoothstep01(u) {
+    const uc = Math.max(0, Math.min(1, Number(u) || 0));
+    return uc * uc * (3 - 2 * uc);
+  }
+  function computePanShutterAngle(frameIdx, rampStartF, rampEndF, maxDeg = DEFAULT_SHUTTER_MAX_DEG) {
+    const fm = Number(frameIdx);
+    const s = Number(rampStartF);
+    const e = Number(rampEndF);
+    const mx = Number(maxDeg);
+    if (!Number.isFinite(fm)) throw new Error(`computePanShutterAngle: frameIdx must be finite, got ${frameIdx}`);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) {
+      throw new Error(`computePanShutterAngle: rampEndF (${rampEndF}) must be > rampStartF (${rampStartF})`);
+    }
+    if (!Number.isFinite(mx) || mx < 0) {
+      throw new Error(`computePanShutterAngle: maxDeg must be >= 0, got ${maxDeg}`);
+    }
+    if (fm <= s) return 0;
+    if (fm >= e) return mx;
+    return mx * smoothstep01((fm - s) / (e - s));
+  }
+  function accumulateCpu(frames, weights, width, height, channels = 3) {
+    const list = Array.isArray(frames) ? frames : Array.from(frames);
+    if (!list.length) throw new Error("accumulateCpu received zero frames");
+    const w = Math.trunc(Number(width));
+    const h = Math.trunc(Number(height));
+    const ch = Math.trunc(Number(channels));
+    const n = list.length;
+    const pixCount = w * h;
+    const totalLen = pixCount * ch;
+    let weightKind = "uniform";
+    let w1d = null;
+    let w2d = null;
+    if (weights !== null && weights !== void 0) {
+      if (typeof weights === "object" && "data" in weights && "n" in weights && "h" in weights) {
+        if (weights.n !== n || weights.h !== h) {
+          throw new Error(`accumulateCpu: 2D weight shape (${weights.n}, ${weights.h}) != (${n}, ${h})`);
+        }
+        weightKind = "2d";
+        w2d = weights.data;
+      } else if (typeof weights.length === "number") {
+        if (weights.length !== n) {
+          throw new Error(`accumulateCpu: 1D weights length ${weights.length} != frame count ${n}`);
+        }
+        weightKind = "1d";
+        w1d = weights;
+      } else {
+        throw new Error("accumulateCpu: weights must be null, 1D array, or rowWeights() matrix");
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      if (!list[k] || list[k].length !== totalLen) {
+        throw new Error(`accumulateCpu: frame ${k} length ${list[k] ? list[k].length : 0} != ${totalLen}`);
+      }
+    }
+    if (n === 1) {
+      let allPos = true;
+      if (weightKind === "1d") allPos = w1d[0] > 0;
+      else if (weightKind === "2d") {
+        for (let y = 0; y < h; y++) {
+          if (!(w2d[y] > 0)) {
+            allPos = false;
+            break;
+          }
+        }
+      }
+      if (allPos) return new Float32Array(list[0]);
+    }
+    const acc = new Float64Array(totalLen);
+    const wSum = weightKind === "2d" ? new Float64Array(h) : null;
+    let scalarWSum = 0;
+    for (let k = 0; k < n; k++) {
+      const f = list[k];
+      if (weightKind === "uniform") {
+        scalarWSum += 1;
+        for (let i = 0; i < totalLen; i++) acc[i] += f[i];
+      } else if (weightKind === "1d") {
+        const wk = Number(w1d[k]);
+        scalarWSum += wk;
+        for (let i = 0; i < totalLen; i++) acc[i] += f[i] * wk;
+      } else {
+        const baseW = k * h;
+        for (let y = 0; y < h; y++) {
+          const wy = Number(w2d[baseW + y]);
+          wSum[y] += wy;
+          const rowOff = y * w * ch;
+          const rowEnd = rowOff + w * ch;
+          for (let i = rowOff; i < rowEnd; i++) acc[i] += f[i] * wy;
+        }
+      }
+    }
+    const out = new Float32Array(totalLen);
+    if (weightKind === "2d") {
+      for (let y = 0; y < h; y++) {
+        const inv = 1 / Math.max(wSum[y], 1e-12);
+        const rowOff = y * w * ch;
+        const rowEnd = rowOff + w * ch;
+        for (let i = rowOff; i < rowEnd; i++) out[i] = acc[i] * inv;
+      }
+    } else {
+      const inv = 1 / Math.max(scalarWSum, 1e-12);
+      for (let i = 0; i < totalLen; i++) out[i] = acc[i] * inv;
+    }
+    return out;
+  }
+  function forwardFrameXf(uvX, uvY, rot = 0, zoom = 0, px = 0, py = 0) {
+    const qx = uvX - 0.5;
+    const qy = uvY - 0.5;
+    const a = rot * 3.14159;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const rx = c * qx + s * qy;
+    const ry = -s * qx + c * qy;
+    const scale = Math.pow(8, zoom);
+    return [rx / scale + 0.5 - px * 1.5, ry / scale + 0.5 - py * 1.5];
+  }
+  function invFrameXf(fuvX, fuvY, rot = 0, zoom = 0, px = 0, py = 0) {
+    const scale = Math.pow(8, zoom);
+    const dx = (fuvX - 0.5 + px * 1.5) * scale;
+    const dy = (fuvY - 0.5 + py * 1.5) * scale;
+    const a = rot * 3.14159;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [0.5 + c * dx - s * dy, 0.5 + s * dx + c * dy];
+  }
+  function visibleChannelsForSnapshot(snap, sourceFeeds = null) {
+    const visible = /* @__PURE__ */ new Set();
+    if (!snap) return visible;
+    const sw = snap.switches || {};
+    const m = snap.mBase || {};
+    const layers = sw.mixTopo === 1;
+    if (snap.multiView) {
+      for (const ch of CHANNELS2) visible.add(ch);
+      return visible;
+    }
+    if (layers) {
+      const laySrc = Array.isArray(sw.laySrc) ? sw.laySrc : ["A", "B", "C", "D"];
+      for (let i = 0; i < 4; i++) {
+        const ch = laySrc[i];
+        if (!ch || !CHANNELS2.includes(ch)) continue;
+        if (i === 0 || (m["layOp" + (i + 1)] || 0) > 5e-4) visible.add(ch);
+      }
+    } else {
+      const bus = sw.busSrc || { b1: ["A", "B"], b2: ["C", "D"] };
+      const b1 = bus.b1 || ["A", "B"];
+      const b2 = bus.b2 || ["C", "D"];
+      if (b1[0]) visible.add(b1[0]);
+      if (b1[1] && (m.abMix || 0) > 5e-4) visible.add(b1[1]);
+      if ((m.busMix || 0) > 5e-4) {
+        if (b2[0]) visible.add(b2[0]);
+        if (b2[1] && (m.cdMix || 0) > 5e-4) visible.add(b2[1]);
+      }
+    }
+    if (sourceFeeds) {
+      for (let pass = 0; pass < 3; pass++) {
+        for (const ch of CHANNELS2) {
+          if (!visible.has(ch)) continue;
+          const f = sourceFeeds[ch];
+          if (f && f !== "BUS1" && f !== "BUS2" && f !== "PGM" && CHANNELS2.includes(f)) visible.add(f);
+        }
+      }
+    }
+    return visible;
+  }
+  function inFrustum2D(x, y, width, height, margin) {
+    return x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
+  }
+  function measureMultiLayerMotionPx({
+    width,
+    height,
+    dt = 0,
+    snapT0,
+    snapT1,
+    extraLayers = [],
+    sourceFeeds = null,
+    frustumMarginPx = 20
+  } = {}) {
+    const w = Math.max(1, Number(width) || 1);
+    const h = Math.max(1, Number(height) || 1);
+    const dtAbs = Math.abs(Number(dt) || 0);
+    const margin = Math.max(0, Number(frustumMarginPx) || 0);
+    const perLayer = {};
+    let maxMotionPx = 0;
+    let dominantLayer = null;
+    const vis0 = visibleChannelsForSnapshot(snapT0, sourceFeeds);
+    const vis1 = visibleChannelsForSnapshot(snapT1, sourceFeeds);
+    const allVis = /* @__PURE__ */ new Set([...vis0, ...vis1]);
+    const samplePts = [
+      [0.05, 0.05],
+      [0.5, 0.05],
+      [0.95, 0.05],
+      [0.05, 0.5],
+      [0.5, 0.5],
+      [0.95, 0.5],
+      [0.05, 0.95],
+      [0.5, 0.95],
+      [0.95, 0.95]
+    ];
+    for (const ch of CHANNELS2) {
+      if (!allVis.has(ch)) continue;
+      const p0 = snapT0 && snapT0.chanBase && snapT0.chanBase[ch] || {};
+      const p1 = snapT1 && snapT1.chanBase && snapT1.chanBase[ch] || p0;
+      const tileMul = Math.max(1, Math.floor(Math.max(p0.multiN || 1, p1.multiN || 1)) > 1.5 ? Math.floor(Math.max(p0.multiN || 1, p1.multiN || 1)) : 1);
+      let chMax = 0;
+      const checkSourceUv = (fx, fy) => {
+        const u0 = invFrameXf(fx, fy, p0.srcRot || 0, p0.srcZoom || 0, p0.srcX || 0, p0.srcY || 0);
+        const u1 = invFrameXf(fx, fy, p1.srcRot || 0, p1.srcZoom || 0, p1.srcX || 0, p1.srcY || 0);
+        const x0 = u0[0] * w, y0 = u0[1] * h;
+        const x1 = u1[0] * w, y1 = u1[1] * h;
+        if (inFrustum2D(x0, y0, w, h, margin) || inFrustum2D(x1, y1, w, h, margin)) {
+          const d = Math.hypot(x1 - x0, y1 - y0) * tileMul;
+          if (d > chMax) chMax = d;
+        }
+      };
+      for (const [fx, fy] of samplePts) {
+        checkSourceUv(fx, fy);
+      }
+      for (const [sx, sy] of samplePts) {
+        const [fx, fy] = forwardFrameXf(sx, sy, p0.srcRot || 0, p0.srcZoom || 0, p0.srcX || 0, p0.srcY || 0);
+        if (fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1) {
+          checkSourceUv(fx, fy);
+        }
+      }
+      const vr = Math.max(Math.abs(p0.vRoll || 0), Math.abs(p1.vRoll || 0));
+      if (vr > 1e-3 && dtAbs > 0) {
+        const vrPx = Math.pow(vr, 2.2) * 3 * h * dtAbs;
+        if (vrPx > chMax) chMax = vrPx;
+      }
+      const k0 = p0.kaleido || 0, k1 = p1.kaleido || 0;
+      if (Math.max(k0, k1) > 3e-3) {
+        const dxk = ((p1.kaleidoX || 0) - (p0.kaleidoX || 0)) * 0.5 * w;
+        const dyk = ((p1.kaleidoY || 0) - (p0.kaleidoY || 0)) * 0.5 * h;
+        const drot = Math.abs((p1.kaleidoRot || 0) - (p0.kaleidoRot || 0)) * Math.PI * (0.5 * Math.hypot(w, h));
+        const km = (Math.hypot(dxk, dyk) + drot) * Math.max(k0, k1);
+        if (km > chMax) chMax = km;
+      }
+      if (Math.max(p0.fbAmount || 0, p1.fbAmount || 0) > 3e-3) {
+        const fbx = ((p1.fbShiftX || 0) - (p0.fbShiftX || 0)) * 0.3 * w;
+        const fby = ((p1.fbShiftY || 0) - (p0.fbShiftY || 0)) * 0.3 * h;
+        const fbr = Math.abs((p1.fbRotate || 0) - (p0.fbRotate || 0)) * (0.5 * Math.hypot(w, h));
+        const fbm = Math.hypot(fbx, fby) + fbr;
+        if (fbm > chMax) chMax = fbm;
+      }
+      perLayer[`chan:${ch}`] = chMax;
+      if (chMax > maxMotionPx) {
+        maxMotionPx = chMax;
+        dominantLayer = `chan:${ch}`;
+      }
+    }
+    if (Array.isArray(extraLayers)) {
+      for (let idx = 0; idx < extraLayers.length; idx++) {
+        const layer = extraLayers[idx];
+        if (!layer || layer.visible === false) continue;
+        const id = layer.id || `layer_${idx}`;
+        const lm = layer.frustumMarginPx !== void 0 ? Math.max(0, Number(layer.frustumMarginPx)) : margin;
+        let layerMax = 0;
+        const pts0 = layer.pointsT0;
+        const pts1 = layer.pointsT1;
+        if (Array.isArray(pts0) && Array.isArray(pts1)) {
+          const count = Math.min(pts0.length, pts1.length);
+          let anyVis = false;
+          for (let i = 0; i < count; i++) {
+            const a = pts0[i], b = pts1[i];
+            if (!a || !b) continue;
+            if (a.length >= 3 && !(a[2] > 0.1) || b.length >= 3 && !(b[2] > 0.1)) continue;
+            const v0 = inFrustum2D(a[0], a[1], w, h, lm);
+            const v1 = inFrustum2D(b[0], b[1], w, h, lm);
+            if (v0 || v1) {
+              anyVis = true;
+              const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+              if (d > layerMax) layerMax = d;
+            }
+          }
+          if (!anyVis) layerMax = 0;
+        } else if (Number.isFinite(layer.velocityPxPerSec)) {
+          layerMax = Math.abs(layer.velocityPxPerSec) * dtAbs;
+        }
+        perLayer[id] = layerMax;
+        if (layerMax > maxMotionPx) {
+          maxMotionPx = layerMax;
+          dominantLayer = id;
+        }
+      }
+    }
+    return { maxMotionPx, dominantLayer, perLayer };
+  }
+
   // src/capture/offline_render.js
   function flushCutBoundary() {
     flushBuffers();
@@ -17841,7 +18678,7 @@ ${log}`;
         Math.random = createPrng(renderSeed);
       }
       const autoMap = opts.automate;
-      const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
+      const sortedAuto = {}, autoTargets = {}, autoTargetDesc = {}, sortedDiscrete = {}, discreteInit = {};
       const flushTimes = autoMap && autoMap.__flush !== void 0 ? parseFlushEvents(autoMap.__flush) : [];
       if (autoMap) {
         for (const k in autoMap) {
@@ -17856,17 +18693,73 @@ ${log}`;
           }
           const ci = k.indexOf(":");
           let tgt = null;
+          let desc = null;
           if (ci >= 0) {
             const ch = k.slice(0, ci).toUpperCase(), id = k.slice(ci + 1);
-            if (CHANNELS2.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) tgt = [state.chanBase[ch], id];
-          } else if (k in state.mBase) tgt = [state.mBase, k];
-          else if (state.chanBase.A && k in state.chanBase.A) tgt = [state.chanBase.A, k];
+            if (CHANNELS2.indexOf(ch) >= 0 && state.chanBase[ch] && id in state.chanBase[ch]) {
+              tgt = [state.chanBase[ch], id];
+              desc = { ch, id };
+            }
+          } else if (k in state.mBase) {
+            tgt = [state.mBase, k];
+            desc = { ch: "M", id: k };
+          } else if (state.chanBase.A && k in state.chanBase.A) {
+            tgt = [state.chanBase.A, k];
+            desc = { ch: "A", id: k };
+          }
           if (!tgt) continue;
           sortedAuto[k] = pts.slice().sort((a, b) => a[0] - b[0]);
           autoTargets[k] = tgt;
+          autoTargetDesc[k] = desc;
           savedAuto.push([tgt[0], tgt[1], tgt[0][tgt[1]]]);
         }
       }
+      const rawSh = opts.shutter || null;
+      if (rawSh && rawSh.pxPerSample !== void 0 && (!Number.isFinite(Number(rawSh.pxPerSample)) || Number(rawSh.pxPerSample) <= 0)) {
+        throw new Error(`Invalid shutter.pxPerSample: ${rawSh.pxPerSample}`);
+      }
+      if (rawSh && rawSh.angleDeg !== void 0 && (!Number.isFinite(Number(rawSh.angleDeg)) || Number(rawSh.angleDeg) < 0)) {
+        throw new Error(`Invalid shutter.angleDeg: ${rawSh.angleDeg}`);
+      }
+      if (rawSh && rawSh.sweepDeg !== void 0 && (!Number.isFinite(Number(rawSh.sweepDeg)) || Number(rawSh.sweepDeg) < 0)) {
+        throw new Error(`Invalid shutter.sweepDeg: ${rawSh.sweepDeg}`);
+      }
+      if (rawSh && rawSh.subframes !== void 0 && (!Number.isInteger(Number(rawSh.subframes)) || Number(rawSh.subframes) < 0)) {
+        throw new Error(`Invalid shutter.subframes: ${rawSh.subframes}`);
+      }
+      const shAngle = rawSh && rawSh.angleDeg !== void 0 ? Number(rawSh.angleDeg) : 0;
+      const shSweep = rawSh && rawSh.sweepDeg !== void 0 ? Number(rawSh.sweepDeg) : 0;
+      const shSub = rawSh && rawSh.subframes !== void 0 ? Number(rawSh.subframes) : 0;
+      const shPps = rawSh && rawSh.pxPerSample !== void 0 ? Number(rawSh.pxPerSample) : DEFAULT_PX_PER_SAMPLE;
+      const shNMin = rawSh && rawSh.nMin !== void 0 ? Math.trunc(Number(rawSh.nMin)) : DEFAULT_SHUTTER_N_MIN;
+      const shNMax = rawSh && rawSh.nMax !== void 0 ? Math.trunc(Number(rawSh.nMax)) : DEFAULT_SHUTTER_N_MAX;
+      if (!Number.isInteger(shNMin) || shNMin < 1 || !Number.isInteger(shNMax) || shNMax < shNMin) {
+        throw new Error(`Invalid shutter nMin/nMax: ${shNMin}, ${shNMax}`);
+      }
+      const shRamp = rawSh && Array.isArray(rawSh.ramp) && rawSh.ramp.length === 2 ? [Math.trunc(Number(rawSh.ramp[0])), Math.trunc(Number(rawSh.ramp[1]))] : null;
+      const shEnabled = Boolean(rawSh && (shAngle > 0 || shSweep > 0));
+      const shutter = {
+        enabled: shEnabled,
+        angleDeg: shAngle,
+        sweepDeg: shSweep,
+        subframes: shSub,
+        pxPerSample: shPps,
+        nMin: shNMin,
+        nMax: shNMax,
+        ramp: shRamp,
+        strict: Boolean(rawSh && rawSh.strict),
+        extraLayers: rawSh && Array.isArray(rawSh.extraLayers) ? rawSh.extraLayers : []
+      };
+      const shutterStats = {
+        enabled: shEnabled,
+        frames: 0,
+        minN: Infinity,
+        maxN: 0,
+        sumN: 0,
+        maxMotionPx: 0,
+        exceededFrames: 0,
+        log: []
+      };
       const s = {
         clock,
         fps,
@@ -17885,6 +18778,7 @@ ${log}`;
         rollback,
         sortedAuto,
         autoTargets,
+        autoTargetDesc,
         sortedDiscrete,
         discreteInit,
         savedAuto,
@@ -17898,7 +18792,9 @@ ${log}`;
         maxSeek,
         lastMt,
         lockStats,
-        seekRaw
+        seekRaw,
+        shutter,
+        shutterStats
       };
       const seekChannels = async (t, tTake, frameIdx) => {
         const nudge = 0.25 / s.fps, tol = 0.65 / s.fps;
@@ -17970,23 +18866,59 @@ ${log}`;
       throw e;
     }
   }
-  async function stepRawSession(i, preRenderFn = null) {
-    const s = rawSession;
-    if (!s) throw new Error("No active raw render session");
-    const t = i / s.fps;
-    for (const k in s.sortedAuto) {
-      const pts = s.sortedAuto[k];
-      let v = pts[pts.length - 1][1];
-      if (t <= pts[0][0]) v = pts[0][1];
-      else {
-        for (let j = 1; j < pts.length; j++) {
-          if (t <= pts[j][0]) {
-            const a = (t - pts[j - 1][0]) / Math.max(1e-6, pts[j][0] - pts[j - 1][0]);
-            v = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * a;
-            break;
-          }
-        }
+  function evalCurveAt(pts, tSec) {
+    if (tSec <= pts[0][0]) return pts[0][1];
+    for (let j = 1; j < pts.length; j++) {
+      if (tSec <= pts[j][0]) {
+        const a = (tSec - pts[j - 1][0]) / Math.max(1e-6, pts[j][0] - pts[j - 1][0]);
+        return pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * a;
       }
+    }
+    return pts[pts.length - 1][1];
+  }
+  function evalAutoSnapshotAt(s, tSec) {
+    const chanBase = {};
+    for (const ch of CHANNELS2) chanBase[ch] = { ...state.chanBase[ch] };
+    const snap = {
+      multiView: Boolean(state.multiView),
+      mBase: { ...state.mBase },
+      chanBase,
+      switches: {
+        ...state.switches,
+        busSrc: { b1: [...state.switches.busSrc.b1], b2: [...state.switches.busSrc.b2] },
+        laySrc: [...state.switches.laySrc]
+      }
+    };
+    for (const k in s.sortedAuto) {
+      const v = evalCurveAt(s.sortedAuto[k], tSec);
+      const desc = s.autoTargetDesc[k];
+      const pdef = P[desc.id];
+      const clamped = pdef ? Math.max(pdef.min, Math.min(pdef.max, v)) : v;
+      if (desc.ch === "M") snap.mBase[desc.id] = clamped;
+      else snap.chanBase[desc.ch][desc.id] = clamped;
+    }
+    for (const k in s.sortedDiscrete) {
+      const pts = s.sortedDiscrete[k];
+      let v = s.discreteInit[k];
+      for (let j = 0; j < pts.length; j++) {
+        if (tSec + 1e-6 >= pts[j][0]) v = pts[j][1];
+        else break;
+      }
+      if (k === "busSrc1A") snap.switches.busSrc.b1[0] = v;
+      else if (k === "busSrc1B") snap.switches.busSrc.b1[1] = v;
+      else if (k === "busSrc2A") snap.switches.busSrc.b2[0] = v;
+      else if (k === "busSrc2B") snap.switches.busSrc.b2[1] = v;
+      else if (k === "laySrc1") snap.switches.laySrc[0] = v;
+      else if (k === "laySrc2") snap.switches.laySrc[1] = v;
+      else if (k === "laySrc3") snap.switches.laySrc[2] = v;
+      else if (k === "laySrc4") snap.switches.laySrc[3] = v;
+      else snap.switches[k] = v;
+    }
+    return snap;
+  }
+  function applyAutoAt(s, tSec) {
+    for (const k in s.sortedAuto) {
+      const v = evalCurveAt(s.sortedAuto[k], tSec);
       const tgt = s.autoTargets[k];
       const pdef = P[tgt[1]];
       tgt[0][tgt[1]] = pdef ? Math.max(pdef.min, Math.min(pdef.max, v)) : v;
@@ -17995,12 +18927,18 @@ ${log}`;
       const pts = s.sortedDiscrete[k];
       let v = s.discreteInit[k];
       for (let j = 0; j < pts.length; j++) {
-        if (t + 1e-6 >= pts[j][0]) v = pts[j][1];
+        if (tSec + 1e-6 >= pts[j][0]) v = pts[j][1];
         else break;
       }
       setDiscreteSwitch(k, v, false);
     }
     bumpParams();
+  }
+  async function stepRawSession(i, preRenderFn = null) {
+    const s = rawSession;
+    if (!s) throw new Error("No active raw render session");
+    const t = i / s.fps;
+    applyAutoAt(s, t);
     let didFlush = false;
     while (s.flushIdx < s.flushTimes.length && t + 1e-6 >= s.flushTimes[s.flushIdx]) {
       didFlush = true;
@@ -18012,14 +18950,98 @@ ${log}`;
     }
     if (typeof preRenderFn === "function") await preRenderFn(i, didFlush);
     await s.seekChannels(t, s.clock.take ? s.clock.start + t : t, i);
-    renderFrame(s.t0 + t, 1 / s.fps);
-    return { frame: i, t };
+    const sh = s.shutter;
+    if (!sh || !sh.enabled) {
+      renderFrame(s.t0 + t, 1 / s.fps);
+      return { frame: i, t };
+    }
+    const effAngle = sh.ramp ? computePanShutterAngle(i, sh.ramp[0], sh.ramp[1], sh.angleDeg) : sh.angleDeg;
+    const spanDeg = effAngle + sh.sweepDeg;
+    let n = 1;
+    let maxMotionPx = 0;
+    let dominantLayer = null;
+    let exceeded = false;
+    if (spanDeg > 0) {
+      const tOpen = spanDeg / 360 / s.fps;
+      const sourceFeeds = {};
+      for (const ch of CHANNELS2) {
+        if (SRC[ch] && SRC[ch].mode === "feed") sourceFeeds[ch] = SRC[ch].feed || "PGM";
+      }
+      const motion = measureMultiLayerMotionPx({
+        width: s.W,
+        height: s.H,
+        dt: tOpen,
+        snapT0: evalAutoSnapshotAt(s, didFlush ? t : t - 0.5 * tOpen),
+        snapT1: evalAutoSnapshotAt(s, t + 0.5 * tOpen),
+        extraLayers: sh.extraLayers,
+        sourceFeeds
+      });
+      maxMotionPx = motion.maxMotionPx;
+      dominantLayer = motion.dominantLayer;
+      const effNMax = sh.subframes > 0 ? sh.subframes : sh.nMax;
+      const effNMin = sh.subframes > 0 ? Math.min(sh.nMin, sh.subframes) : sh.nMin;
+      const guard = evaluateMotionGuard({
+        maxMotionPx,
+        pxPerSample: sh.pxPerSample,
+        nMin: effNMin,
+        nMax: effNMax,
+        failClosed: sh.strict
+      });
+      exceeded = guard.exceeded;
+      n = sh.subframes > 0 ? sh.subframes : guard.n;
+    }
+    if (spanDeg <= 0 || n <= 1) {
+      renderFrame(s.t0 + t, 1 / s.fps);
+    } else {
+      const times = sampleTimes(t, s.fps, spanDeg, n);
+      const weights = sh.sweepDeg > 0 ? rowWeights(n, s.H, effAngle, sh.sweepDeg) : null;
+      renderShutterFrame(t, 1 / s.fps, {
+        n,
+        times,
+        shaderTimeOffset: s.t0,
+        weights,
+        onSubframe: (_k, tk) => applyAutoAt(s, didFlush ? Math.max(t, tk) : tk),
+        onRestoreCenter: (tc) => applyAutoAt(s, tc)
+      });
+    }
+    const st = s.shutterStats;
+    st.frames++;
+    if (n < st.minN) st.minN = n;
+    if (n > st.maxN) st.maxN = n;
+    st.sumN += n;
+    if (maxMotionPx > st.maxMotionPx) st.maxMotionPx = maxMotionPx;
+    if (exceeded) st.exceededFrames++;
+    st.log.push({
+      frame: i,
+      angleDeg: +effAngle.toFixed(4),
+      sweepDeg: sh.sweepDeg,
+      n,
+      maxMotionPx: +maxMotionPx.toFixed(3),
+      dominantLayer,
+      exceeded
+    });
+    return { frame: i, t, n, angleDeg: effAngle, maxMotionPx };
   }
   function endRawSession() {
     const s = rawSession;
     if (!s) return { ...lastOfflineStats, strictError: null };
     rawSession = null;
-    lastOfflineStats = { frames: s.total, seekOverruns: s.seekOverruns, flushes: s.flushCount, channels: s.lockStats };
+    const shSummary = s.shutterStats && s.shutterStats.enabled ? {
+      frames: s.shutterStats.frames,
+      minN: s.shutterStats.frames ? s.shutterStats.minN : 0,
+      maxN: s.shutterStats.maxN,
+      meanN: s.shutterStats.frames ? +(s.shutterStats.sumN / s.shutterStats.frames).toFixed(3) : 0,
+      maxMotionPx: +s.shutterStats.maxMotionPx.toFixed(3),
+      exceededFrames: s.shutterStats.exceededFrames,
+      log: s.shutterStats.log
+    } : null;
+    lastOfflineStats = {
+      frames: s.total,
+      seekOverruns: s.seekOverruns,
+      flushes: s.flushCount,
+      channels: s.lockStats,
+      shutter: shSummary
+    };
     let strictError = null;
     if (s.strict) {
       for (const ch of CHANNELS2) {
@@ -19542,6 +20564,7 @@ ${log}`;
     setLeakOverrides(null);
     setCrtOverrides(null);
     resetTubeLagState();
+    freeShutterTargets();
     _seededRng = null;
     _readF32 = null;
     _readF32Flip = null;
@@ -20193,7 +21216,8 @@ ${log}`;
           automate: cfg.automate || null,
           seed: cfg.seed,
           resetEngine: Boolean(cfg.resetEngine),
-          strict: Boolean(cfg.strict)
+          strict: Boolean(cfg.strict),
+          shutter: cfg.shutter || null
         });
         const outFormat = cfg.outFormat || (cfg.outWant16 ? "rgba16ui" : "rgba8");
         let lastFloat16 = false;
@@ -20423,6 +21447,23 @@ ${log}`;
           state.offline = prevOffline;
         }
       },
+      renderShutterAt: (tCenter, dt, opts = {}) => {
+        const prevOffline = state.offline;
+        state.offline = true;
+        const canvas = getCanvas();
+        if (canvas) {
+          canvas.width = state.procW;
+          canvas.height = state.procH;
+        }
+        const nativeRandom = Math.random;
+        if (_seededRng) Math.random = _seededRng;
+        try {
+          renderShutterFrame(tCenter, dt || 1 / 30, opts);
+        } finally {
+          Math.random = nativeRandom;
+          state.offline = prevOffline;
+        }
+      },
       grabPNG: () => {
         const canvas = getCanvas();
         return canvas ? canvas.toDataURL("image/png") : "";
@@ -20459,6 +21500,73 @@ ${log}`;
         perforationLeakField,
         transportStreak,
         rolloutSchedule
+      },
+      shutter: {
+        DEFAULT_PX_PER_SAMPLE,
+        DEFAULT_SHUTTER_N_MIN,
+        DEFAULT_SHUTTER_N_MAX,
+        DEFAULT_SHUTTER_MAX_DEG,
+        sampleTimes: (tc, fps, ang, n) => Array.from(sampleTimes(tc, fps, ang, n)),
+        adaptiveN,
+        evaluateMotionGuard,
+        rowWeights: (n, h, ang, swp = 0) => {
+          const rw = rowWeights(n, h, ang, swp);
+          return { n: rw.n, h: rw.h, data: Array.from(rw.data) };
+        },
+        smoothstep01,
+        computePanShutterAngle,
+        accumulateCpu: (frames, wObj, w, h, ch = 3) => {
+          const arr = frames.map((f) => f instanceof Float32Array ? f : new Float32Array(f));
+          let wArg = wObj;
+          if (wObj && wObj.data && !ArrayBuffer.isView(wObj.data)) {
+            wArg = { n: wObj.n, h: wObj.h, data: new Float32Array(wObj.data) };
+          }
+          return Array.from(accumulateCpu(arr, wArg, w, h, ch));
+        },
+        measureMultiLayerMotionPx,
+        accumulateFramesGpu: (frames, w, h, opts = {}) => {
+          const arr = frames.map((f) => f instanceof Float32Array ? f : new Float32Array(f));
+          let wArg = opts.weights || null;
+          if (wArg && wArg.data && !ArrayBuffer.isView(wArg.data)) {
+            wArg = { n: wArg.n, h: wArg.h, data: new Float32Array(wArg.data) };
+          }
+          const acc = accumulateRawFramesGpu(arr, w, h, { weights: wArg, isLinear: opts.isLinear !== false });
+          if (opts.feedPostShutter) {
+            const prevOffline = state.offline;
+            const prevOdt = state.linearOdt;
+            const canvas = getCanvas();
+            state.offline = true;
+            if (canvas) {
+              canvas.width = state.procW;
+              canvas.height = state.procH;
+            }
+            if (opts.outLinear) state.linearOdt = false;
+            const nativeRandom = Math.random;
+            if (_seededRng) Math.random = _seededRng;
+            try {
+              renderPostShutterFromTex(acc.tex, opts.now !== void 0 ? opts.now : 100, opts.dt || 1 / 24, {
+                preIsLinear: true,
+                shutterActive: true
+              });
+              if (opts.outLinear) {
+                const r = readFrameF32Bytes(true);
+                return { width: r.width, height: r.height, float32: true, b64: bytesToBase64(r.bytes) };
+              }
+              return readFramePixels(true);
+            } finally {
+              Math.random = nativeRandom;
+              state.linearOdt = prevOdt;
+              state.offline = prevOffline;
+            }
+          }
+          const f32 = readShutterRTF32(acc.rt, true);
+          return {
+            width: w,
+            height: h,
+            float32: true,
+            b64: bytesToBase64(new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength))
+          };
+        }
       },
       /* Clean internal test inspection API for browser integration tests (tests/app.test.mjs). */
       _test: {

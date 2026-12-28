@@ -18,6 +18,7 @@ import { runDiscPsfPass, runPsfMixPass, runGlarePass } from "./lens_pass.js";
 import { runLeakPass } from "./exposure_pass.js";
 import { runFilmPass } from "./film_pass.js";
 import { DEFAULT_TUBE_RHO, crtParamsFromStrength } from "./lens_model.js";
+import { beginShutterAccum, pushShutterSample } from "./shutter_pass.js";
 
 const FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
 const LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -348,11 +349,13 @@ export function stageNeeded(id, ch) {
   return true;
 }
 
-function runStage(id, inTex, dstRT, now, ch) {
+function runStage(id, inTex, dstRT, now, ch, opts = {}) {
   const gl = getGL();
   const progs = getPrograms();
   const sw = state.switches;
   const C = targets.chanRT[ch];
+  const freeze = Boolean(opts.freezeHistory);
+  const commit = !freeze || Boolean(opts.commitHistory);
   if (id === "scan") return runScan(inTex, dstRT, now, ch);
   if (id === "tdisp") {
     const wantF16 = Boolean(state.floatRT && hasFloatRT());
@@ -374,9 +377,10 @@ function runStage(id, inTex, dstRT, now, ch) {
       }
     }
     const H = C.hist;
-    H.head = (H.head + 1) % H.n;
+    const writeHead = (H.head + 1) % H.n;
+    if (commit) H.head = writeHead;
     gl.bindFramebuffer(gl.FRAMEBUFFER, H.fbo);
-    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, H.head);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, writeHead);
     gl.viewport(0, 0, state.procW, state.procH);
     gl.useProgram(progs.COPY.prog);
     gl.uniform2f(U(progs.COPY, "u_res"), state.procW, state.procH);
@@ -389,7 +393,7 @@ function runStage(id, inTex, dstRT, now, ch) {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex);
       gl.uniform1i(U(pr, "u_hist"), 1);
       gl.uniform1f(U(pr, "u_layers"), H.n);
-      gl.uniform1f(U(pr, "u_head"), H.head);
+      gl.uniform1f(U(pr, "u_head"), writeHead);
       gl.uniform1f(U(pr, "u_time"), now);
     }, ch);
   }
@@ -429,13 +433,15 @@ function runStage(id, inTex, dstRT, now, ch) {
       gl.bindTexture(gl.TEXTURE_2D, C.flowSrc.tex);
       gl.uniform1i(U(pr, "u_srcPrev"), 2);
     }, ch);
-    runPass(progs.COPY, inTex, C.flowSrc.fbo, state.procW, state.procH, null, ch);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dstRT.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.flowB.fbo);
-    gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    const t = C.flowA;
-    C.flowA = C.flowB;
-    C.flowB = t;
+    if (commit) {
+      runPass(progs.COPY, inTex, C.flowSrc.fbo, state.procW, state.procH, null, ch);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dstRT.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.flowB.fbo);
+      gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      const t = C.flowA;
+      C.flowA = C.flowB;
+      C.flowB = t;
+    }
   }
 }
 
@@ -535,13 +541,14 @@ function glslDate(now) {
   return glslDateCache;
 }
 
-function renderGlsl(ch, now, dt) {
+function renderGlsl(ch, now, dt, opts = {}) {
   const gl = getGL();
   const progs = getPrograms();
   const C = targets.chanRT[ch], S = hooks.getSources()[ch];
   const pr = hooks.glslProgOf(ch);
   if (!pr) return C.gen.tex;
   if (!C.glslPrev) C.glslPrev = makeRT(state.procW, state.procH);
+  const commit = !opts.freezeHistory || Boolean(opts.commitHistory);
   gl.bindFramebuffer(gl.FRAMEBUFFER, C.gen.fbo);
   gl.viewport(0, 0, state.procW, state.procH);
   gl.useProgram(pr.prog);
@@ -571,19 +578,23 @@ function renderGlsl(ch, now, dt) {
   ]));
   gl.uniform1fv(u("iChannelTime[0]"), new Float32Array([S.patClock, S.patClock, S.patClock, S.patClock]));
   drawQuad();
-  S.glslFrame = (S.glslFrame | 0) + 1;
-  if (C.glslPrev) runPass(progs.COPY, C.gen.tex, C.glslPrev.fbo, state.procW, state.procH, null, ch);
+  if (commit) {
+    S.glslFrame = (S.glslFrame | 0) + 1;
+    if (C.glslPrev) runPass(progs.COPY, C.gen.tex, C.glslPrev.fbo, state.procW, state.procH, null, ch);
+  }
   return C.gen.tex;
 }
 
-export function renderChannel(ch, now, dt) {
+export function renderChannel(ch, now, dt, opts = {}) {
   const gl = getGL();
   const progs = getPrograms();
   const sw = state.switches;
   ensureChanRT(ch);
   const C = targets.chanRT[ch], S = hooks.getSources()[ch];
+  const freeze = Boolean(opts.freezeHistory);
+  const commit = !freeze || Boolean(opts.commitHistory);
   const chanSrcTex = (S.mode === "synth") ? (sourceFrozen(ch) ? C.gen.tex : renderGen(ch, now))
-    : (S.mode === "glsl") ? (sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt))
+    : (S.mode === "glsl") ? (sourceFrozen(ch) ? C.gen.tex : renderGlsl(ch, now, dt, opts))
     : (S.mode === "feed") ? feedTex(S.feed || "PGM")
     : (S.mode === "raw") ? getRawTex(ch)
     : targets.srcTex[ch];
@@ -592,18 +603,23 @@ export function renderChannel(ch, now, dt) {
   const delayN = Math.max(1, Math.min(RING_N - 1, Math.round(getCur("delayF", ch))));
   const useTime = getCur("echo", ch) > 0.003 || getCur("stutter", ch) > 0.003 || stutterHeld[ch];
   if (useTime) ensureRing(C);
-  if (getCur("stutter", ch) > 0.003) {
-    if (!stutterHeld[ch] && runtimeRandom() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
-      stutterHeld[ch] = true;
-      stutterT[ch] = 0.08 + runtimeRandom() * 0.6 * getCur("stutter", ch);
+  if (!freeze) {
+    if (getCur("stutter", ch) > 0.003) {
+      if (!stutterHeld[ch] && runtimeRandom() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
+        stutterHeld[ch] = true;
+        stutterT[ch] = 0.08 + runtimeRandom() * 0.6 * getCur("stutter", ch);
+      }
     }
-  }
-  if (stutterHeld[ch]) {
-    stutterT[ch] -= dt;
-    if (stutterT[ch] <= 0) stutterHeld[ch] = false;
+    if (stutterHeld[ch]) {
+      stutterT[ch] -= dt;
+      if (stutterT[ch] <= 0) stutterHeld[ch] = false;
+    }
   }
   const hasDelay = (C.ring && C.ringFilled >= delayN) ? 1 : 0;
   const readIdx = C.ring ? ((C.ringW - delayN + RING_N * 2) % RING_N) : 0;
+  const prevTex = (freeze && C.subPrevSnap)
+    ? C.subPrevSnap.tex
+    : (sw.rescanMode ? C.crt : C.out).tex;
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, C.fbNext.fbo);
   gl.viewport(0, 0, state.procW, state.procH);
@@ -612,7 +628,7 @@ export function renderChannel(ch, now, dt) {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, chanSrcTex);
   gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_2D, (sw.rescanMode ? C.crt : C.out).tex);
+  gl.bindTexture(gl.TEXTURE_2D, prevTex);
   gl.activeTexture(gl.TEXTURE2);
   gl.bindTexture(gl.TEXTURE_2D, hasDelay ? C.ring[readIdx].tex : chanSrcTex);
   gl.uniform1i(U(progs.FB, "u_src"), 0);
@@ -644,7 +660,7 @@ export function renderChannel(ch, now, dt) {
   setParamUniforms(progs.FB, ch);
   drawQuad();
 
-  if (useTime && C.ring && !stutterHeld[ch]) {
+  if (useTime && C.ring && !stutterHeld[ch] && commit) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, C.fbNext.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, C.ring[C.ringW].fbo);
     gl.blitFramebuffer(0, 0, state.procW, state.procH, 0, 0, state.procW, state.procH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -659,7 +675,7 @@ export function renderChannel(ch, now, dt) {
   for (let k = 0; k < active.length; k++) {
     const last = (k === active.length - 1);
     const dst = last ? C.out : scratch[si];
-    runStage(active[k], srcT, dst, now, ch);
+    runStage(active[k], srcT, dst, now, ch, opts);
     srcT = dst.tex;
     si ^= 1;
   }
@@ -672,14 +688,41 @@ function mixLocs() {
   return mixLocList;
 }
 
-export function renderFrame(now, dt) {
-  if (state.ctxLost) return;
-  const gl = getGL();
-  const canvas = getCanvas();
-  const progs = getPrograms();
-  const sw = state.switches;
-  const mCur = state.mCur;
+function computeLiveChannels(sw, mCur, SRC) {
+  const b1 = sw.busSrc.b1, b2 = sw.busSrc.b2;
+  const layers = sw.mixTopo === 1;
+  const masterLive = layers ? true : (mCur.busMix > 0.0005 || state.multiView);
+  const live = { A: false, B: false, C: false, D: false };
+  if (layers) {
+    for (let i = 0; i < 4; i++) {
+      const ch = sw.laySrc[i];
+      if (!ch || CHANNELS.indexOf(ch) < 0) continue;
+      if (i === 0 || (mCur["layOp" + (i + 1)] > 0.0005 && srcReady(ch))) live[ch] = true;
+    }
+    if (state.multiView) for (const ch of CHANNELS) if (srcReady(ch)) live[ch] = true;
+  } else {
+    live[b1[0]] = true;
+    if (srcReady(b1[1]) && (mCur.abMix > 0.0005 || state.multiView)) live[b1[1]] = true;
+    if (masterLive) {
+      if (srcReady(b2[0])) live[b2[0]] = true;
+      if (srcReady(b2[1]) && (mCur.cdMix > 0.0005 || state.multiView)) live[b2[1]] = true;
+    }
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    for (const ch of CHANNELS) {
+      if (!live[ch]) continue;
+      const S = SRC[ch];
+      if (S.mode !== "feed") continue;
+      const f = S.feed || "PGM";
+      if (f === "BUS1" || f === "BUS2" || f === "PGM") continue;
+      if (f !== ch && !live[f] && srcReady(f)) live[f] = true;
+    }
+  }
+  return { live, masterLive, layers, b1, b2 };
+}
 
+function advanceFramePrologue(now, dt) {
+  const sw = state.switches;
   state.frameNo++;
   sizeCanvasIfNeeded();
   hooks.updateAudio(dt);
@@ -721,44 +764,33 @@ export function renderFrame(now, dt) {
     state.vrollpos[ch] = (state.vrollpos[ch] + Math.sign(vr) * Math.pow(Math.abs(vr), 2.2) * dt * 3.0) % 1;
     state.humpos[ch] = (state.humpos[ch] + dt * (0.05 + getCur("humBar", ch) * 0.1)) % 1;
   }
+}
+
+export function renderPreShutter(now, dt, opts = {}) {
+  const gl = getGL();
+  const canvas = getCanvas();
+  const progs = getPrograms();
+  const sw = state.switches;
+  const mCur = state.mCur;
+
+  if (!opts.subMode && !opts.skipPrologue) {
+    advanceFramePrologue(now, dt);
+  } else {
+    hooks.applyParams(0);
+  }
 
   const SRC = hooks.getSources();
-  const b1 = sw.busSrc.b1, b2 = sw.busSrc.b2;
-  const layers = sw.mixTopo === 1;
-  const masterLive = layers ? true : (mCur.busMix > 0.0005 || state.multiView);
-  const live = { A: false, B: false, C: false, D: false };
-  if (layers) {
-    for (let i = 0; i < 4; i++) {
-      const ch = sw.laySrc[i];
-      if (!ch || CHANNELS.indexOf(ch) < 0) continue;
-      if (i === 0 || (mCur["layOp" + (i + 1)] > 0.0005 && srcReady(ch))) live[ch] = true;
-    }
-    if (state.multiView) for (const ch of CHANNELS) if (srcReady(ch)) live[ch] = true;
-  } else {
-    live[b1[0]] = true;
-    if (srcReady(b1[1]) && (mCur.abMix > 0.0005 || state.multiView)) live[b1[1]] = true;
-    if (masterLive) {
-      if (srcReady(b2[0])) live[b2[0]] = true;
-      if (srcReady(b2[1]) && (mCur.cdMix > 0.0005 || state.multiView)) live[b2[1]] = true;
-    }
-  }
-  for (let pass = 0; pass < 3; pass++) {
-    for (const ch of CHANNELS) {
-      if (!live[ch]) continue;
-      const S = SRC[ch];
-      if (S.mode !== "feed") continue;
-      const f = S.feed || "PGM";
-      if (f === "BUS1" || f === "BUS2" || f === "PGM") continue;
-      if (f !== ch && !live[f] && srcReady(f)) live[f] = true;
-    }
-  }
+  const { live, masterLive, layers, b1, b2 } = computeLiveChannels(sw, mCur, SRC);
   state.liveList = CHANNELS.filter((c) => live[c]).join("+");
   state.liveNow = live;
-  updateSyncModel(dt, now, live);
+  if (!opts.syncAlreadyUpdated) {
+    updateSyncModel(dt, now, live);
+  }
+  const chDt = opts.subMode ? 0 : dt;
   for (const ch of CHANNELS) {
     if (!live[ch]) continue;
-    uploadSource(ch, dt);
-    renderChannel(ch, now, dt);
+    uploadSource(ch, chDt);
+    renderChannel(ch, now, chDt, opts);
   }
 
   const meltOff = state.stageEnabled.melt === false;
@@ -793,6 +825,8 @@ export function renderFrame(now, dt) {
   }
 
   let p1 = null, p2t = null, pM = null;
+  const swapHist = !opts.freezeHistory || opts.mixHistDoSwap !== false;
+  const useFrozenMixHist = Boolean(opts.freezeHistory && !swapHist);
   const byp1 = !!state.secBypass["mixer"], byp2 = !!state.secBypass["mixer2"], bypM = !!state.secBypass["mixerM"];
   const mMode1 = byp1 ? 0 : sw.mixMode, mBl1 = byp1 ? 0 : sw.mixBlend, mKy1 = byp1 ? 0 : sw.mixKey, mMl1 = byp1 ? 0 : sw.meltMode;
   const mMode2 = byp2 ? 0 : sw.mixMode2, mBl2 = byp2 ? 0 : sw.mixBlend2, mKy2 = byp2 ? 0 : sw.mixKey2, mMl2 = byp2 ? 0 : sw.meltMode2;
@@ -830,25 +864,43 @@ export function renderFrame(now, dt) {
     }
     if (edgeLive(MIXBUS.bM)) {
       ensureShared("mixHist");
-      const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t;
+      if (!useFrozenMixHist) {
+        const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t;
+      }
       pM = targets.mixHist.tex;
     }
     mixPass(targets.mixOut, src.tex, src.tex, false, MIXBUS.bM, 0, false, 0, 0, pM, mMlM);
   } else if (masterLive) {
     ensureShared("busOut1");
     ensureShared("busOut2");
-    if (edgeLive(MIXBUS.b1)) { ensureShared("busHist1"); const t = targets.busOut1; targets.busOut1 = targets.busHist1; targets.busHist1 = t; p1 = targets.busHist1.tex; }
-    if (edgeLive(MIXBUS.b2)) { ensureShared("busHist2"); const t = targets.busOut2; targets.busOut2 = targets.busHist2; targets.busHist2 = t; p2t = targets.busHist2.tex; }
-    if (edgeLive(MIXBUS.bM)) { ensureShared("mixHist"); const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t; pM = targets.mixHist.tex; }
+    if (edgeLive(MIXBUS.b1)) {
+      ensureShared("busHist1");
+      if (!useFrozenMixHist) { const t = targets.busOut1; targets.busOut1 = targets.busHist1; targets.busHist1 = t; }
+      p1 = targets.busHist1.tex;
+    }
+    if (edgeLive(MIXBUS.b2)) {
+      ensureShared("busHist2");
+      if (!useFrozenMixHist) { const t = targets.busOut2; targets.busOut2 = targets.busHist2; targets.busHist2 = t; }
+      p2t = targets.busHist2.tex;
+    }
+    if (edgeLive(MIXBUS.bM)) {
+      ensureShared("mixHist");
+      if (!useFrozenMixHist) { const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t; }
+      pM = targets.mixHist.tex;
+    }
     mixPass(targets.busOut1, chanOutTex(b1[0]), chanOutTex(b1[1]), live[b1[1]], MIXBUS.b1, mMode1, sw.wipeInv, mBl1, mKy1, p1, mMl1);
     mixPass(targets.busOut2, chanOutTex(b2[0]), chanOutTex(b2[1]), live[b2[1]], MIXBUS.b2, mMode2, sw.wipeInv2, mBl2, mKy2, p2t, mMl2);
     mixPass(targets.mixOut, targets.busOut1.tex, targets.busOut2.tex, true, MIXBUS.bM, mModeM, sw.wipeInvM, mBlM, mKyM, pM, mMlM);
   } else {
-    if (edgeLive(MIXBUS.b1)) { ensureShared("mixHist"); const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t; p1 = targets.mixHist.tex; }
+    if (edgeLive(MIXBUS.b1)) {
+      ensureShared("mixHist");
+      if (!useFrozenMixHist) { const t = targets.mixOut; targets.mixOut = targets.mixHist; targets.mixHist = t; }
+      p1 = targets.mixHist.tex;
+    }
     mixPass(targets.mixOut, chanOutTex(b1[0]), chanOutTex(b1[1]), live[b1[1]], MIXBUS.b1, mMode1, sw.wipeInv, mBl1, mKy1, p1, mMl1);
   }
 
-  if (state.multiView) {
+  if (!opts.subMode && state.multiView) {
     targets.finalOut16 = null;
     for (const ch of CHANNELS) ensureChanRT(ch);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -871,10 +923,20 @@ export function renderFrame(now, dt) {
     for (const ch of CHANNELS) gl.uniform1f(U(progs.MULTI, "u_live" + ch), live[ch] ? 1 : 0);
     drawQuad();
     frameEnd(now, dt);
-    return;
+    return { multiViewDone: true, outTex: targets.mixOut.tex };
   }
 
-  let outTex = targets.mixOut.tex;
+  return { multiViewDone: false, outTex: targets.mixOut.tex };
+}
+
+export function renderPostShutter(inTex, now, dt, opts = {}) {
+  const gl = getGL();
+  const canvas = getCanvas();
+  const progs = getPrograms();
+  const sw = state.switches;
+  const mCur = state.mCur;
+
+  let outTex = inTex;
   if (mCur.ilAmt > 0.003) {
     const wantF16 = Boolean(state.floatRT && hasFloatRT());
     if (targets.fieldPrev && (targets.fieldPrev.w !== state.procW || targets.fieldPrev.h !== state.procH || targets.fieldPrev.float16 !== wantF16)) { freeRT(targets.fieldPrev); targets.fieldPrev = null; }
@@ -887,7 +949,7 @@ export function renderFrame(now, dt) {
       gl.useProgram(progs.FIELD.prog);
       gl.uniform2f(U(progs.FIELD, "u_res"), state.procW, state.procH);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, targets.mixOut.tex);
+      gl.bindTexture(gl.TEXTURE_2D, inTex);
       gl.uniform1i(U(progs.FIELD, "u_tex"), 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, targets.fieldPrev.tex);
@@ -899,7 +961,7 @@ export function renderFrame(now, dt) {
       setParamUniforms(progs.FIELD, "A");
       drawQuad();
       outTex = targets.fieldOut.tex;
-      runPass(progs.COPY, targets.mixOut.tex, targets.fieldPrev.fbo, state.procW, state.procH, null, "A");
+      runPass(progs.COPY, inTex, targets.fieldPrev.fbo, state.procW, state.procH, null, "A");
     }
   }
   if (mCur.osdShow > 0.003) updateOSD(now, dt);
@@ -914,7 +976,7 @@ export function renderFrame(now, dt) {
   }
   const activeOut16 = (useOut16 && targets.out16) ? targets.out16 : null;
 
-  let curIsLinear = state.workingSpace === "linear16f";
+  let curIsLinear = opts.preIsLinear !== undefined ? Boolean(opts.preIsLinear) : (state.workingSpace === "linear16f");
   let filmDone = false;
   const useTubeLag = mCur.tubeLagModel >= 0.5;
   let crtP = crtParamsFromStrength(mCur.crtDynConv || 0, canvas.width);
@@ -1022,7 +1084,7 @@ export function renderFrame(now, dt) {
   gl.uniform1f(U(progs.CRT, "u_linearOdt"), state.linearOdt ? 1 : 0);
   setParamUniforms(progs.CRT, "A");
   const hasConv = (mCur.crtDynConv > 0.001) || Boolean(crtOverrides && (crtOverrides.static_px || crtOverrides.dynamic_px));
-  const physActive = useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5
+  const physActive = Boolean(opts.shutterActive) || useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5
     || filmDone || hasConv || CHANNELS.some((c) => state.liveNow[c] && getCur("sigModel", c) >= 0.5);
   gl.uniform1f(U(progs.CRT, "u_crtDynConv"), hasConv ? Math.max(mCur.crtDynConv || 0, 1.0) : 0.0);
   gl.uniform1f(U(progs.CRT, "u_filmDone"), filmDone ? 1 : 0);
@@ -1071,7 +1133,7 @@ export function renderFrame(now, dt) {
     gl.useProgram(progs.PHOS.prog);
     gl.uniform2f(U(progs.PHOS, "u_res"), state.procW, state.procH);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, targets.mixOut.tex);
+    gl.bindTexture(gl.TEXTURE_2D, inTex);
     gl.uniform1i(U(progs.PHOS, "u_cur"), 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
@@ -1120,6 +1182,126 @@ export function renderFrame(now, dt) {
     gradePass(dt);
   }
   frameEnd(now, dt);
+}
+
+export function renderPostShutterFromTex(inTex, now, dt, opts = {}) {
+  if (state.ctxLost) return;
+  state.frameNo++;
+  sizeCanvasIfNeeded();
+  hooks.applyParams(dt);
+  renderPostShutter(inTex, now, dt, opts);
+}
+
+export function renderFrame(now, dt) {
+  if (state.ctxLost) return;
+  const pre = renderPreShutter(now, dt);
+  if (!pre || pre.multiViewDone) return;
+  renderPostShutter(pre.outTex, now, dt, {
+    preIsLinear: state.workingSpace === "linear16f",
+    shutterActive: false,
+  });
+}
+
+export function renderShutterFrame(tCenter, dt, opts = {}) {
+  if (state.ctxLost) return;
+  const timeOff = opts.shaderTimeOffset || 0;
+  const n = Math.max(1, Math.trunc(opts.n || 1));
+  if (state.multiView || n <= 1 || !opts.times || !opts.times.length) {
+    if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+    hooks.applyParams(0);
+    renderFrame(tCenter + timeOff, dt);
+    return;
+  }
+
+  const sw = state.switches;
+  const mCur = state.mCur;
+  const SRC = hooks.getSources();
+  const progs = getPrograms();
+
+  advanceFramePrologue(tCenter + timeOff, dt);
+
+  const endVroll = {};
+  const endHum = {};
+  const endPatClock = {};
+  for (const ch of CHANNELS) {
+    endVroll[ch] = state.vrollpos[ch];
+    endHum[ch] = state.humpos[ch];
+    const S = SRC[ch];
+    const rate = S ? S.speed * (S.tpRate === undefined ? 1 : S.tpRate) : 1;
+    endPatClock[ch] = (S ? S.patClock : 0) + dt * rate;
+  }
+
+  const { live } = computeLiveChannels(sw, mCur, SRC);
+  state.liveList = CHANNELS.filter((c) => live[c]).join("+");
+  state.liveNow = live;
+  updateSyncModel(dt, tCenter + timeOff, live);
+
+  const accSess = beginShutterAccum(state.procW, state.procH, n, opts.weights || null);
+  if (!accSess) {
+    if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+    hooks.applyParams(0);
+    const pre = renderPreShutter(tCenter + timeOff, dt, { skipPrologue: true, syncAlreadyUpdated: true });
+    renderPostShutter(pre.outTex, tCenter + timeOff, dt, { preIsLinear: state.workingSpace === "linear16f", shutterActive: false });
+    return;
+  }
+
+  // Snapshot prior frame channel feedback outputs lazily before sub-frame loop so feedback never compounds N times
+  const wantF16Snap = Boolean(state.floatRT && hasFloatRT());
+  for (const ch of CHANNELS) {
+    if (!live[ch] && !targets.chanRT[ch].allocated) continue;
+    ensureChanRT(ch);
+    const C = targets.chanRT[ch];
+    if (C.subPrevSnap && (C.subPrevSnap.w !== state.procW || C.subPrevSnap.h !== state.procH || C.subPrevSnap.float16 !== wantF16Snap)) {
+      freeRT(C.subPrevSnap);
+      C.subPrevSnap = null;
+    }
+    if (!C.subPrevSnap) C.subPrevSnap = makeRT(state.procW, state.procH);
+    if (C.subPrevSnap) {
+      const prevSrc = (sw.rescanMode ? C.crt : C.out);
+      if (prevSrc) runPass(progs.COPY, prevSrc.tex, C.subPrevSnap.fbo, state.procW, state.procH, null, ch);
+    }
+  }
+
+  const preIsLinear = state.workingSpace === "linear16f";
+  let lastAccRT = null;
+  for (let k = 0; k < n; k++) {
+    const tk = opts.times[k];
+    const deltaT = tk - tCenter;
+    if (typeof opts.onSubframe === "function") opts.onSubframe(k, tk);
+    for (const ch of CHANNELS) {
+      const S = SRC[ch];
+      if (S) {
+        const rate = S.speed * (S.tpRate === undefined ? 1 : S.tpRate);
+        S.patClock = Math.max(0, endPatClock[ch] + deltaT * rate);
+      }
+      const vr = getCur("vRoll", ch);
+      state.vrollpos[ch] = ((endVroll[ch] + Math.sign(vr) * Math.pow(Math.abs(vr), 2.2) * deltaT * 3.0) % 1 + 1) % 1;
+      state.humpos[ch] = ((endHum[ch] + deltaT * (0.05 + getCur("humBar", ch) * 0.1)) % 1 + 1) % 1;
+    }
+    const pre = renderPreShutter(tk + timeOff, 0, {
+      subMode: true,
+      syncAlreadyUpdated: true,
+      freezeHistory: true,
+      commitHistory: k === n - 1,
+      mixHistDoSwap: k === 0,
+    });
+    lastAccRT = pushShutterSample(accSess, pre.outTex, k, { isLinear: preIsLinear });
+  }
+
+  for (const ch of CHANNELS) {
+    const S = SRC[ch];
+    if (S) S.patClock = endPatClock[ch];
+    state.vrollpos[ch] = endVroll[ch];
+    state.humpos[ch] = endHum[ch];
+  }
+  if (typeof opts.onRestoreCenter === "function") opts.onRestoreCenter(tCenter);
+  hooks.applyParams(0);
+  if (!lastAccRT) {
+    const pre = renderPreShutter(tCenter + timeOff, dt, { skipPrologue: true, syncAlreadyUpdated: true });
+    renderPostShutter(pre.outTex, tCenter + timeOff, dt, { preIsLinear, shutterActive: false });
+    return;
+  }
+  renderPostShutter(lastAccRT.tex, tCenter + timeOff, dt, { preIsLinear: true, shutterActive: true });
 }
 
 function osdCount(t) {
