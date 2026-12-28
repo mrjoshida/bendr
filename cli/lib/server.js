@@ -24,13 +24,30 @@ export function validateServeSecurity({ host = "127.0.0.1", allowRemote = false,
 function resolveRealAncestor(targetPath) {
   let cur = path.resolve(targetPath);
   const tail = [];
-  while (!fs.existsSync(cur)) {
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    tail.unshift(path.basename(cur));
-    cur = parent;
+  let hops = 0;
+  while (true) {
+    let st = null;
+    try { st = fs.lstatSync(cur); } catch (_) {}
+    if (!st) {
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      continue;
+    }
+    if (st.isSymbolicLink()) {
+      if (++hops > 32) {
+        throw Object.assign(new Error("Symlink resolution depth exceeded"), { statusCode: 403 });
+      }
+      const link = fs.readlinkSync(cur);
+      cur = path.resolve(path.dirname(cur), link);
+      continue;
+    }
+    break;
   }
-  const base = fs.existsSync(cur) ? fs.realpathSync(cur) : cur;
+  let existsNonLink = false;
+  try { existsNonLink = !fs.lstatSync(cur).isSymbolicLink(); } catch (_) {}
+  const base = existsNonLink ? fs.realpathSync(cur) : cur;
   return tail.length ? path.join(base, ...tail) : base;
 }
 
@@ -72,7 +89,19 @@ export async function startServeDaemon(opts = {}) {
   };
 
   const checkPayloadPaths = (body, { rejectWritesIfRemoteNoSandbox = true } = {}) => {
-    const writeKeys = ["out", "outProres", "png", "outFrames", "outExr", "contactSheet", "exportFcpMoef", "outMoef", "exportFcpxmlRig", "outFcpxml"];
+    const writeKeys = ["out", "outProres", "png", "outFrames", "outExr", "contactSheet", "provenance", "exportFcpMoef", "outMoef", "exportFcpxmlRig", "outFcpxml"];
+    for (const k of writeKeys) {
+      if (body[k] === undefined || body[k] === null) continue;
+      if (k === "provenance" && body[k] === false) continue;
+      if (typeof body[k] !== "string") {
+        throw Object.assign(new Error(`Invalid type for "${k}" (expected file path string)`), { statusCode: 400 });
+      }
+    }
+    for (const k of ["fcpxmlCuts", "audio", "video"]) {
+      if (body[k] !== undefined && body[k] !== null && typeof body[k] !== "string") {
+        throw Object.assign(new Error(`Invalid type for "${k}" (expected file path string)`), { statusCode: 400 });
+      }
+    }
     if (body.outFramesPattern !== undefined && body.outFramesPattern !== null) {
       if (typeof body.outFramesPattern !== "string" || !/^[A-Za-z0-9._-]+%0?\d*d[A-Za-z0-9._-]*$/.test(body.outFramesPattern) || body.outFramesPattern.includes("..")) {
         throw Object.assign(new Error("Invalid outFramesPattern: must be a bare printf filename pattern"), { statusCode: 400 });
@@ -80,7 +109,7 @@ export async function startServeDaemon(opts = {}) {
     }
     if (rejectWritesIfRemoteNoSandbox && allowRemote && !workDir) {
       for (const k of writeKeys) {
-        if (body[k]) {
+        if (typeof body[k] === "string" && body[k]) {
           throw Object.assign(
             new Error(`Server-side file write "${k}" is disabled when --allow-remote is set without --work-dir`),
             { statusCode: 403 }
@@ -89,16 +118,26 @@ export async function startServeDaemon(opts = {}) {
       }
     }
     if (!workDir) return;
-    for (const k of writeKeys) assertInsideWorkDir(body[k], k);
+    for (const k of writeKeys) {
+      if (typeof body[k] === "string") assertInsideWorkDir(body[k], k);
+    }
     for (const k of ["patch", "automate", "fcpxmlCuts", "audio", "video"]) {
       if (typeof body[k] === "string") assertInsideWorkDir(body[k], k);
     }
-    if (body.channels && typeof body.channels === "object") {
+    if (body.automate && typeof body.automate === "object" && !Array.isArray(body.automate)) {
+      for (const ak of ["beat_grid", "sections", "modulators", "vocal_timings"]) {
+        if (typeof body.automate[ak] === "string") assertInsideWorkDir(body.automate[ak], `automate.${ak}`);
+      }
+    }
+    if (body.channels && typeof body.channels === "object" && !Array.isArray(body.channels)) {
       for (const [ch, val] of Object.entries(body.channels)) {
+        if (val !== undefined && val !== null && typeof val !== "string") {
+          throw Object.assign(new Error(`Invalid type for "channels.${ch}" (expected file path string)`), { statusCode: 400 });
+        }
         if (typeof val === "string") assertInsideWorkDir(val, `channels.${ch}`);
       }
     }
-    if (body.flowPrime && typeof body.flowPrime === "object") {
+    if (body.flowPrime && typeof body.flowPrime === "object" && !Array.isArray(body.flowPrime)) {
       for (const [ch, val] of Object.entries(body.flowPrime)) {
         if (typeof val === "string") assertInsideWorkDir(val, `flowPrime.${ch}`);
         else if (val && typeof val === "object") {
@@ -276,10 +315,15 @@ export async function startServeDaemon(opts = {}) {
       checkPayloadPaths(body, { rejectWritesIfRemoteNoSandbox: false });
       try {
         const job = normalizeJobSpec(body);
-        const val = validateJobSpec(job, { baseDir: workDir || undefined, probe: true, probeCache: worker.probeCache });
+        const val = validateJobSpec(job, {
+          baseDir: workDir || undefined,
+          probe: true,
+          probeCache: worker.probeCache,
+          assertAllowedPath: assertInsideWorkDir,
+        });
         sendJson(res, 200, { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved });
       } catch (e) {
-        sendJson(res, 400, { ok: false, error: e.message });
+        sendJson(res, (e && e.statusCode) || 400, { ok: false, error: e.message });
       }
       return;
     }
@@ -309,10 +353,14 @@ export async function startServeDaemon(opts = {}) {
         if (outMoef) job.exportFcpMoef = outMoef;
         if (outFcpxml) job.exportFcpxmlRig = outFcpxml;
         if (body.fcpName) job.fcpName = body.fcpName;
-        const fcpRes = runFcpExport(job, { baseDir: workDir || undefined, returnXml: Boolean(body.returnXml ?? (!outMoef && !outFcpxml)) });
+        const fcpRes = runFcpExport(job, {
+          baseDir: workDir || undefined,
+          assertAllowedPath: assertInsideWorkDir,
+          returnXml: Boolean(body.returnXml ?? (!outMoef && !outFcpxml)),
+        });
         sendJson(res, 200, fcpRes);
       } catch (e) {
-        sendJson(res, 400, { ok: false, error: e.message });
+        sendJson(res, (e && e.statusCode) || 400, { ok: false, error: e.message });
       }
       return;
     }
@@ -361,6 +409,7 @@ export async function startServeDaemon(opts = {}) {
 
         worker.runJob({ ...jobPayload, id: jobId }, {
           baseDir: workDir || undefined,
+          assertAllowedPath: assertInsideWorkDir,
           onProgress: ({ frame, total }) => {
             rec.status = "running";
             rec.frame = frame;
@@ -383,7 +432,7 @@ export async function startServeDaemon(opts = {}) {
       }
 
       try {
-        const result = await worker.runJob(jobPayload, { baseDir: workDir || undefined });
+        const result = await worker.runJob(jobPayload, { baseDir: workDir || undefined, assertAllowedPath: assertInsideWorkDir });
         resetIdleTimer();
         if (wantPngResp && result._contactSheetPngBuf) {
           const buf = result._contactSheetPngBuf;

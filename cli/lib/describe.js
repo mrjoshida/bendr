@@ -8,6 +8,7 @@ import { VALID_CHANNELS, CHAIN_STAGES, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, pa
 import { PRESETS } from "../../src/presets/builtins.js";
 import { extractFcpxmlCuts } from "./fcpxml_cuts.js";
 import { probeMedia, hasFfmpegTools } from "./media_pipe.js";
+import { isMusicalAutomate, compileMusicalAutomate } from "../../src/interchange/timing.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -22,6 +23,8 @@ export const CLI_CAPABILITIES = {
   pngSequence: ["8bit", "16bit"],
   exrSequence: true,
   shutterIntegration: true,
+  musicalTiming: true,
+  provenance: true,
   pipedInputs: ["video", "prores", "image-sequence", "still", "exr"],
   batch: true,
   serve: true,
@@ -198,6 +201,63 @@ export function validateAutomateObject(autoObj) {
   return warnings;
 }
 
+export function resolveAutomateSpec(rawAutomate, { baseDir = process.cwd(), fps = 30, assertAllowedPath = null } = {}) {
+  if (!rawAutomate) {
+    return { autoObj: null, timingMeta: null, timingAssets: {}, automateFile: null, warnings: [] };
+  }
+  const resolveFile = (f, dir = baseDir) => (path.isAbsolute(f) ? f : path.resolve(dir, f));
+  let obj = null;
+  let assetBaseDir = baseDir;
+  let automateFile = null;
+
+  if (typeof rawAutomate === "string") {
+    const ap = resolveFile(rawAutomate, baseDir);
+    if (assertAllowedPath) assertAllowedPath(ap, "automate");
+    if (!fs.existsSync(ap)) throw new Error(`File not found for --automate: ${rawAutomate}`);
+    automateFile = ap;
+    assetBaseDir = path.dirname(ap);
+    obj = JSON.parse(fs.readFileSync(ap, "utf8"));
+  } else if (typeof rawAutomate === "object" && !Array.isArray(rawAutomate)) {
+    obj = JSON.parse(JSON.stringify(rawAutomate));
+  } else {
+    throw new Error("Invalid automate specification (expected file path or JSON object)");
+  }
+
+  let timingMeta = null;
+  const timingAssets = {};
+  let compiled = obj;
+  if (isMusicalAutomate(obj)) {
+    const loaded = {};
+    for (const [assetKey, optKey] of [
+      ["beat_grid", "beatGrid"],
+      ["sections", "sections"],
+      ["modulators", "modulators"],
+      ["vocal_timings", "vocalTimings"],
+    ]) {
+      const val = obj[assetKey];
+      if (typeof val === "string") {
+        const assetPath = resolveFile(val, assetBaseDir);
+        if (assertAllowedPath) assertAllowedPath(assetPath, `automate.${assetKey}`);
+        if (!fs.existsSync(assetPath)) {
+          throw new Error(`Musical automate file not found for "${assetKey}": ${val}`);
+        }
+        timingAssets[assetKey] = assetPath;
+        loaded[optKey] = JSON.parse(fs.readFileSync(assetPath, "utf8"));
+      }
+    }
+    const res = compileMusicalAutomate(obj, {
+      ...loaded,
+      fps,
+      discreteKeys: new Set(Object.keys(CLI_DISCRETE_SPECS)),
+    });
+    compiled = res.compiled;
+    timingMeta = res.meta;
+  }
+
+  const warnings = validateAutomateObject(compiled);
+  return { autoObj: compiled, timingMeta, timingAssets, automateFile, warnings };
+}
+
 /**
  * Validate a normalized job object without launching Chromium.
  * Also probes inputs via ffprobe (optional via opts.probe=true) and parses --fcpxml-cuts.
@@ -346,20 +406,17 @@ export function validateJobSpec(job, opts = {}) {
     }
   }
 
-  // Automation + FCPXML cuts merge
-  let autoObj = null;
-  if (job.automate) {
-    if (typeof job.automate === "string") {
-      const ap = resolveFile(job.automate);
-      if (!fs.existsSync(ap)) throw new Error(`File not found for --automate: ${job.automate}`);
-      autoObj = JSON.parse(fs.readFileSync(ap, "utf8"));
-    } else if (typeof job.automate === "object" && !Array.isArray(job.automate)) {
-      autoObj = JSON.parse(JSON.stringify(job.automate));
-    } else {
-      throw new Error("Invalid automate specification (expected file path or JSON object)");
-    }
-    warnings.push(...validateAutomateObject(autoObj));
-  }
+  // Automation + Musical Timing + FCPXML cuts merge
+  const resolvedAuto = resolveAutomateSpec(job.automate, {
+    baseDir,
+    fps,
+    assertAllowedPath: opts.assertAllowedPath || null,
+  });
+  let autoObj = resolvedAuto.autoObj;
+  const timingMeta = resolvedAuto.timingMeta;
+  const timingAssets = resolvedAuto.timingAssets;
+  const automateFile = resolvedAuto.automateFile;
+  warnings.push(...resolvedAuto.warnings);
 
   let fcpxmlInfo = null;
   if (job.fcpxmlCuts) {
@@ -546,6 +603,9 @@ export function validateJobSpec(job, opts = {}) {
     warnings,
     patchObj,
     autoObj,
+    timingMeta,
+    timingAssets,
+    automateFile,
     fcpxmlInfo,
     matchedPreset,
     probedChannels,
@@ -573,6 +633,8 @@ export function validateJobSpec(job, opts = {}) {
         ramp: shutterRamp,
         strict: Boolean(job.shutterStrict),
       },
+      timing: timingMeta,
+      provenance: job.noProvenance ? false : (job.provenance ? resolveFile(job.provenance) : "auto"),
       seed: job.seed ?? null,
       flushes: flushes.length,
       flushTimes: flushes,

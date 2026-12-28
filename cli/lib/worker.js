@@ -8,6 +8,13 @@ import { VALID_CHANNELS, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteVal
 import { PipeServer } from "./pipe_server.js";
 import { createInputChannelPipe, createOutputWriters } from "./media_pipe.js";
 import { validateJobSpec } from "./describe.js";
+import {
+  buildRenderProvenance,
+  writeRenderProvenance,
+  defaultProvenancePath,
+  canonicalObjectSha256,
+  sequencePatternToRegex,
+} from "./provenance.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -326,6 +333,17 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
     sheetTileWidth: merged.sheetTileWidth !== undefined ? Number(merged.sheetTileWidth) : 480,
     sweep: parseSweepSpec(merged.sweep),
     sweepPresets,
+    provenance: (() => {
+      if (merged.provenance === undefined || merged.provenance === null || merged.provenance === false) return null;
+      if (typeof merged.provenance !== "string") {
+        throw new Error("Invalid provenance value (expected file path string or false)");
+      }
+      if (!merged.provenance.trim()) {
+        throw new Error("Invalid provenance value (empty path)");
+      }
+      return merged.provenance;
+    })(),
+    noProvenance: merged.provenance === false ? true : optStrictBool(merged.noProvenance, false),
     legacyWebcodecs: Boolean(merged.legacyWebcodecs),
     returnContactSheetPng: Boolean(merged.returnContactSheetPng),
   };
@@ -465,7 +483,13 @@ export class BendrWorker {
     // Skip ffprobe in --legacy-webcodecs mode when duration is explicit so zero-ffprobe hosts still work.
     const probeCache = this.probeCache;
     const needProbe = !(job.legacyWebcodecs && typeof job.duration === "number" && Number.isFinite(job.duration) && job.duration > 0);
-    const valOpts = { baseDir, probe: needProbe, probeCache, allowNoOutputs: Boolean(job.returnContactSheetPng) };
+    const valOpts = {
+      baseDir,
+      probe: needProbe,
+      probeCache,
+      allowNoOutputs: Boolean(job.returnContactSheetPng),
+      assertAllowedPath: opts.assertAllowedPath || null,
+    };
     const validated = validateJobSpec(job, valOpts);
     const preJob = { ...job, duration: validated.resolved.duration };
     const warnings = [...validated.warnings];
@@ -709,9 +733,31 @@ export class BendrWorker {
     const inChannelKeys = Object.keys(inPipes);
     let initialFrame0Uploaded = false;
     let didPreRender = false;
+    let wroteOutPng = false;
+    let wroteOutSheet = false;
     let contactSheetMeta = null;
     let contactSheetPngBuf = null;
     let timelineResult = null;
+    const outputTargets = {
+      png: outPng,
+      mp4: outMp4,
+      prores: outProres,
+      framesDir: outFrames,
+      exrDir: outExr,
+      contactSheet: outSheet,
+    };
+    const provTarget = !preJob.noProvenance
+      ? (preJob.provenance ? resolveOut(preJob.provenance) : defaultProvenancePath(outputTargets))
+      : null;
+    if (provTarget) {
+      try { fs.unlinkSync(provTarget); } catch (_) {}
+    }
+    if (outFrames) {
+      try { fs.unlinkSync(path.join(outFrames, "provenance.json")); } catch (_) {}
+    }
+    if (outExr) {
+      try { fs.unlinkSync(path.join(outExr, "provenance.json")); } catch (_) {}
+    }
 
     try {
       const wantTimeline = Boolean(outMp4 || outProres || outFrames || outExr);
@@ -761,6 +807,7 @@ export class BendrWorker {
 
         fs.mkdirSync(path.dirname(outPng), { recursive: true });
         fs.writeFileSync(outPng, Buffer.from(pngDataUrl.replace(/^data:image\/png;base64,/, ""), "base64"));
+        wroteOutPng = true;
         didPreRender = true;
       }
 
@@ -781,6 +828,7 @@ export class BendrWorker {
         if (outSheet) {
           fs.mkdirSync(path.dirname(outSheet), { recursive: true });
           fs.writeFileSync(outSheet, contactSheetPngBuf);
+          wroteOutSheet = true;
         }
         contactSheetMeta = {
           path: outSheet,
@@ -898,14 +946,19 @@ export class BendrWorker {
           }
           if (outMp4) { try { fs.unlinkSync(outMp4); } catch (_) {} }
           if (outProres) { try { fs.unlinkSync(outProres); } catch (_) {} }
+          if (wroteOutPng && outPng) { try { fs.unlinkSync(outPng); } catch (_) {} }
+          if (wroteOutSheet && outSheet) { try { fs.unlinkSync(outSheet); } catch (_) {} }
+          if (provTarget) { try { fs.unlinkSync(provTarget); } catch (_) {} }
           if (outFrames) {
+            try { fs.unlinkSync(path.join(outFrames, "provenance.json")); } catch (_) {}
             if (!outFramesExisted) {
               try { fs.rmSync(outFrames, { recursive: true, force: true }); } catch (_) {}
             } else {
-              // Never delete a pre-existing user directory; only remove partial frame_*.png files
+              // Never delete a pre-existing user directory; only remove partial output frame files
+              const frameRx = preJob.outFramesPattern ? sequencePatternToRegex(preJob.outFramesPattern) : /^frame_\d{6}\.png$/;
               try {
                 for (const f of fs.readdirSync(outFrames)) {
-                  if (/^frame_\d{6}\.png$/.test(f)) {
+                  if (frameRx.test(f)) {
                     try { fs.unlinkSync(path.join(outFrames, f)); } catch (_) {}
                   }
                 }
@@ -913,12 +966,14 @@ export class BendrWorker {
             }
           }
           if (outExr) {
+            try { fs.unlinkSync(path.join(outExr, "provenance.json")); } catch (_) {}
             if (!outExrExisted) {
               try { fs.rmSync(outExr, { recursive: true, force: true }); } catch (_) {}
             } else {
+              const exrRx = preJob.outFramesPattern ? sequencePatternToRegex(preJob.outFramesPattern) : /^frame_\d{6}\.exr$/;
               try {
                 for (const f of fs.readdirSync(outExr)) {
-                  if (/^frame_\d{6}\.exr$/.test(f)) {
+                  if (exrRx.test(f)) {
                     try { fs.unlinkSync(path.join(outExr, f)); } catch (_) {}
                   }
                 }
@@ -953,6 +1008,61 @@ export class BendrWorker {
       inputStats[ch] = pipe.stats();
     }
 
+    const hasDiskOutputs = Object.values(outputTargets).some(Boolean);
+    let provInfo = null;
+    if (hasDiskOutputs && provTarget && !preJob.noProvenance) {
+      const inputFiles = {};
+      for (const [ch, pr] of Object.entries(validated.probedChannels || {})) {
+        if (pr && pr.path) inputFiles[`channel_${ch}`] = pr.path;
+      }
+      if (typeof preJob.patch === "string") inputFiles.patch = resolveOut(preJob.patch);
+      if (validated.automateFile) inputFiles.automate = validated.automateFile;
+      if (preJob.fcpxmlCuts) inputFiles.fcpxmlCuts = resolveOut(preJob.fcpxmlCuts);
+      if (preJob.audio) inputFiles.audio = resolveOut(preJob.audio);
+      for (const [ch, spec] of Object.entries(preJob.flowPrime || {})) {
+        if (typeof spec === "string") {
+          inputFiles[`flowPrime_${ch}_prev`] = resolveOut(spec);
+        } else if (spec && typeof spec === "object") {
+          if (spec.prev) inputFiles[`flowPrime_${ch}_prev`] = resolveOut(spec.prev);
+          if (spec.ref) inputFiles[`flowPrime_${ch}_ref`] = resolveOut(spec.ref);
+        }
+      }
+      for (const [tk, tp] of Object.entries(validated.timingAssets || {})) {
+        inputFiles[`timing_${tk}`] = tp;
+      }
+      const provPayload = buildRenderProvenance({
+        repoRoot: ROOT,
+        version: validated.resolved.version,
+        workingSpace: initInfo.workingSpace,
+        float16: Boolean(preJob.float16 && initInfo.float16Active),
+        seed: preJob.seed ?? null,
+        width: preJob.width,
+        height: preJob.height,
+        fps: preJob.fps,
+        duration: preJob.duration,
+        frames: totalFrames,
+        preset: validated.resolved.preset,
+        hdrBoost: preJob.hdrBoost || 0,
+        shutter: validated.resolved.shutter,
+        timing: validated.timingMeta || null,
+        config: {
+          params: preJob.params,
+          stageEnabled: preJob.stageEnabled,
+          neutralBase: preJob.neutralBase,
+          loops: Array.from(preJob.loops).sort(),
+          source: preJob.source || null,
+          text: preJob.text || null,
+          proresProfile: preJob.outProres ? preJob.proresProfile : null,
+          outFramesPattern: preJob.outFramesPattern || null,
+          patchSha256: validated.patchObj ? canonicalObjectSha256(validated.patchObj) : null,
+          automateSha256: validated.autoObj ? canonicalObjectSha256(validated.autoObj) : null,
+        },
+        inputFiles,
+        outputTargets,
+      });
+      provInfo = writeRenderProvenance(provTarget, provPayload);
+    }
+
     const result = {
       ok: true,
       id: preJob.id,
@@ -968,6 +1078,8 @@ export class BendrWorker {
       seed: preJob.seed ?? null,
       flushes: timelineResult && timelineResult.stats ? (timelineResult.stats.flushes || 0) : validated.resolved.flushes,
       shutter: timelineResult && timelineResult.stats ? (timelineResult.stats.shutter || null) : null,
+      timing: validated.timingMeta || null,
+      provenanceSha256: provInfo ? provInfo.sha256 : null,
       elapsedMs,
       fpsEffective: totalFrames > 0 && elapsedMs > 0 ? +((totalFrames * 1000) / elapsedMs).toFixed(2) : null,
       inputs: inputStats,
@@ -978,6 +1090,7 @@ export class BendrWorker {
         framesDir: outFrames,
         exrDir: outExr,
         contactSheet: contactSheetMeta,
+        provenance: provInfo ? provInfo.path : null,
       },
       warnings,
     };
@@ -1171,6 +1284,55 @@ export class BendrWorker {
     this.jobsCompleted++;
 
     const elapsedMs = Date.now() - tStart;
+    const totalFrames = stats.frames || estFrames;
+    const outputTargets = { png: outPng, mp4: outMp4 };
+    const provTarget = !job.noProvenance
+      ? (job.provenance ? resolveOut(job.provenance) : defaultProvenancePath(outputTargets))
+      : null;
+    let provInfo = null;
+    if (provTarget && !job.noProvenance) {
+      const inputFiles = {};
+      for (const ch of ["A", "B", "C", "D"]) {
+        if (job.channels[ch]) inputFiles[`channel_${ch}`] = resolveOut(job.channels[ch]);
+      }
+      if (typeof job.patch === "string") inputFiles.patch = resolveOut(job.patch);
+      if (validated.automateFile) inputFiles.automate = validated.automateFile;
+      if (job.audio) inputFiles.audio = resolveOut(job.audio);
+      for (const [tk, tp] of Object.entries(validated.timingAssets || {})) {
+        inputFiles[`timing_${tk}`] = tp;
+      }
+      const provPayload = buildRenderProvenance({
+        repoRoot: ROOT,
+        version: validated.resolved.version,
+        workingSpace: "srgb8",
+        float16: false,
+        seed: job.seed ?? null,
+        width: job.width,
+        height: job.height,
+        fps: job.fps,
+        duration: job.duration,
+        frames: totalFrames,
+        preset: validated.resolved.preset,
+        hdrBoost: 0,
+        shutter: null,
+        timing: validated.timingMeta || null,
+        config: {
+          params: job.params,
+          stageEnabled: job.stageEnabled,
+          neutralBase: job.neutralBase,
+          loops: Array.from(job.loops).sort(),
+          source: job.source || null,
+          text: job.text || null,
+          legacyWebcodecs: true,
+          patchSha256: validated.patchObj ? canonicalObjectSha256(validated.patchObj) : null,
+          automateSha256: validated.autoObj ? canonicalObjectSha256(validated.autoObj) : null,
+        },
+        inputFiles,
+        outputTargets,
+      });
+      provInfo = writeRenderProvenance(provTarget, provPayload);
+    }
+
     return {
       ok: true,
       id: job.id,
@@ -1180,14 +1342,16 @@ export class BendrWorker {
       height: job.height,
       fps: job.fps,
       duration: job.duration,
-      frames: stats.frames || estFrames,
+      frames: totalFrames,
       float16: false,
       seed: job.seed ?? null,
       flushes: stats.flushes || 0,
+      timing: validated.timingMeta || null,
+      provenanceSha256: provInfo ? provInfo.sha256 : null,
       elapsedMs,
-      fpsEffective: stats.frames && elapsedMs > 0 ? +((stats.frames * 1000) / elapsedMs).toFixed(2) : null,
+      fpsEffective: totalFrames && elapsedMs > 0 ? +((totalFrames * 1000) / elapsedMs).toFixed(2) : null,
       inputs: validated.probedChannels,
-      outputs: { png: outPng, mp4: outMp4, prores: null, framesDir: null, contactSheet: null },
+      outputs: { png: outPng, mp4: outMp4, prores: null, framesDir: null, contactSheet: null, provenance: provInfo ? provInfo.path : null },
       frameLock: stats.channels || {},
       warnings,
     };

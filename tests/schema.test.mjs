@@ -714,4 +714,44 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   assert.ok(shWarn.warnings.some((w) => w.includes("exceeds 360")));
   assert.ok(shWarn.warnings.some((w) => w.includes("linear-hdr")));
   assert.ok(shWarn.warnings.some((w) => w.includes("timeline outputs")));
+
+  // Phase 4 musical timing & provenance CLI flags + capabilities
+  const caps = describeEngine("capabilities").capabilities;
+  assert.equal(caps.musicalTiming, true);
+  assert.equal(caps.provenance, true);
+
+  const provParsed = parseArgs([
+    "node", "cli/bendr-render.js", "--seed", "42", "--provenance", "/tmp/custom_prov.json", "--out-frames", "/tmp/p_out",
+  ]);
+  assert.equal(provParsed.provenance, "/tmp/custom_prov.json");
+  assert.equal(provParsed.noProvenance, false);
+
+  const noProvParsed = parseArgs([
+    "node", "cli/bendr-render.js", "--seed", "42", "--no-provenance", "--png", "/tmp/p.png",
+  ]);
+  assert.equal(noProvParsed.noProvenance, true);
+  assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--seed", "42", "--provenance", "", "--png", "/tmp/p.png"]), /Empty path/);
+  assert.throws(() => normalizeJobSpec({ provenance: ["/tmp/evil.json"] }), /Invalid provenance/);
+  assert.throws(() => normalizeJobSpec({ provenance: "" }), /Invalid provenance/);
+  assert.equal(normalizeJobSpec({ provenance: false }).noProvenance, true);
+
+  const musicalBeats = Array.from({ length: 8 }, (_, i) => ({
+    beat_idx: i, bar_idx: Math.floor(i / 4), beat_in_bar: i % 4, frame: i * 18, time_s: (i * 18) / 24,
+  }));
+  const musicalVal = validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED",
+    fps: 24,
+    duration: 4,
+    seed: 42,
+    automate: {
+      beat_grid: { fps: 24, bpm: 80, total_frames: 150, beats: musicalBeats },
+      sections: { sections: [{ id: "Intro", start_bar: 1 }, { id: "Liftoff", start_bar: 2 }] },
+      __flush_sections: ["Liftoff"],
+      events: [{ key: "A:mosh", anchor: { section: "Liftoff", delta_bars: 0, beat: 1 }, dur_beats: 2, curve: "ahd", peak: 0.7 }],
+    },
+    outFrames: "/tmp/m_out",
+  }), { probe: false });
+  assert.equal(musicalVal.ok, true);
+  assert.equal(musicalVal.resolved.timing.musical, true);
+  assert.deepEqual(musicalVal.resolved.flushTimes, [3]);
 });

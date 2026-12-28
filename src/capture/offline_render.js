@@ -2,6 +2,7 @@
 import { CHANNELS, P } from "../core/params.js";
 import { createPrng, getRuntimeSeed, setRuntimeSeed } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../core/discrete.js";
+import { isMusicalAutomate, compileMusicalAutomate } from "../interchange/timing.js";
 import { state, bumpParams, getDiscreteSwitch, setDiscreteSwitch } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas } from "../gl/context.js";
@@ -41,8 +42,11 @@ export function validateAutomateMap(autoMapIn) {
   if (typeof autoMapIn !== "object" || Array.isArray(autoMapIn)) {
     throw new Error("automate must be an object {key: [[t, val], ...]}");
   }
-  for (const k in autoMapIn) {
-    const pts = autoMapIn[k];
+  const mapToCheck = isMusicalAutomate(autoMapIn)
+    ? compileMusicalAutomate(autoMapIn, { discreteKeys: new Set(Object.keys(CLI_DISCRETE_SPECS)) }).compiled
+    : autoMapIn;
+  for (const k in mapToCheck) {
+    const pts = mapToCheck[k];
     if (k === "__flush") {
       parseFlushEvents(pts);
       continue;
@@ -411,7 +415,14 @@ export async function offlineRender(opts) {
       : "");
 
     const t0 = 1000;
-    const autoMap = opts && opts.automate;
+    const rawAutoMap = opts && opts.automate;
+    const autoMap = (rawAutoMap && isMusicalAutomate(rawAutoMap))
+      ? compileMusicalAutomate(rawAutoMap, {
+        fps,
+        duration: clock.dur,
+        discreteKeys: new Set(Object.keys(CLI_DISCRETE_SPECS)),
+      }).compiled
+      : rawAutoMap;
     const sortedAuto = {};
     const autoTargets = {};
     const sortedDiscrete = {};
@@ -816,7 +827,14 @@ export async function beginRawSession(opts = {}) {
       Math.random = createPrng(renderSeed);
     }
 
-    const autoMap = opts.automate;
+    let autoMap = opts.automate;
+    if (autoMap && isMusicalAutomate(autoMap)) {
+      autoMap = compileMusicalAutomate(autoMap, {
+        fps,
+        duration: clock.dur,
+        discreteKeys: new Set(Object.keys(CLI_DISCRETE_SPECS)),
+      }).compiled;
+    }
     const sortedAuto = {}, autoTargets = {}, autoTargetDesc = {}, sortedDiscrete = {}, discreteInit = {};
     const flushTimes = (autoMap && autoMap.__flush !== undefined) ? parseFlushEvents(autoMap.__flush) : [];
     if (autoMap) {
