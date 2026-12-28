@@ -142,3 +142,27 @@ test("patches: media they need and what they hold", () => {
   assert.equal(BI.isPatch({}), false);
   assert.equal(BI.isPatch({bases:{}}), true);
 });
+
+test("musical timing: BeatGrid, sections, AHD, and declarative automate compiler in bendr-interchange.mjs", () => {
+  const beats = [];
+  for (let i = 0; i < 8; i++) {
+    const fr = i * 18;
+    beats.push({ beat_idx: i, bar_idx: Math.floor(i / 4), beat_in_bar: i % 4, frame: fr, time_s: fr / 24 });
+  }
+  const bg = BI.beatGridFromDict({ fps: 24, bpm: 80, total_frames: 150, beats });
+  assert.equal(BI.resolveMusicalFrame(bg, 1, 2, 0.5).frameInt, 27);
+  assert.equal(BI.beatsToFrames(bg, 1, 1, 2), 36);
+  const secs = { sections: [{ id: "Intro", start_bar: 1 }, { id: "Liftoff", start_bar: 2 }] };
+  assert.equal(BI.resolveSectionFrame(bg, secs, "Liftoff", 0, 2).frameInt, 90);
+  assert.equal(BI.ahdEnvelope(11, 10, 2, 0, 0), 0.5);
+  assert.equal(BI.ahdEnvelope(12, 10, 2, 0, 0), 1.0);
+  const { compiled, meta } = BI.compileMusicalAutomate({
+    beat_grid: { fps: 24, bpm: 80, total_frames: 150, beats },
+    sections: secs,
+    __flush_sections: ["Liftoff"],
+    events: [{ key: "A:mosh", anchor: { section: "Liftoff", delta_bars: 0, beat: 1 }, dur_beats: 2, curve: "ahd", peak: 0.8 }],
+  });
+  assert.equal(meta.musical, true);
+  assert.deepEqual(compiled.__flush, [3]);
+  assert.ok(compiled["A:mosh"].some(([, v]) => Math.abs(v - 0.8) < 1e-6));
+});

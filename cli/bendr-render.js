@@ -15,7 +15,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VALID_CHANNELS, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../src/core/discrete.js";
-import { describeEngine, validateJobSpec, validateAutomateObject } from "./lib/describe.js";
+import { isMusicalAutomate } from "../src/interchange/timing.js";
+import { describeEngine, validateJobSpec, validateAutomateObject, resolveAutomateSpec } from "./lib/describe.js";
 import { BendrWorker, parseParamSpec, parseSweepSpec, normalizeJobSpec } from "./lib/worker.js";
 import { startServeDaemon, validateServeSecurity } from "./lib/server.js";
 import { runFcpExport } from "./lib/fcp_export.js";
@@ -87,6 +88,8 @@ export function usage() {
     "  --out-exr <dir>         Export unbounded 32-bit float OpenEXR sequence (implies --linear-hdr)",
     "  --out-prores <mov>      Export Apple ProRes MOV via RGBA16F pipe (10-bit 422 HQ or 4444)",
     "  --prores-profile <p>    ProRes profile: hq (default, 422 HQ) or 4444 (4444 with alpha)",
+    "  --provenance <file>     Explicit output path for deterministic provenance.json sidecar",
+    "  --no-provenance         Disable automatic provenance.json sidecar emission",
     "  --contact-sheet <png>   Render labeled multi-tile lookdev contact sheet PNG",
     "  --sheet-frames <N>      Number of timeline tiles for --contact-sheet (default: 6)",
     "  --sheet-times <list>    Explicit comma-separated timestamps for --contact-sheet (e.g. 0,1.5,3)",
@@ -109,11 +112,14 @@ export function usage() {
   ].join("\n");
 }
 
-export function validateAutomate(autoObj) {
+export function validateAutomate(autoObj, baseDir = process.cwd()) {
   if (!autoObj || typeof autoObj !== "object" || Array.isArray(autoObj)) {
     throw new Error("Automation file must be a JSON object {key: [[t, val], ...]}");
   }
-  for (const [k, pts] of Object.entries(autoObj)) {
+  const obj = isMusicalAutomate(autoObj)
+    ? resolveAutomateSpec(autoObj, { baseDir }).autoObj
+    : autoObj;
+  for (const [k, pts] of Object.entries(obj)) {
     if (k === "__flush") {
       parseFlushEvents(pts);
       continue;
@@ -153,6 +159,7 @@ export function parseArgs(argv) {
     strict: false, float16: false, linearHdr: false, hdrBoost: 0, proresProfile: "hq", timeout: 0,
     shutterAngle: 0, shutterSweep: 0, shutterSubframes: 0, pxPerSample: 0.35,
     shutterNMin: 4, shutterNMax: 64, shutterRamp: null, shutterStrict: false,
+    provenance: null, noProvenance: false,
     flowPrime: {},
     json: false, dryRun: false, describe: null,
     batch: null, continueOnError: false,
@@ -162,7 +169,7 @@ export function parseArgs(argv) {
   };
 
   const boolFlags = new Set([
-    "--strict", "--float16", "--linear-hdr", "--shutter-strict", "--json", "--dry-run", "--continue-on-error",
+    "--strict", "--float16", "--linear-hdr", "--shutter-strict", "--no-provenance", "--json", "--dry-run", "--continue-on-error",
     "--serve", "--allow-remote", "--legacy-webcodecs",
   ]);
   const valueFlags = new Set([
@@ -173,6 +180,7 @@ export function parseArgs(argv) {
     "--hdr-boost", "--shutter-angle", "--shutter-sweep", "--shutter-subframes",
     "--px-per-sample", "--shutter-n-min", "--shutter-n-max", "--shutter-ramp", "--flow-prime",
     "--out", "--png", "--png-at", "--out-frames", "--out-exr", "--out-prores", "--prores-profile",
+    "--provenance",
     "--export-fcp-moef", "--export-fcpxml-rig", "--fcp-name",
     "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
     "--sweep", "--sweep-presets",
@@ -200,6 +208,7 @@ export function parseArgs(argv) {
       else if (k === "--float16") args.float16 = true;
       else if (k === "--linear-hdr") { args.linearHdr = true; args.float16 = true; }
       else if (k === "--shutter-strict") args.shutterStrict = true;
+      else if (k === "--no-provenance") args.noProvenance = true;
       else if (k === "--json") args.json = true;
       else if (k === "--dry-run") args.dryRun = true;
       else if (k === "--continue-on-error") args.continueOnError = true;
@@ -294,7 +303,11 @@ export function parseArgs(argv) {
       const p = v.toLowerCase();
       if (p !== "hq" && p !== "4444") throw new Error(`Invalid --prores-profile "${v}" (expected hq or 4444)`);
       args.proresProfile = p;
-    } else if (k === "--export-fcp-moef") args.exportFcpMoef = v;
+    } else if (k === "--provenance") {
+      if (!v || !v.trim()) throw new Error("Empty path for --provenance");
+      args.provenance = v;
+    }
+    else if (k === "--export-fcp-moef") args.exportFcpMoef = v;
     else if (k === "--export-fcpxml-rig") args.exportFcpxmlRig = v;
     else if (k === "--fcp-name") args.fcpName = v;
     else if (k === "--contact-sheet") args.contactSheet = v;
@@ -400,6 +413,7 @@ function printHumanResult(res, log) {
   if (res.outputs.framesDir) log(`Frames saved (${res.float16 ? "16-bit" : "8-bit"} PNG x${res.frames}):`, res.outputs.framesDir);
   if (res.outputs.exrDir) log(`EXR saved (32-bit float linear x${res.frames}):`, res.outputs.exrDir);
   if (res.outputs.prores) log(`ProRes saved (RGBA16F=${res.float16}, ${res.frames}f):`, res.outputs.prores);
+  if (res.outputs.provenance) log("Provenance saved:", res.outputs.provenance);
 }
 
 export async function runCli(argv = process.argv) {

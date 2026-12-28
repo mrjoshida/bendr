@@ -19,6 +19,13 @@ import {
   HASH_FULL_LIMIT, HASH_SLICE, contentHash, mediaKindOf, mediaRefNormalize,
   isPatch, patchMedia, describePatch,
 } from "./media_hash.js";
+import {
+  AUTOMATE_META_KEYS, MUSICAL_AUTOMATE_TRIGGER_KEYS, roundHalfToEven,
+  beatGridFromDict, resolveMusicalFrame, frameToMusicalPos, indexSections,
+  resolveSectionFrame, beatsToFrames, resolveVocalCue, ahdEnvelope,
+  nearest, prevBefore, nextAfter, frameToS, sToFrame,
+  isMusicalAutomate, compileMusicalAutomate,
+} from "./timing.js";
 
 export const FORMAT = {
   patch: 5,
@@ -40,6 +47,11 @@ export const BENDR_INTERCHANGE = {
   SOURCE_KINDS, sourceNormalize, sourceKey,
   HASH_FULL_LIMIT, HASH_SLICE, contentHash, mediaKindOf, mediaRefNormalize,
   isPatch, patchMedia, describePatch,
+  AUTOMATE_META_KEYS, MUSICAL_AUTOMATE_TRIGGER_KEYS, roundHalfToEven,
+  beatGridFromDict, resolveMusicalFrame, frameToMusicalPos, indexSections,
+  resolveSectionFrame, beatsToFrames, resolveVocalCue, ahdEnvelope,
+  nearest, prevBefore, nextAfter, frameToS, sToFrame,
+  isMusicalAutomate, compileMusicalAutomate,
 };
 
 export default BENDR_INTERCHANGE;

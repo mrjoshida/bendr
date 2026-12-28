@@ -6,7 +6,7 @@ import { BENDR_VERSION } from "../../src/core/version.js";
 import { P } from "../../src/core/params.js";
 import { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../../src/core/discrete.js";
 import { PRESETS } from "../../src/presets/builtins.js";
-import { matchPreset, validateAutomateObject } from "./describe.js";
+import { matchPreset, resolveAutomateSpec, validateAutomateObject } from "./describe.js";
 import { probeMedia } from "./media_pipe.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -281,16 +281,12 @@ export function resolveBendrStateForFcp(job, opts = {}) {
   const unmappedAutomationKeys = [];
   let flushEvents = [];
   if (job.automate) {
-    let autoObj = null;
-    if (typeof job.automate === "string") {
-      const ap = resolveFile(job.automate);
-      if (!fs.existsSync(ap)) throw new Error(`File not found for --automate: ${job.automate}`);
-      autoObj = JSON.parse(fs.readFileSync(ap, "utf8"));
-    } else if (typeof job.automate === "object" && !Array.isArray(job.automate)) {
-      autoObj = job.automate;
-    } else {
-      throw new Error("Invalid automate specification (expected file path or JSON object)");
-    }
+    const resolvedAuto = resolveAutomateSpec(job.automate, {
+      baseDir,
+      fps: Number(job.fps) > 0 ? Number(job.fps) : 30,
+      assertAllowedPath: opts.assertAllowedPath || null,
+    });
+    const autoObj = resolvedAuto.autoObj;
     warnings.push(...validateAutomateObject(autoObj));
     for (const [k, pts] of Object.entries(autoObj)) {
       if (k === "__flush") {
