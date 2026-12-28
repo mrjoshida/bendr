@@ -53,6 +53,16 @@ export function sha256File(filePath) {
 
 export function getBendrCommit(repoRoot) {
   const root = path.resolve(repoRoot);
+  const gitPath = path.join(root, ".git");
+  const pinPath = path.join(root, "PIN.json");
+  if (!fs.existsSync(gitPath) && fs.existsSync(pinPath)) {
+    try {
+      const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+      if (pin && typeof pin.commit === "string" && pin.commit.trim()) {
+        return { commit: pin.commit.trim(), dirty: false };
+      }
+    } catch (_) {}
+  }
   let commit = "unknown";
   let dirty = false;
   if (_commitCache.has(root)) commit = _commitCache.get(root);

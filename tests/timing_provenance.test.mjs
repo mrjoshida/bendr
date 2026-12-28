@@ -28,6 +28,7 @@ import {
 } from "../src/interchange/timing.js";
 import {
   PROVENANCE_VERSION,
+  getBendrCommit,
   verifyRenderProvenance,
   sha256File,
 } from "../cli/lib/provenance.js";
@@ -417,6 +418,22 @@ test("compileMusicalAutomate edge cases: fps !== bg.fps, AHD corners, vocal anch
   assert.ok(sat.some(([t, v]) => Math.abs(t - 1.0) < 1e-6 && Math.abs(v - 1.4) < 1e-5));
   assert.equal(sat[sat.length - 1][1], 1.0);
   assert.ok(sat[sat.length - 1][0] > 2.0);
+});
+
+test("getBendrCommit reads PIN.json when .git is absent in vendored subset", () => {
+  const tmpPinDir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-pin-commit-"));
+  try {
+    fs.writeFileSync(path.join(tmpPinDir, "PIN.json"), JSON.stringify({
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      branch: "main",
+    }));
+    assert.deepEqual(getBendrCommit(tmpPinDir), {
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      dirty: false,
+    });
+  } finally {
+    fs.rmSync(tmpPinDir, { recursive: true, force: true });
+  }
 });
 
 test("CLI musical --automate + bit-identical provenance.json across runs + fail-closed verifier + --no-provenance", {

@@ -1,6 +1,6 @@
 {
   "name": "bendr",
-  "version": "39.0.0",
+  "version": "40.0.0",
   "private": true,
   "type": "module",
   "description": "Circuit-bent browser and headless WebGL2 video processor",

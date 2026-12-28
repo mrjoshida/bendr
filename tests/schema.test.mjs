@@ -13,7 +13,7 @@ test("src/core/params.js & dist/params_schema.json expose valid schema", async (
   const { DISCRETE_SWITCHES, CLI_DISCRETE_SPECS } = await import("../src/core/discrete.js");
   const { PRESETS } = await import("../src/presets/builtins.js");
 
-  assert.equal(BENDR_VERSION, "v39.0");
+  assert.equal(BENDR_VERSION, "v40.0");
   assert.ok(SECTIONS.length >= 25);
   assert.equal(PLIST.length, PDEF.length);
   assert.equal(CLIST.length + MLIST.length, PLIST.length);

@@ -358,7 +358,7 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     // 1. /health (unauthenticated)
     const health = await (await fetch(`${base}/health`)).json();
     assert.equal(health.ok, true);
-    assert.equal(health.version, "v39.0");
+    assert.equal(health.version, "v40.0");
 
     // 2. Auth enforcement on /describe (including multi-byte UTF-8 token -> 401, never 500)
     const unauth = await fetch(`${base}/describe?filter=param=grain`);

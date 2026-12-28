@@ -1,5 +1,5 @@
 {
-  "version": "v39.0",
+  "version": "v40.0",
   "schemaVersion": 1,
   "groupUUID": "B4C2D1E0-4567-4890-ABCD-EF0123456789",
   "signalOrder": [
@@ -28,7 +28,7 @@
     "plugins": 7,
     "fcpTotalParams": 199,
     "mappedBendrKeys": 188,
-    "unmappedBendrKeys": 368
+    "unmappedBendrKeys": 384
   },
   "plugins": {
     "BENDR VHS": {
@@ -7390,6 +7390,12 @@
       "bendrSection": "feedback",
       "reason": "statefulHeadlessOnly"
     },
+    "sigModel": {
+      "bendrKey": "sigModel",
+      "bendrKind": "param",
+      "bendrSection": "signal",
+      "reason": "noNativePlugin"
+    },
     "stillNoise": {
       "bendrKey": "stillNoise",
       "bendrKind": "param",
@@ -7398,6 +7404,18 @@
     },
     "shuttleNz": {
       "bendrKey": "shuttleNz",
+      "bendrKind": "param",
+      "bendrSection": "vhs",
+      "reason": "noNativePlugin"
+    },
+    "tapeWear": {
+      "bendrKey": "tapeWear",
+      "bendrKind": "param",
+      "bendrSection": "vhs",
+      "reason": "noNativePlugin"
+    },
+    "rippleBurst": {
+      "bendrKey": "rippleBurst",
       "bendrKind": "param",
       "bendrSection": "vhs",
       "reason": "noNativePlugin"
@@ -7528,6 +7546,60 @@
       "bendrSection": "crt",
       "reason": "noNativePlugin"
     },
+    "filmStock": {
+      "bendrKey": "filmStock",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "filmHdrBoost": {
+      "bendrKey": "filmHdrBoost",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "filmMtf": {
+      "bendrKey": "filmMtf",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "filmHalation": {
+      "bendrKey": "filmHalation",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "tubeLagModel": {
+      "bendrKey": "tubeLagModel",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "crtDynConv": {
+      "bendrKey": "crtDynConv",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "lensPsfModel": {
+      "bendrKey": "lensPsfModel",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "cocPx": {
+      "bendrKey": "cocPx",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
+    "glareVeil": {
+      "bendrKey": "glareVeil",
+      "bendrKind": "param",
+      "bendrSection": "crt",
+      "reason": "noNativePlugin"
+    },
     "letterbox": {
       "bendrKey": "letterbox",
       "bendrKind": "param",
@@ -7560,6 +7632,30 @@
     },
     "lensDist": {
       "bendrKey": "lensDist",
+      "bendrKind": "param",
+      "bendrSection": "overlay",
+      "reason": "noNativePlugin"
+    },
+    "leakModel": {
+      "bendrKey": "leakModel",
+      "bendrKind": "param",
+      "bendrSection": "overlay",
+      "reason": "noNativePlugin"
+    },
+    "leakSide": {
+      "bendrKey": "leakSide",
+      "bendrKind": "param",
+      "bendrSection": "overlay",
+      "reason": "noNativePlugin"
+    },
+    "leakPhase": {
+      "bendrKey": "leakPhase",
+      "bendrKind": "param",
+      "bendrSection": "overlay",
+      "reason": "noNativePlugin"
+    },
+    "leakPerfs": {
+      "bendrKey": "leakPerfs",
       "bendrKind": "param",
       "bendrSection": "overlay",
       "reason": "noNativePlugin"
