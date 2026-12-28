@@ -105,6 +105,17 @@ export function initGLContext(canvasEl, shaders) {
     GRADE: mp("FS_GRADE"),
     UNPACK16: mp("FS_UNPACK16"),
     UNPACK_F32P: mp("FS_UNPACK_F32P"),
+    GAUSS1D: mp("FS_GAUSS1D"),
+    FILM_LIN_HDR: mp("FS_FILM_LIN_HDR"),
+    FILM_MTF: mp("FS_FILM_MTF"),
+    FILM_EXCITE: mp("FS_FILM_EXCITE"),
+    FILM_GRAIN_GEN: mp("FS_FILM_GRAIN_GEN"),
+    FILM_GRAIN_BLUR: mp("FS_FILM_GRAIN_BLUR"),
+    FILM_FINAL: mp("FS_FILM_FINAL"),
+    TAPE: mp("FS_TAPE"),
+    DISC_PSF: mp("FS_DISC_PSF"),
+    PSF_MIX: mp("FS_PSF_MIX"),
+    LEAK: mp("FS_LEAK"),
   };
   try {
     checkPrograms(gl);

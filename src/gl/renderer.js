@@ -13,6 +13,11 @@ import { setParamUniforms, drawQuad } from "./uniforms.js";
 import { setSyncSeed, getSyncSeed, updateSyncModel, resetSyncState } from "./sync_model.js";
 import { guardEdgeFor, gradePass } from "./grade_pass.js";
 import { getRawTex, isRawLinear } from "./raw_input.js";
+import { runTapePass } from "./tape_pass.js";
+import { runDiscPsfPass, runPsfMixPass, runGlarePass } from "./lens_pass.js";
+import { runLeakPass } from "./exposure_pass.js";
+import { runFilmPass } from "./film_pass.js";
+import { DEFAULT_TUBE_RHO, crtParamsFromStrength } from "./lens_model.js";
 
 const FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
 const LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -49,6 +54,21 @@ let mdAvg = 0.02, motionPeak = 0.05, cutV = 0;
 let osdCanvas = null, osdCtx = null, osdTex = null;
 let osdBlink = 0, osdPrevNow = -1;
 let headlessPaused = false;
+let crtOverrides = null;
+
+export function setCrtOverrides(ov) {
+  crtOverrides = ov ? { ...ov } : null;
+}
+
+export function getCrtOverrides() {
+  return crtOverrides;
+}
+
+export function resetTubeLagState() {
+  targets.persistInitialized = false;
+  if (targets.persistA) clearRT(targets.persistA);
+  if (targets.persistB) clearRT(targets.persistB);
+}
 
 export function setHeadlessPaused(on) {
   headlessPaused = Boolean(on);
@@ -378,7 +398,10 @@ function runStage(id, inTex, dstRT, now, ch) {
     runPass(progs.DCT, inTex, tmp.fbo, state.procW, state.procH, (pr) => gl.uniform1f(U(pr, "u_axis"), 0), ch);
     return runPass(progs.DCT, tmp.tex, dstRT.fbo, state.procW, state.procH, (pr) => gl.uniform1f(U(pr, "u_axis"), 1), ch);
   }
-  if (id === "sig") return runPass(progs.SIG, inTex, dstRT.fbo, state.procW, state.procH, (pr) => sigExtras(pr, now, ch), ch);
+  if (id === "sig") {
+    if (getCur("sigModel", ch) >= 0.5) return runTapePass(inTex, dstRT, now, ch);
+    return runPass(progs.SIG, inTex, dstRT.fbo, state.procW, state.procH, (pr) => sigExtras(pr, now, ch), ch);
+  }
   if (id === "col") return runPass(progs.COL, inTex, dstRT.fbo, state.procW, state.procH, (pr) => colExtras(pr, now, ch), ch);
   if (id === "glitch") return runPass(progs.GLITCH, inTex, dstRT.fbo, state.procW, state.procH, (pr) => { gl.uniform1f(U(pr, "u_time"), now); }, ch);
   if (id === "lab") {
@@ -890,10 +913,89 @@ export function renderFrame(now, dt) {
     if (!targets.out16) targets.out16 = makeRT(canvas.width, canvas.height, true);
   }
   const activeOut16 = (useOut16 && targets.out16) ? targets.out16 : null;
-  const wantPersist = mCur.phosphor > 0.003;
+
+  let curIsLinear = state.workingSpace === "linear16f";
+  let filmDone = false;
+  const useTubeLag = mCur.tubeLagModel >= 0.5;
+  let crtP = crtParamsFromStrength(mCur.crtDynConv || 0, canvas.width);
+  if (useTubeLag && !(mCur.crtDynConv > 0.001) && !(crtOverrides && crtOverrides.rho_rgb)) {
+    crtP = {
+      ...crtP,
+      rho_rgb: DEFAULT_TUBE_RHO.map((r) => (mCur.phosphor > 0.003 ? r * mCur.phosphor : r)),
+    };
+  }
+  if (mCur.crtDynConv > 0.001 && !useTubeLag && (!crtOverrides || crtOverrides.halo === undefined)) {
+    crtP = { ...crtP, halo: 0 };
+  }
+  if (crtOverrides) {
+    crtP = { ...crtP, ...crtOverrides };
+  }
+
+  if (useTubeLag) {
+    ensureShared("persistA");
+    ensureShared("persistB");
+    if (targets.persistA && targets.persistB) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
+      gl.viewport(0, 0, state.procW, state.procH);
+      gl.useProgram(progs.PHOS.prog);
+      gl.uniform2f(U(progs.PHOS, "u_res"), state.procW, state.procH);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, outTex);
+      gl.uniform1i(U(progs.PHOS, "u_cur"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
+      gl.uniform1i(U(progs.PHOS, "u_prev"), 1);
+      setParamUniforms(progs.PHOS, "A");
+      gl.uniform1f(U(progs.PHOS, "u_tubeLagModel"), 1);
+      gl.uniform1f(U(progs.PHOS, "u_linearInput"), curIsLinear ? 1 : 0);
+      gl.uniform1f(U(progs.PHOS, "u_tubeInit"), targets.persistInitialized ? 0 : 1);
+      gl.uniform3f(U(progs.PHOS, "u_rhoRgb"), crtP.rho_rgb[0], crtP.rho_rgb[1], crtP.rho_rgb[2]);
+      drawQuad();
+      const t = targets.persistA;
+      targets.persistA = targets.persistB;
+      targets.persistB = t;
+      targets.persistInitialized = true;
+      outTex = targets.persistA.tex;
+      curIsLinear = true;
+    }
+  }
+
+  if (mCur.lensPsfModel >= 0.5) {
+    const discRes = runDiscPsfPass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outDelinearize: false });
+    if (discRes) { outTex = discRes.tex; curIsLinear = true; }
+    const glareRes = runGlarePass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outDelinearize: false });
+    if (glareRes) { outTex = glareRes.tex; curIsLinear = true; }
+  }
+
+  if (mCur.leakModel >= 0.5) {
+    const leakRes = runLeakPass(outTex, state.procW, state.procH, now, { isLinear: curIsLinear, outDelinearize: false });
+    if (leakRes) { outTex = leakRes.tex; curIsLinear = true; }
+  }
+
+  const wantRawLinearOut = state.workingSpace === "linear16f" && !state.linearOdt;
+  const filmRes = runFilmPass(outTex, state.procW, state.procH, { isLinear: curIsLinear, outLinear: wantRawLinearOut });
+  if (filmRes) {
+    outTex = filmRes.tex;
+    curIsLinear = wantRawLinearOut;
+    filmDone = !wantRawLinearOut;
+  }
+
+  const wantPersist = !useTubeLag && mCur.phosphor > 0.003;
   if (wantPersist) { ensureShared("persistA"); ensureShared("persistB"); }
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, activeOut16 ? activeOut16.fbo : null);
+  const wantCrtHalo = !filmDone && !wantRawLinearOut && crtP.halo > 1e-4 && crtP.halo_sigma_px > 1e-4;
+  let crtTargetFbo = activeOut16 ? activeOut16.fbo : null;
+  if (!activeOut16 && wantCrtHalo) {
+    const wantF16 = hasFloatRT();
+    if (targets.crtHaloRT && (targets.crtHaloRT.w !== canvas.width || targets.crtHaloRT.h !== canvas.height || targets.crtHaloRT.float16 !== wantF16)) {
+      freeRT(targets.crtHaloRT);
+      targets.crtHaloRT = null;
+    }
+    if (!targets.crtHaloRT) targets.crtHaloRT = makeRT(canvas.width, canvas.height, wantF16);
+    if (targets.crtHaloRT) crtTargetFbo = targets.crtHaloRT.fbo;
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, crtTargetFbo);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.useProgram(progs.CRT.prog);
   gl.uniform2f(U(progs.CRT, "u_res"), canvas.width, canvas.height);
@@ -919,7 +1021,37 @@ export function renderFrame(now, dt) {
   gl.uniform1f(U(progs.CRT, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
   gl.uniform1f(U(progs.CRT, "u_linearOdt"), state.linearOdt ? 1 : 0);
   setParamUniforms(progs.CRT, "A");
+  const hasConv = (mCur.crtDynConv > 0.001) || Boolean(crtOverrides && (crtOverrides.static_px || crtOverrides.dynamic_px));
+  const physActive = useTubeLag || mCur.lensPsfModel >= 0.5 || mCur.leakModel >= 0.5
+    || filmDone || hasConv || CHANNELS.some((c) => state.liveNow[c] && getCur("sigModel", c) >= 0.5);
+  gl.uniform1f(U(progs.CRT, "u_crtDynConv"), hasConv ? Math.max(mCur.crtDynConv || 0, 1.0) : 0.0);
+  gl.uniform1f(U(progs.CRT, "u_filmDone"), filmDone ? 1 : 0);
+  gl.uniform1f(U(progs.CRT, "u_texIsLinear"), curIsLinear ? 1 : 0);
+  gl.uniform1f(U(progs.CRT, "u_physActive"), physActive ? 1 : 0);
+  gl.uniform2f(U(progs.CRT, "u_crtStaticR"), crtP.static_px[0][0], crtP.static_px[0][1]);
+  gl.uniform2f(U(progs.CRT, "u_crtStaticB"), crtP.static_px[2][0], crtP.static_px[2][1]);
+  gl.uniform2f(U(progs.CRT, "u_crtDynR"), crtP.dynamic_px[0][0], crtP.dynamic_px[0][1]);
+  gl.uniform2f(U(progs.CRT, "u_crtDynB"), crtP.dynamic_px[2][0], crtP.dynamic_px[2][1]);
   drawQuad();
+
+  if (wantCrtHalo) {
+    const srcHalo = activeOut16 || targets.crtHaloRT;
+    if (srcHalo) {
+      const haloRes = runPsfMixPass(
+        srcHalo.tex, canvas.width, canvas.height,
+        [[1.0 - crtP.halo, 0.0], [crtP.halo, crtP.halo_sigma_px]],
+        { isLinear: false, outDelinearize: true },
+      );
+      if (haloRes) {
+        const dstFbo = activeOut16 ? activeOut16.fbo : null;
+        runPass(progs.COPY, haloRes.tex, dstFbo, canvas.width, canvas.height, null, "A");
+      } else if (!activeOut16) {
+        runPass(progs.COPY, srcHalo.tex, null, canvas.width, canvas.height, null, "A");
+      }
+    } else if (!activeOut16) {
+      runPass(progs.COPY, outTex, null, canvas.width, canvas.height, null, "A");
+    }
+  }
 
   const moshActive = mCur.moshAmt >= 0.003;
   if (!sw.moshRecycle) {
@@ -933,6 +1065,7 @@ export function renderFrame(now, dt) {
   }
 
   if (wantPersist) {
+    targets.persistInitialized = false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, targets.persistB.fbo);
     gl.viewport(0, 0, state.procW, state.procH);
     gl.useProgram(progs.PHOS.prog);
@@ -944,6 +1077,7 @@ export function renderFrame(now, dt) {
     gl.bindTexture(gl.TEXTURE_2D, targets.persistA.tex);
     gl.uniform1i(U(progs.PHOS, "u_prev"), 1);
     setParamUniforms(progs.PHOS, "A");
+    gl.uniform1f(U(progs.PHOS, "u_tubeLagModel"), 0);
     drawQuad();
     const t = targets.persistA;
     targets.persistA = targets.persistB;
@@ -952,6 +1086,20 @@ export function renderFrame(now, dt) {
 
   if (sw.rescanMode) {
     gl.useProgram(progs.CRT.prog);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, targets.persistA ? targets.persistA.tex : targets.blackTex);
+    gl.uniform1i(U(progs.CRT, "u_persist"), 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, osdTex);
+    gl.uniform1i(U(progs.CRT, "u_osd"), 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, targets.dispTex);
+    gl.uniform1i(U(progs.CRT, "u_probeT"), 3);
+    gl.uniform1f(U(progs.CRT, "u_filmDone"), 0);
+    gl.uniform1f(U(progs.CRT, "u_texIsLinear"), state.workingSpace === "linear16f" ? 1 : 0);
+    gl.uniform1f(U(progs.CRT, "u_crtDynConv"), 0);
+    gl.uniform1f(U(progs.CRT, "u_hasPersist"), 0);
+    gl.uniform1f(U(progs.CRT, "u_physActive"), 0);
     for (const ch of CHANNELS) {
       if (!state.liveNow[ch] || !targets.chanRT[ch].allocated) continue;
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets.chanRT[ch].crt.fbo);
