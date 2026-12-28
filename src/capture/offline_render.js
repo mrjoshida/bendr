@@ -1,6 +1,6 @@
 /* Offline WebCodecs MP4 renderer (deterministic stepping, multi-channel seek lock, take preroll, automation). */
 import { CHANNELS, P } from "../core/params.js";
-import { createPrng } from "../core/prng.js";
+import { createPrng, getRuntimeSeed, setRuntimeSeed } from "../core/prng.js";
 import { CLI_DISCRETE_SPECS, parseDiscreteValue, parseFlushEvents } from "../core/discrete.js";
 import { state, bumpParams, getDiscreteSwitch, setDiscreteSwitch } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
@@ -295,6 +295,7 @@ export async function offlineRender(opts) {
   const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
   const nativeRandom = Math.random;
   const prevSyncSeed = getSyncSeed();
+  const prevRuntimeSeed = getRuntimeSeed();
   const explicitSeed = opts.seed !== undefined && opts.seed !== null;
   const hasSeed = explicitSeed || prevSyncSeed !== null || Boolean(clock.take);
   const renderSeed = explicitSeed ? opts.seed : (prevSyncSeed !== null ? prevSyncSeed : 1);
@@ -304,7 +305,10 @@ export async function offlineRender(opts) {
     perfRec.loop = false;
     perfRec.mode = "play";
   }
-  if (hasSeed) Math.random = createPrng(renderSeed);
+  if (hasSeed) {
+    setRuntimeSeed(renderSeed);
+    Math.random = createPrng(renderSeed);
+  }
 
   const oldW = canvas.width, oldH = canvas.height;
   canvas.width = W;
@@ -531,7 +535,10 @@ export async function offlineRender(opts) {
     } else if (opts.resetEngine || explicitSeed) {
       engineReset();
       setSyncSeed(renderSeed);
-      Math.random = createPrng(renderSeed);
+      if (hasSeed) {
+        setRuntimeSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
+      }
     }
 
     for (let i = 0; i < total && !renderCancel; i++) {
@@ -629,6 +636,7 @@ export async function offlineRender(opts) {
     resetFrameClock();
     Math.random = nativeRandom;
     setSyncSeed(prevSyncSeed);
+    setRuntimeSeed(prevRuntimeSeed);
     if (takeWas) {
       perfRec.loop = takeWas.loop;
       perfRec.mode = "off";
@@ -688,6 +696,7 @@ export async function beginRawSession(opts = {}) {
   const savedFrameNo = state.frameNo;
   const nativeRandom = Math.random;
   const prevSyncSeed = getSyncSeed();
+  const prevRuntimeSeed = getRuntimeSeed();
   const takeWas = clock.take ? { loop: perfRec.loop, mode: perfRec.mode } : null;
   const wasPlaying = {};
   const savedAuto = [], savedDiscrete = [];
@@ -707,6 +716,7 @@ export async function beginRawSession(opts = {}) {
     resetFrameClock();
     Math.random = nativeRandom;
     setSyncSeed(prevSyncSeed);
+    setRuntimeSeed(prevRuntimeSeed);
     if (takeWas) {
       perfRec.loop = takeWas.loop;
       perfRec.mode = "off";
@@ -797,7 +807,10 @@ export async function beginRawSession(opts = {}) {
       perfRec.loop = false;
       perfRec.mode = "play";
     }
-    if (hasSeed) Math.random = createPrng(renderSeed);
+    if (hasSeed) {
+      setRuntimeSeed(renderSeed);
+      Math.random = createPrng(renderSeed);
+    }
 
     const autoMap = opts.automate;
     const sortedAuto = {}, autoTargets = {}, sortedDiscrete = {}, discreteInit = {};
@@ -894,7 +907,10 @@ export async function beginRawSession(opts = {}) {
     } else if (opts.resetEngine || explicitSeed) {
       engineReset();
       setSyncSeed(renderSeed);
-      Math.random = createPrng(renderSeed);
+      if (hasSeed) {
+        setRuntimeSeed(renderSeed);
+        Math.random = createPrng(renderSeed);
+      }
     }
 
     rawSession = s;
@@ -905,7 +921,7 @@ export async function beginRawSession(opts = {}) {
   }
 }
 
-export async function stepRawSession(i) {
+export async function stepRawSession(i, preRenderFn = null) {
   const s = rawSession;
   if (!s) throw new Error("No active raw render session");
   const t = i / s.fps;
@@ -946,6 +962,7 @@ export async function stepRawSession(i) {
     flushCutBoundary();
     s.flushCount++;
   }
+  if (typeof preRenderFn === "function") await preRenderFn(i, didFlush);
 
   await s.seekChannels(t, s.clock.take ? s.clock.start + t : t, i);
   renderFrame(s.t0 + t, 1 / s.fps);

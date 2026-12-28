@@ -385,5 +385,11 @@ export function initTargets() {
   targets.dispTex = dispTex;
 
   hooks.setProcRes = setProcRes;
+  hooks.enableFloat16 = () => {
+    if (getGL() && hasFloatRT() && !state.floatRT) {
+      state.floatRT = true;
+      allocRTs();
+    }
+  };
   setProcRes(state.procRes, state.procAR);
 }

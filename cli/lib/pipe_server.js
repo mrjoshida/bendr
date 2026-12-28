@@ -211,6 +211,28 @@ export class PipeServer {
         return;
       }
 
+      if (dir === "prime" && req.method === "GET" && parts.length === 5) {
+        const ch = parts[3];
+        const slot = parts[4];
+        if (!job.onPrimeFrame) {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("No flowPrime handler for job");
+          return;
+        }
+        const buf = await job.onPrimeFrame(ch, slot);
+        if (!buf) {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("Missing flowPrime slot");
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": buf.length,
+        });
+        res.end(buf);
+        return;
+      }
+
       if (dir === "out" && req.method === "POST" && parts.length === 4) {
         if (!/^\d+$/.test(parts[3])) {
           res.writeHead(400, { "Content-Type": "text/plain" });

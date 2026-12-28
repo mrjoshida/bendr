@@ -1,7 +1,7 @@
 /* Headless automation bridge (window.__bendr) and structured test inspection surface (_test). */
 import BI from "../interchange/index.js";
 import { CHANNELS, P, CLIST, MLIST } from "../core/params.js";
-import { createPrng } from "../core/prng.js";
+import { createPrng, setRuntimeSeed, resetRuntimeRng } from "../core/prng.js";
 import { CHAIN_STAGES, DISCRETE_SWITCHES, CLI_DISCRETE_SPECS, parseDiscreteValue } from "../core/discrete.js";
 import { state, bumpParams, setDiscreteSwitch, getCur } from "../core/state.js";
 import { hooks, NOOP } from "../core/hooks.js";
@@ -10,7 +10,7 @@ import { targets, allocRTs, ensureChanRT, clearRT, flushBuffers, setProcRes, mak
 import { setSyncSeed, getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { guardEdgeFor, setGradePalette, setFrameGuard } from "../gl/grade_pass.js";
 import { renderFrame, runPass, setHeadlessPaused, resetOsdState } from "../gl/renderer.js";
-import { uploadRawFrame, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
+import { uploadRawFrame, uploadRawToRT, clearRawInput, clearAllRawInputs } from "../gl/raw_input.js";
 import { audioCfg, audioState } from "../audio/engine.js";
 import { stemsState } from "../audio/stems.js";
 import { modState, defaultMods, mkLfo, mkMacro, modById, rebuildMODSRC } from "../audio/mod_engine.js";
@@ -43,10 +43,36 @@ function bytesToBase64(u8) {
 }
 
 let _readF32 = null;
+let _readF32Flip = null;
 let _readU16 = null;
 let _readU8 = null;
 let _readU8Flip = null;
 let _seededRng = null;
+
+function readFrameF32Bytes(flipY = false) {
+  const gl = getGL();
+  const canvas = getCanvas();
+  if (!gl || !canvas) throw new Error("WebGL2 context not initialized");
+  const rt = (state.floatRT && targets.finalOut16) ? targets.finalOut16 : null;
+  if (!rt) throw new Error("readFrameF32 requires float16 RGBA16F render targets");
+  const w = rt.w;
+  const h = rt.h;
+  const n = w * h * 4;
+  if (!_readF32 || _readF32.length !== n) _readF32 = new Float32Array(n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, _readF32);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (!flipY) {
+    return { width: w, height: h, float32: true, bytes: new Uint8Array(_readF32.buffer, 0, n * 4) };
+  }
+  if (!_readF32Flip || _readF32Flip.length !== n) _readF32Flip = new Float32Array(n);
+  const rowLen = w * 4;
+  for (let y = 0; y < h; y++) {
+    const srcOff = (h - 1 - y) * rowLen;
+    _readF32Flip.set(_readF32.subarray(srcOff, srcOff + rowLen), y * rowLen);
+  }
+  return { width: w, height: h, float32: true, bytes: new Uint8Array(_readF32Flip.buffer, 0, n * 4) };
+}
 
 function readFrameBytes(want16, flipY = true) {
   const gl = getGL();
@@ -119,12 +145,17 @@ function resetFullState() {
   clearAllRawInputs();
   moshStop();
   setSyncSeed(null);
+  setRuntimeSeed(null);
   _seededRng = null;
   _readF32 = null;
+  _readF32Flip = null;
   _readU16 = null;
   _readU8 = null;
   _readU8Flip = null;
   hooks.cancelGlide();
+  state.workingSpace = "srgb8";
+  state.hdrBoost = 0;
+  state.linearOdt = true;
   state.activeChan = "A";
   state.bypass = 0;
   state.multiView = false;
@@ -508,6 +539,25 @@ export function createHeadlessBridge() {
       };
       return (r1 && typeof r1.then === "function") ? r1.then(doRef) : Promise.resolve(doRef());
     },
+    flowPrimeRaw: (ch, prevData, prevW, prevH, prevOpts, refData = null, refW = 0, refH = 0, refOpts = null) => {
+      const c = ch || state.activeChan || "A";
+      const gl = getGL();
+      const progs = getPrograms();
+      ensureChanRT(c);
+      const C = targets.chanRT[c];
+      const p1 = uploadRawToRT(prevData, prevW, prevH, prevOpts);
+      const p2 = refData ? uploadRawToRT(refData, refW, refH, refOpts || prevOpts) : null;
+      try {
+        runPass(progs.COPY, p1.tex, C.flowA.fbo, state.procW, state.procH, null, c);
+        runPass(progs.COPY, (p2 || p1).tex, C.flowSrc.fbo, state.procW, state.procH, null, c);
+        C.flowLast = state.frameNo;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return true;
+      } finally {
+        p1.dispose();
+        if (p2) p2.dispose();
+      }
+    },
     setChannel: (ch) => {
       if (CHANNELS.indexOf(ch) < 0) return false;
       hooks.setActiveChan(ch);
@@ -585,6 +635,7 @@ export function createHeadlessBridge() {
       flushBuffers();
       if (getSyncSeed() !== null) {
         resetSyncState();
+        resetRuntimeRng();
         _seededRng = createPrng(getSyncSeed());
       }
       state.frameNo = 0;
@@ -593,6 +644,7 @@ export function createHeadlessBridge() {
       hooks.engineReset();
       if (getSyncSeed() !== null) {
         resetSyncState();
+        resetRuntimeRng();
         _seededRng = createPrng(getSyncSeed());
       }
     },
@@ -600,23 +652,63 @@ export function createHeadlessBridge() {
     setHeadlessPaused: (on) => setHeadlessPaused(on),
     capabilities: () => ({
       float16: hasFloatRT(),
+      workingSpaces: hasFloatRT() ? ["srgb8", "linear16f"] : ["srgb8"],
       maxTex: getMaxTex(),
       ctxLost: Boolean(state.ctxLost),
       presetCount: PRESETS.length,
     }),
-    uploadRawFrame: (ch, data, w, h, want16) => uploadRawFrame(ch, data, w, h, Boolean(want16)),
-    fetchRawFrame: async (ch, url, token, w, h, want16) => {
+    setWorkingSpace: (mode, opts) => {
+      if (mode !== "srgb8" && mode !== "linear16f") {
+        throw new Error(`Invalid workingSpace "${mode}" (expected "srgb8" or "linear16f")`);
+      }
+      if (mode === "linear16f" && !hasFloatRT()) {
+        throw new Error("workingSpace \"linear16f\" requires WebGL EXT_color_buffer_float");
+      }
+      state.workingSpace = mode;
+      const wantFloat = mode === "linear16f" ? true : (opts && opts.float16 !== undefined ? Boolean(opts.float16) : state.floatRT);
+      if (state.floatRT !== wantFloat) {
+        state.floatRT = wantFloat;
+        if (!opts || opts.alloc !== false) allocRTs();
+      }
+      return state.workingSpace;
+    },
+    getWorkingSpace: () => state.workingSpace,
+    setHdrBoost: (v) => {
+      state.hdrBoost = Math.max(0, Number(v) || 0);
+      return state.hdrBoost;
+    },
+    setLinearOdt: (on) => {
+      state.linearOdt = Boolean(on);
+      return state.linearOdt;
+    },
+    uploadRawFrame: (ch, data, w, h, want16OrOpts) => uploadRawFrame(ch, data, w, h, want16OrOpts),
+    fetchRawFrame: async (ch, url, token, w, h, want16OrOpts) => {
       const res = await fetch(url, { headers: token ? { "X-Bendr-Token": token } : {} });
       if (res.status === 204) return { status: 204, uploaded: false };
       if (!res.ok) throw new Error(`Input pipe error (${ch}): ${res.status} ${await res.text()}`);
       const ab = await res.arrayBuffer();
-      const info = uploadRawFrame(ch, ab, w, h, Boolean(want16));
+      const info = uploadRawFrame(ch, ab, w, h, want16OrOpts);
       return { status: 200, uploaded: true, ...info };
     },
     clearRawInputs: () => clearAllRawInputs(),
     runPipedRender: async (cfg) => {
       const hdrs = cfg.token ? { "X-Bendr-Token": cfg.token } : {};
       const inChs = cfg.inChannels || [];
+      const flowPrimes = cfg.flowPrimes || [];
+      const primePayloads = [];
+      for (const fp of flowPrimes) {
+        const resPrev = await fetch(fp.prevUrl, { headers: hdrs });
+        if (!resPrev.ok) throw new Error(`flowPrime prev fetch error (${fp.ch}): ${resPrev.status}`);
+        const prevAb = await resPrev.arrayBuffer();
+        let refAb = null;
+        if (fp.refUrl) {
+          const resRef = await fetch(fp.refUrl, { headers: hdrs });
+          if (!resRef.ok) throw new Error(`flowPrime ref fetch error (${fp.ch}): ${resRef.status}`);
+          refAb = await resRef.arrayBuffer();
+        }
+        primePayloads.push({ fp, prevAb, refAb });
+      }
+
       const sess = await beginRawSession({
         duration: cfg.duration,
         fps: cfg.fps,
@@ -627,18 +719,29 @@ export function createHeadlessBridge() {
         resetEngine: Boolean(cfg.resetEngine),
         strict: Boolean(cfg.strict),
       });
+      const outFormat = cfg.outFormat || (cfg.outWant16 ? "rgba16ui" : "rgba8");
       let lastFloat16 = false;
       let stats = null;
       let err = null;
+      let pendingOut = null;
+      const flushPendingOut = async () => {
+        if (!pendingOut) return;
+        const { frameIdx, res } = await pendingOut;
+        pendingOut = null;
+        if (!res.ok) {
+          throw new Error(`Output pipe error (frame ${frameIdx}): ${res.status} ${await res.text()}`);
+        }
+      };
       try {
         for (let i = 0; i < sess.total; i++) {
           const toFetch = inChs.filter((ic) => !(i === 0 && ic.initialUploaded));
+          const uploadOpts = (ic) => (ic.format ? { format: ic.format, linear: ic.linear } : Boolean(ic.want16));
           if (toFetch.length === 1) {
             const ic = toFetch[0];
             const inUrl = `${cfg.pipeBase}/pipe/in/${cfg.jobId}/${ic.ch}/${i}`;
             const res = await fetch(inUrl, { headers: hdrs });
             if (res.status === 200) {
-              uploadRawFrame(ic.ch, await res.arrayBuffer(), ic.w, ic.h, Boolean(ic.want16));
+              uploadRawFrame(ic.ch, await res.arrayBuffer(), ic.w, ic.h, uploadOpts(ic));
             } else if (res.status !== 204) {
               throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
             }
@@ -651,31 +754,46 @@ export function createHeadlessBridge() {
               throw new Error(`Input pipe error (${ic.ch} frame ${i}): ${res.status} ${await res.text()}`);
             }));
             for (const { ic, ab } of fetched) {
-              if (ab) uploadRawFrame(ic.ch, ab, ic.w, ic.h, Boolean(ic.want16));
+              if (ab) uploadRawFrame(ic.ch, ab, ic.w, ic.h, uploadOpts(ic));
             }
           }
-          await stepRawSession(i);
-          const px = readFrameBytes(Boolean(cfg.outWant16), false);
-          lastFloat16 = px.float16;
+          await stepRawSession(i, i === 0 && primePayloads.length ? () => {
+            for (const { fp, prevAb, refAb } of primePayloads) {
+              window.__bendr.flowPrimeRaw(
+                fp.ch,
+                prevAb, fp.prevW, fp.prevH, { format: fp.prevFormat, linear: fp.prevLinear },
+                refAb, fp.refW || 0, fp.refH || 0, refAb ? { format: fp.refFormat, linear: fp.refLinear } : null
+              );
+            }
+          } : null);
+          const px = outFormat === "rgba32f"
+            ? readFrameF32Bytes(false)
+            : readFrameBytes(outFormat === "rgba16ui" || Boolean(cfg.outWant16), false);
+          lastFloat16 = Boolean(px.float16 || px.float32);
+          // Snapshot bytes into Blob synchronously before awaiting previous frame POST so shared read buffers cannot be overwritten.
+          const outBlob = new Blob([px.bytes]);
+          await flushPendingOut();
           const outUrl = `${cfg.pipeBase}/pipe/out/${cfg.jobId}/${i}`;
           // Wrap in Blob so Chromium transfers via shared-memory DataPipe instead of inline Mojo body chunks (~45x faster at 1080p).
-          const outRes = await fetch(outUrl, {
+          pendingOut = fetch(outUrl, {
             method: "POST",
             headers: { ...hdrs, "Content-Type": "application/octet-stream" },
-            body: new Blob([px.bytes]),
-          });
-          if (!outRes.ok) {
-            throw new Error(`Output pipe error (frame ${i}): ${outRes.status} ${await outRes.text()}`);
-          }
+            body: outBlob,
+          }).then((res) => ({ frameIdx: i, res }));
         }
+        await flushPendingOut();
       } catch (e) {
+        if (pendingOut) {
+          pendingOut.catch(() => {});
+          pendingOut = null;
+        }
         err = e;
       } finally {
         stats = endRawSession();
       }
       if (err) throw err;
       if (stats && stats.strictError) throw new Error(stats.strictError);
-      return { total: sess.total, width: sess.width, height: sess.height, fps: sess.fps, float16: lastFloat16, stats };
+      return { total: sess.total, width: sess.width, height: sess.height, fps: sess.fps, float16: lastFloat16, outFormat, stats };
     },
     renderContactSheet: async (cfg) => {
       const tiles = cfg.tiles || [];
@@ -716,12 +834,20 @@ export function createHeadlessBridge() {
             if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
           }
           if (tile.preset) {
+            const savedWs = state.workingSpace;
+            const savedHdrBoost = state.hdrBoost;
+            const savedLinearOdt = state.linearOdt;
             const rawSave = {};
             for (const ch of CHANNELS) {
               if (SRC[ch] && SRC[ch].mode === "raw") rawSave[ch] = { rawW: SRC[ch].rawW, rawH: SRC[ch].rawH, raw16: SRC[ch].raw16, aspect: SRC[ch].aspect, has: SRC[ch].has };
             }
             const matched = B.loadPreset(tile.preset);
             if (!matched) throw new Error(`Preset not found in contact sheet tile: "${tile.preset}"`);
+            if (savedWs === "linear16f") {
+              B.setWorkingSpace("linear16f", { alloc: false });
+              B.setHdrBoost(savedHdrBoost);
+              B.setLinearOdt(savedLinearOdt);
+            }
             if (state.procW !== savedW || state.procH !== savedH) B.setSize(savedW, savedH);
             for (const [ch, rs] of Object.entries(rawSave)) {
               SRC[ch].mode = "raw";
@@ -741,7 +867,7 @@ export function createHeadlessBridge() {
               const res = await fetch(`${cfg.pipeBase}${inp.url}`, { headers: hdrs });
               if (res.status === 200) {
                 const ab = await res.arrayBuffer();
-                uploadRawFrame(inp.ch, ab, inp.w, inp.h, Boolean(inp.want16));
+                uploadRawFrame(inp.ch, ab, inp.w, inp.h, inp.format ? { format: inp.format, linear: inp.linear } : Boolean(inp.want16));
               } else if (res.status !== 204) {
                 throw new Error(`Contact sheet input pipe error (${inp.ch}): ${res.status}`);
               }
@@ -776,6 +902,7 @@ export function createHeadlessBridge() {
     },
     setSeed: (seed) => {
       setSyncSeed(seed);
+      setRuntimeSeed(seed);
       _seededRng = (getSyncSeed() !== null) ? createPrng(getSyncSeed()) : null;
     },
     setFloat16: (on, opts) => {
@@ -789,6 +916,10 @@ export function createHeadlessBridge() {
     isFloat16: () => Boolean(state.floatRT && hasFloatRT()),
     readFrame16: () => readFramePixels(true),
     readFrame8: () => readFramePixels(false),
+    readFrameF32: () => {
+      const r = readFrameF32Bytes(true);
+      return { width: r.width, height: r.height, float32: true, b64: bytesToBase64(r.bytes) };
+    },
     beginRawRender: (o) => beginRawSession(o || {}),
     stepRawFrame: async (i, want16) => {
       await stepRawSession(i);

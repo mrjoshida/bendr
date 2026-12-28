@@ -3,7 +3,7 @@ uniform float u_time,u_flowField,u_flowEdge;
 uniform float u_mosh,u_moshGate,u_moshVec,u_melt,u_meltDir,u_meltGate;
 uniform float u_swirl,u_swirlScale,u_swirlSpeed,u_moshBlock,u_moshBlockSize,u_moshRate;
 uniform float u_timeGrad,u_shearAxis,u_flowCurl,u_flowGain,u_flowSharp;
-uniform float u_flowNoise,u_flowHue,u_flowFade,u_flowRepel,u_flowStretch;
+uniform float u_flowNoise,u_flowHue,u_flowFade,u_flowRepel,u_flowStretch,u_linearHdr;
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 float lm(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
@@ -154,5 +154,6 @@ void main(){
   float ax = mix(uv.y, uv.x, clamp(u_shearAxis,0.0,1.0)) - 0.5;
   pers = clamp(pers + u_timeGrad*ax*1.4, 0.0, 1.0);
   if(pers >= 0.99) pers = 1.0;
-  O = vec4(clamp(mix(cur, prev, pers), -0.2, 2.0), texture(u_tex, uv).a);
+  vec3 outCol = mix(cur, prev, pers);
+  O = vec4(u_linearHdr > 0.5 ? max(outCol, 0.0) : clamp(outCol, -0.2, 2.0), texture(u_tex, uv).a);
 }

@@ -49,6 +49,7 @@ export function apiCaps() {
     guard: { modes: BI.GUARD_MODES.slice(), edges: BI.GUARD_EDGES.slice(), perChannel: true },
     media: { hash: "sha256", fullLimit: BI.HASH_FULL_LIMIT, slice: BI.HASH_SLICE, kinds: ["video", "image"] },
     sources: BI.SOURCE_KINDS.slice(),
+    workingSpaces: ["srgb8", "linear16f"],
     render: { offline: (typeof window !== "undefined" && "VideoEncoder" in window), take: true },
     link: { protocol: LINK_PROTOCOL, messages: LINK_MESSAGES.slice() },
   };

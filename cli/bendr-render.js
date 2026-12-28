@@ -62,8 +62,11 @@ export function usage() {
     "  --fps <num>             Frame rate (default: 30)",
     "  --duration <sec|auto>   Render duration in seconds, or \"auto\" to match Channel A (default: 4)",
     "  --warmup <frames>       Warmup frames before still/PNG capture (default: 24)",
-    "  --seed <int>            Deterministic PRNG seed for sync/offline renders",
+    "  --seed <int>            Required deterministic PRNG seed for headless renders",
     "  --float16               Render internal targets and pipe inputs/outputs in 16-bit / RGBA16F precision",
+    "  --linear-hdr            Run pipeline in unbounded scene-linear RGBA16F workingSpace (implies --float16)",
+    "  --hdr-boost <num>       Highlight expansion factor for SDR inputs under --linear-hdr (default: 0)",
+    "  --flow-prime <CH=p[,r]> Prime flow stage previous/reference frames before frame 0",
     "  --strict                Fail with non-zero exit if any frame lock error occurs",
     "  --timeout <sec>         Render timeout in seconds (default: scaled from frame count, min 240s)",
     "  --legacy-webcodecs      Use legacy HTML5 <video> + in-browser WebCodecs download for --out",
@@ -73,6 +76,7 @@ export function usage() {
     "  --png-at <sec>          Timestamp in seconds to sample piped video inputs for --png",
     "  --out <out.mp4>         Render H.264 MP4 (BT.709, yuv420p, AAC audio)",
     "  --out-frames <dir>      Export lossless PNG sequence (16-bit RGBA PNG with --float16, 8-bit otherwise)",
+    "  --out-exr <dir>         Export unbounded 32-bit float OpenEXR sequence (implies --linear-hdr)",
     "  --out-prores <mov>      Export Apple ProRes MOV via RGBA16F pipe (10-bit 422 HQ or 4444)",
     "  --prores-profile <p>    ProRes profile: hq (default, 422 HQ) or 4444 (4444 with alpha)",
     "  --contact-sheet <png>   Render labeled multi-tile lookdev contact sheet PNG",
@@ -138,7 +142,8 @@ export function parseArgs(argv) {
     channels: {}, loops: new Set(), params: [],
     width: 1280, height: 960, fps: 30, duration: 4, warmup: 24,
     _explicitWidth: false, _explicitHeight: false, _explicitDuration: false,
-    strict: false, float16: false, proresProfile: "hq", timeout: 0,
+    strict: false, float16: false, linearHdr: false, hdrBoost: 0, proresProfile: "hq", timeout: 0,
+    flowPrime: {},
     json: false, dryRun: false, describe: null,
     batch: null, continueOnError: false,
     serve: false, port: 8765, host: "127.0.0.1", authToken: "", allowRemote: false, workDir: "", idleTimeout: 0,
@@ -147,7 +152,7 @@ export function parseArgs(argv) {
   };
 
   const boolFlags = new Set([
-    "--strict", "--float16", "--json", "--dry-run", "--continue-on-error",
+    "--strict", "--float16", "--linear-hdr", "--json", "--dry-run", "--continue-on-error",
     "--serve", "--allow-remote", "--legacy-webcodecs",
   ]);
   const valueFlags = new Set([
@@ -155,7 +160,8 @@ export function parseArgs(argv) {
     "--source", "--text", "--font", "--text-size", "--ink", "--bg", "--param", "--automate",
     "--fcpxml-cuts", "--fcpxml-project",
     "--width", "--height", "--fps", "--duration", "--warmup", "--seed", "--timeout",
-    "--out", "--png", "--png-at", "--out-frames", "--out-prores", "--prores-profile",
+    "--hdr-boost", "--flow-prime",
+    "--out", "--png", "--png-at", "--out-frames", "--out-exr", "--out-prores", "--prores-profile",
     "--export-fcp-moef", "--export-fcpxml-rig", "--fcp-name",
     "--contact-sheet", "--sheet-frames", "--sheet-times", "--sheet-cols", "--sheet-tile-width",
     "--sweep", "--sweep-presets",
@@ -181,6 +187,7 @@ export function parseArgs(argv) {
     if (boolFlags.has(k)) {
       if (k === "--strict") args.strict = true;
       else if (k === "--float16") args.float16 = true;
+      else if (k === "--linear-hdr") { args.linearHdr = true; args.float16 = true; }
       else if (k === "--json") args.json = true;
       else if (k === "--dry-run") args.dryRun = true;
       else if (k === "--continue-on-error") args.continueOnError = true;
@@ -240,10 +247,21 @@ export function parseArgs(argv) {
     else if (k === "--warmup") args.warmup = parseStrictInt(k, v);
     else if (k === "--seed") args.seed = parseStrictInt(k, v);
     else if (k === "--timeout") args.timeout = parseFloat(v);
+    else if (k === "--hdr-boost") args.hdrBoost = parseFloat(v);
+    else if (k === "--flow-prime") {
+      const eq = v.indexOf("=");
+      if (eq <= 0 || eq === v.length - 1) throw new Error(`Invalid --flow-prime "${v}" (expected <A|B|C|D>=<prev>[,<ref>])`);
+      const ch = v.slice(0, eq).toUpperCase();
+      if (!VALID_CHANNELS.has(ch)) throw new Error(`Unknown channel "${v.slice(0, eq)}" in --flow-prime`);
+      const rhs = v.slice(eq + 1);
+      const comma = rhs.indexOf(",");
+      args.flowPrime[ch] = comma >= 0 ? { prev: rhs.slice(0, comma), ref: rhs.slice(comma + 1) } : { prev: rhs };
+    }
     else if (k === "--out") args.out = v;
     else if (k === "--png") args.png = v;
     else if (k === "--png-at") args.pngAt = parseFloat(v);
     else if (k === "--out-frames") args.outFrames = v;
+    else if (k === "--out-exr") args.outExr = v;
     else if (k === "--out-prores") args.outProres = v;
     else if (k === "--prores-profile") {
       const p = v.toLowerCase();
@@ -268,6 +286,8 @@ export function parseArgs(argv) {
   }
 
   if (args.outProres) args.float16 = true;
+  if (args.outExr) { args.linearHdr = true; args.float16 = true; }
+  args.workingSpace = args.linearHdr ? "linear16f" : "srgb8";
 
   // Non-render modes skip output presence requirement
   if (args.describe !== null) return args;
@@ -290,9 +310,9 @@ export function parseArgs(argv) {
   }
 
   const hasFcpExport = Boolean(args.exportFcpMoef || args.exportFcpxmlRig);
-  const hasRenderOutput = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet);
+  const hasRenderOutput = Boolean(args.png || args.out || args.outFrames || args.outExr || args.outProres || args.contactSheet);
   if (!args.dryRun && !hasRenderOutput && !hasFcpExport) {
-    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-prores, --contact-sheet, --export-fcp-moef, and/or --export-fcpxml-rig (or use --describe, --dry-run, --batch, --serve)");
+    throw new Error("Specify at least one output: --png, --out, --out-frames, --out-exr, --out-prores, --contact-sheet, --export-fcp-moef, and/or --export-fcpxml-rig (or use --describe, --dry-run, --batch, --serve)");
   }
 
   for (const numKey of ["width", "height", "fps", "warmup", "timeout", "sheetFrames", "sheetTileWidth"]) {
@@ -333,6 +353,7 @@ function printHumanResult(res, log) {
   }
   if (res.outputs.mp4) log(`MP4 saved (${res.frames}f, ${res.fpsEffective || "?"} fps):`, res.outputs.mp4);
   if (res.outputs.framesDir) log(`Frames saved (${res.float16 ? "16-bit" : "8-bit"} PNG x${res.frames}):`, res.outputs.framesDir);
+  if (res.outputs.exrDir) log(`EXR saved (32-bit float linear x${res.frames}):`, res.outputs.exrDir);
   if (res.outputs.prores) log(`ProRes saved (RGBA16F=${res.float16}, ${res.frames}f):`, res.outputs.prores);
 }
 
@@ -353,10 +374,13 @@ export async function runCli(argv = process.argv) {
   // 2. Instant --dry-run (zero browser)
   if (args.dryRun && !args.batch) {
     const job = normalizeJobSpec(args);
+    const hasRenderOutputs = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet || args.outExr);
+    const isFcpOnly = Boolean((args.exportFcpMoef || args.exportFcpxmlRig) && !hasRenderOutputs);
     const val = validateJobSpec(job, {
       probe: true,
       allowNoOutputs: true,
       allowFcpVirtual: Boolean(args.exportFcpMoef || args.exportFcpxmlRig),
+      allowNoSeed: isFcpOnly,
     });
     const out = { ok: true, mode: "dry-run", warnings: val.warnings, resolved: val.resolved };
     if (args.json) {
@@ -371,7 +395,7 @@ export async function runCli(argv = process.argv) {
   }
 
   // 2b. Zero-browser FCP export (--export-fcp-moef / --export-fcpxml-rig)
-  const hasRenderOutputs = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet);
+  const hasRenderOutputs = Boolean(args.png || args.out || args.outFrames || args.outProres || args.contactSheet || args.outExr);
   if ((args.exportFcpMoef || args.exportFcpxmlRig) && !args.batch && !hasRenderOutputs) {
     const fcpRes = runFcpExport(args);
     if (args.json) {

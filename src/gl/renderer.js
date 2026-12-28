@@ -1,5 +1,6 @@
 /* Main WebGL2 render pipeline: per-channel stages, mixer/layer topology, CRT/field/grade, OSD, scopes, async thumbnails, rAF tick. */
 import { CHANNELS } from "../core/params.js";
+import { runtimeRandom } from "../core/prng.js";
 import { MIXP, MIXP_EDGE, MIXBUS } from "../core/discrete.js";
 import { state, getCur } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
@@ -11,7 +12,7 @@ import {
 import { setParamUniforms, drawQuad } from "./uniforms.js";
 import { setSyncSeed, getSyncSeed, updateSyncModel, resetSyncState } from "./sync_model.js";
 import { guardEdgeFor, gradePass } from "./grade_pass.js";
-import { getRawTex } from "./raw_input.js";
+import { getRawTex, isRawLinear } from "./raw_input.js";
 
 const FLOW_IDS = ["mosh", "moshVec", "melt", "swirl", "moshBlock", "timeGrad", "flowStretch", "flowRepel", "flowNoise", "flowHue", "flowFade"];
 const LAB_IDS = ["sparseJit", "ntscArt", "ntscFringe", "snow", "fmAmt", "slitscan", "bitCrush", "bandKey", "rowSmear", "moire", "fieldMod"];
@@ -272,6 +273,7 @@ function colExtras(pr, now, ch) {
   gl.uniform1f(U(pr, "u_keyMode"), sw.keyChroma ? 1 : 0);
   gl.uniform1f(U(pr, "u_showKey"), sw.showKeyMatte ? 1 : 0);
   gl.uniform1f(U(pr, "u_negMode"), Math.round(getCur("negMode", ch || "A")));
+  gl.uniform1f(U(pr, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
 }
 
 function runScan(inTex, dstRT, now, ch) {
@@ -387,7 +389,7 @@ function runStage(id, inTex, dstRT, now, ch) {
     }, ch);
   }
   if (id === "flow") {
-    if (state.frameNo - (C.flowLast || -99) > 1) {
+    if (state.frameNo - (C.flowLast ?? -99) > 1) {
       runPass(progs.COPY, inTex, C.flowA.fbo, state.procW, state.procH, null, ch);
       runPass(progs.COPY, inTex, C.flowSrc.fbo, state.procW, state.procH, null, ch);
     }
@@ -396,6 +398,7 @@ function runStage(id, inTex, dstRT, now, ch) {
       gl.uniform1f(U(pr, "u_time"), now);
       gl.uniform1f(U(pr, "u_flowField"), sw.flowField);
       gl.uniform1f(U(pr, "u_flowEdge"), sw.flowEdge);
+      gl.uniform1f(U(pr, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, C.flowA.tex);
       gl.uniform1i(U(pr, "u_flowPrev"), 1);
@@ -567,9 +570,9 @@ export function renderChannel(ch, now, dt) {
   const useTime = getCur("echo", ch) > 0.003 || getCur("stutter", ch) > 0.003 || stutterHeld[ch];
   if (useTime) ensureRing(C);
   if (getCur("stutter", ch) > 0.003) {
-    if (!stutterHeld[ch] && Math.random() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
+    if (!stutterHeld[ch] && runtimeRandom() < Math.pow(getCur("stutter", ch), 2) * dt * 10) {
       stutterHeld[ch] = true;
-      stutterT[ch] = 0.08 + Math.random() * 0.6 * getCur("stutter", ch);
+      stutterT[ch] = 0.08 + runtimeRandom() * 0.6 * getCur("stutter", ch);
     }
   }
   if (stutterHeld[ch]) {
@@ -612,6 +615,9 @@ export function renderChannel(ch, now, dt) {
   gl.uniform1f(U(progs.FB, "u_multiN"), Math.round(getCur("multiN", ch)));
   gl.uniform1f(U(progs.FB, "u_shakeX"), shakeOff[ch].x);
   gl.uniform1f(U(progs.FB, "u_shakeY"), shakeOff[ch].y);
+  gl.uniform1f(U(progs.FB, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
+  gl.uniform1f(U(progs.FB, "u_srcIsLinear"), ((S.mode === "raw" && isRawLinear(ch)) || S.mode === "feed") ? 1 : 0);
+  gl.uniform1f(U(progs.FB, "u_hdrBoost"), state.hdrBoost || 0);
   setParamUniforms(progs.FB, ch);
   drawQuad();
 
@@ -681,8 +687,8 @@ export function renderFrame(now, dt) {
       shakeT[ch] -= dt;
       if (shakeT[ch] <= 0) {
         shakeT[ch] = 0.02 + (1 - getCur("shakeRate", ch)) * 0.35;
-        shakeOff[ch].x = (Math.random() * 2 - 1) * sk * 0.09;
-        shakeOff[ch].y = (Math.random() * 2 - 1) * sk * 0.09;
+        shakeOff[ch].x = (runtimeRandom() * 2 - 1) * sk * 0.09;
+        shakeOff[ch].y = (runtimeRandom() * 2 - 1) * sk * 0.09;
       }
     } else {
       shakeOff[ch].x = 0;
@@ -757,6 +763,7 @@ export function renderFrame(now, dt) {
     gl.uniform1f(U(progs.MIX, "u_time"), now);
     gl.uniform1f(U(progs.MIX, "u_meltMode"), melt || 0);
     gl.uniform1f(U(progs.MIX, "u_mixAlphaLaw"), mCur.mixAlphaLaw);
+    gl.uniform1f(U(progs.MIX, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
     const locs = mixLocs();
     for (let i = 0; i < locs.length; i++) gl.uniform1f(locs[i], (meltOff && i >= MIXP_EDGE && i <= MIXP_EDGE + 5) ? 0 : mCur[ids[i]]);
     drawQuad();
@@ -909,6 +916,8 @@ export function renderFrame(now, dt) {
   gl.bindTexture(gl.TEXTURE_2D, osdTex);
   gl.uniform1i(U(progs.CRT, "u_osd"), 2);
   gl.uniform1f(U(progs.CRT, "u_hasPersist"), wantPersist ? 1 : 0);
+  gl.uniform1f(U(progs.CRT, "u_linearHdr"), state.workingSpace === "linear16f" ? 1 : 0);
+  gl.uniform1f(U(progs.CRT, "u_linearOdt"), state.linearOdt ? 1 : 0);
   setParamUniforms(progs.CRT, "A");
   drawQuad();
 

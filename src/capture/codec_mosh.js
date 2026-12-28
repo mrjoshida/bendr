@@ -1,5 +1,6 @@
 /* Realtime WebCodecs codec-mosh stage (keyframe dropping, delta hold/shuffle, bitrate starve). */
 import { state } from "../core/state.js";
+import { runtimeRandom } from "../core/prng.js";
 import { hooks } from "../core/hooks.js";
 import { getCanvas, getGL, getPrograms, U } from "../gl/context.js";
 import { drawQuad } from "../gl/uniforms.js";
@@ -39,7 +40,7 @@ export function getMoshStatusText() {
     + (moshFails ? "  re-acquired " + moshFails : "");
 }
 
-function moshRnd() { return Math.random(); }
+function moshRnd() { return runtimeRandom(); }
 
 export function moshReset() {
   moshSeen = false;

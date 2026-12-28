@@ -1,5 +1,6 @@
 /* Modulation engine: LFOs, envelopes, macros, routes, tempo/tap, bends, morph, and applyParams(). */
 import { CHANNELS, P, PLIST, CLIST, MLIST } from "../core/params.js";
+import { runtimeRandom } from "../core/prng.js";
 import { state, paramsRevision } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { guardApplyParams } from "../gl/grade_pass.js";
@@ -93,7 +94,7 @@ export function mkLfo(o) {
     id: "lfo" + (++modState.modSeq) + "x",
     type: "lfo",
     name: "LFO " + modState.modSeq,
-    rate: 0.4, shape: "sine", phase: Math.random(), snh: 0, sync: 0,
+    rate: 0.4, shape: "sine", phase: runtimeRandom(), snh: 0, sync: 0,
   }, o || {});
 }
 
@@ -121,7 +122,7 @@ export function defaultMods() {
   return LFOKEYS.map((k, i) => ({
     id: k, type: "lfo", name: "LFO " + (i + 1),
     rate: LFO_DEFAULTS[i].rate, shape: LFO_DEFAULTS[i].shape,
-    phase: Math.random(), snh: 0, sync: 0,
+    phase: runtimeRandom(), snh: 0, sync: 0,
   }));
 }
 
@@ -237,7 +238,7 @@ export function lfoOut(st, dt) {
     case "saw": return ph * 2 - 1;
     case "sqr": return ph < 0.5 ? 1 : -1;
     case "snh":
-      if (st.phase < st.rate * dt || st.lastPh > ph) { st.snh = Math.random() * 2 - 1; }
+      if (st.phase < st.rate * dt || st.lastPh > ph) { st.snh = runtimeRandom() * 2 - 1; }
       st.lastPh = ph;
       return st.snh;
     case "exp": return Math.exp(-ph * 4) * 2 - 1;
@@ -245,7 +246,7 @@ export function lfoOut(st, dt) {
     case "pulse": return ph < 0.15 ? 1 : -1;
     case "sine2": return Math.sin(ph * Math.PI * 4);
     case "drift":
-      st.d = (st.d || 0) * 0.97 + (Math.random() * 2 - 1) * 0.03;
+      st.d = (st.d || 0) * 0.97 + (runtimeRandom() * 2 - 1) * 0.03;
       return Math.max(-1, Math.min(1, st.d * 6));
   }
   return 0;
@@ -317,13 +318,13 @@ export function updateMod(dt, t) {
   }
   chaosState.timer -= dt;
   if (chaosState.timer <= 0) {
-    chaosState.target = Math.random() * 2 - 1;
-    chaosState.timer = 0.12 + Math.random() * 0.5;
+    chaosState.target = runtimeRandom() * 2 - 1;
+    chaosState.timer = 0.12 + runtimeRandom() * 0.5;
   }
   chaosState.cur += (chaosState.target - chaosState.cur) * Math.min(1, dt * 7);
   modState.modVal.chaos = chaosState.cur;
   modState.modVal.drift = 0.55 * Math.sin(t * 0.31) + 0.3 * Math.sin(t * 0.113 + 1.7) + 0.15 * Math.sin(t * 0.53 + 4.1);
-  if (Math.random() < dt * 1.6) spikeV = 0.7 + Math.random() * 0.3;
+  if (runtimeRandom() < dt * 1.6) spikeV = 0.7 + runtimeRandom() * 0.3;
   spikeV *= Math.exp(-dt * 9);
   modState.modVal.spike = spikeV;
   modState.modVal.bass = audioBands.bass;

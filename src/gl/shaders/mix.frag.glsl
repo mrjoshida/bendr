@@ -9,6 +9,7 @@ uniform sampler2D u_prev; uniform float u_hasPrev;
 uniform float u_edgeAmt,u_edgeWidth,u_edgeHold,u_edgeSwirl,u_edgeChroma,u_edgeCreep;
 uniform float u_meltMode,u_meltZoom,u_meltHue,u_meltSoft;
 uniform float u_mixDirt,u_mixDirtRate,u_mixDirtDrop,u_mixDirtCut,u_mixDirtKnock,u_mixDirtNoise;
+uniform float u_linearHdr;
 /* the eight back colours a bench mixer offers, in the order they are always
    listed: white, yellow, cyan, green, magenta, red, blue, black */
 vec3 backCol(float i){
@@ -416,6 +417,6 @@ void main(){
   float ca = texture(u_texA, clamp(duv,0.0,1.0)).a;
   float cb = texture(u_texB, clamp(buv + bd, 0.0, 1.0)).a;
   float mc = clamp(m, 0.0, 1.0);
-  float alpha = (u_mixAlphaLaw > 0.5) ? mix(ca, cb, mc) : max(ca*(1.0-mc), cb*mc);
-  O = vec4(clamp(src,0.0,1.6), alpha);
+  float alpha = (u_mixAlphaLaw > 0.5 || u_linearHdr > 0.5) ? mix(ca, cb, mc) : max(ca*(1.0-mc), cb*mc);
+  O = vec4(u_linearHdr > 0.5 ? max(src, 0.0) : clamp(src, 0.0, 1.6), alpha);
 }

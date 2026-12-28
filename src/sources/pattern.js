@@ -1,4 +1,5 @@
 /* 2D canvas procedural test-pattern generator. */
+import { runtimeRandom } from "../core/prng.js";
 
 let noiseC = null, noiseCtx = null, noiseImg = null;
 
@@ -153,7 +154,7 @@ export function drawPattern(S, t) {
     ensureNoise();
     const d = noiseImg.data;
     for (let i = 0; i < d.length; i += 4) {
-      const v = (Math.random() * 255) | 0;
+      const v = (runtimeRandom() * 255) | 0;
       d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
     }
     noiseCtx.putImageData(noiseImg, 0, 0);

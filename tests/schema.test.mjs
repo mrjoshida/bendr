@@ -118,7 +118,7 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
   const expectedShaders = [
     "VS", "FS_FB", "FS_MIX", "VS_SCAN", "FS_SCAN", "FS_PHOS", "FS_FIELD",
     "FS_DCT", "FS_TDISP", "FS_SIG", "FS_COL", "FS_CRT", "FS_GLITCH",
-    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE", "FS_UNPACK16",
+    "FS_FLOW", "FS_LAB", "FS_GEN", "FS_MULTI", "FS_COPY", "FS_LAYER", "FS_TILE", "FS_GRADE", "FS_UNPACK16", "FS_UNPACK_F32P",
   ];
   for (const name of expectedShaders) {
     assert.equal(typeof S[name], "string", `${name} must be a string`);
@@ -128,13 +128,13 @@ test("src/gl/shader_sources.js and 25 .glsl files bundle cleanly with valid GLSL
     assert.ok(fs.existsSync(filePath), `missing .glsl file ${filePath}`);
   }
   const glslCount = fs.readdirSync(path.join(ROOT, "src/gl/shaders")).filter((f) => f.endsWith(".glsl")).length;
-  assert.equal(glslCount, 26);
+  assert.equal(glslCount, 27);
 });
 
 test("src/shell/template.html and modular CSS bundle cleanly with required desktop/CLI hooks", async () => {
   const esbuild = await import("esbuild");
   const tpl = fs.readFileSync(path.join(ROOT, "src/shell/template.html"), "utf8");
-  for (const marker of ["<!-- BENDR:CSS -->", "<!-- BENDR:MUXER -->", "<!-- BENDR:APP -->", 'id="glcanvas"', 'id="btnPop"', 'id="fileIn"', 'id="audioFileIn"', "</body>"]) {
+  for (const marker of ['<link rel="icon" href="data:,">', "<!-- BENDR:CSS -->", "<!-- BENDR:MUXER -->", "<!-- BENDR:APP -->", 'id="glcanvas"', 'id="btnPop"', 'id="fileIn"', 'id="audioFileIn"', "</body>"]) {
     assert.ok(tpl.includes(marker), `template.html missing ${marker}`);
   }
   const cssRes = await esbuild.build({
@@ -568,7 +568,7 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   const good = validateJobSpec(normalizeJobSpec({
     preset: "CLEAN FEED",
     params: ["A:saturation=3.5", "grainModel=1"],
-    width: 320, height: 180, fps: 10, duration: 1,
+    width: 320, height: 180, fps: 10, duration: 1, seed: 42,
     png: "/tmp/out.png",
   }), { probe: false });
   assert.equal(good.ok, true);
@@ -576,11 +576,16 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   assert.ok(good.warnings.some((w) => w.includes("saturation")), "out-of-range param should emit warning");
 
   assert.throws(() => validateJobSpec(normalizeJobSpec({
-    params: ["noSuchKnob=1"], png: "/tmp/out.png",
+    preset: "CLEAN FEED",
+    png: "/tmp/out.png",
+  }), { probe: false }), /--seed/);
+
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    params: ["noSuchKnob=1"], seed: 42, png: "/tmp/out.png",
   }), { probe: false }), /Unknown BENDR parameter/);
 
   assert.throws(() => validateJobSpec(normalizeJobSpec({
-    params: ["A:grainModel=1"], png: "/tmp/out.png",
+    params: ["A:grainModel=1"], seed: 42, png: "/tmp/out.png",
   }), { probe: false }), /global/);
 
   // New CLI flags & non-loopback --serve guard
@@ -599,21 +604,24 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
   assert.equal(cs.fps, 23.976);
   assert.deepEqual(cs.sweep, { param: "grain", values: ["0", "0.5", "1"] });
   assert.throws(() => parseArgs(["node", "cli/bendr-render.js", "--contact-sheet", "/tmp/g.png", "--sheet-cols", "-2"]), /sheet-cols/);
-  assert.throws(() => validateJobSpec(normalizeJobSpec({ width: 161, height: 90, out: "/tmp/a.mp4" }), { probe: false }), /Even/);
-  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweep: "bogusParam=0,1", contactSheet: "/tmp/g.png" }), { probe: false }), /Unknown BENDR parameter/);
-  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweepPresets: ["NO_SUCH_PRESET_XYZ"], contactSheet: "/tmp/g.png" }), { probe: false }), /Preset not found/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ width: 161, height: 90, seed: 42, out: "/tmp/a.mp4" }), { probe: false }), /Even/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweep: "bogusParam=0,1", seed: 42, contactSheet: "/tmp/g.png" }), { probe: false }), /Unknown BENDR parameter/);
+  assert.throws(() => validateJobSpec(normalizeJobSpec({ sweepPresets: ["NO_SUCH_PRESET_XYZ"], seed: 42, contactSheet: "/tmp/g.png" }), { probe: false }), /Preset not found/);
 
   // Discrete switches & frameGuard accepted in validateJobSpec; FCP virtual keys accepted with allowFcpVirtual
   assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
     params: ["fbInvert=true", "frameGuard=protected", "outModel=2"],
+    seed: 42,
     png: "/tmp/out.png",
   }), { probe: false }));
   assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
     params: ["gradePalettePreset=1", "genShape=2"],
+    seed: 42,
     png: "/tmp/out.png",
   }), { probe: false, allowFcpVirtual: true }));
   assert.throws(() => validateJobSpec(normalizeJobSpec({
     params: ["A:fbInvert=true"],
+    seed: 42,
     png: "/tmp/out.png",
   }), { probe: false }), /global/);
 
@@ -627,4 +635,19 @@ test("cli/lib/describe.js, parseArgs, and serve security guards validate cleanly
     </spine></sequence></project>
   </event></library></fcpxml>`, { project: "A & B" });
   assert.deepEqual(cutsRes.cuts, [2, 4]);
+
+  // Phase 1 flags & workingSpace validation
+  const hdrParsed = parseArgs(["node", "cli/bendr-render.js", "--linear-hdr", "--hdr-boost", "0.5", "--seed", "1985", "--out-exr", "/tmp/exr_out"]);
+  assert.equal(hdrParsed.linearHdr, true);
+  assert.equal(hdrParsed.float16, true);
+  assert.equal(hdrParsed.workingSpace, "linear16f");
+  assert.equal(hdrParsed.hdrBoost, 0.5);
+  assert.equal(hdrParsed.outExr, "/tmp/exr_out");
+
+  assert.doesNotThrow(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", linearHdr: true, seed: 1985, outExr: "/tmp/exr_out",
+  }), { probe: false }));
+  assert.throws(() => validateJobSpec(normalizeJobSpec({
+    preset: "CLEAN FEED", workingSpace: "rec2020_bogus", seed: 1985, png: "/tmp/x.png",
+  }), { probe: false }), /Invalid workingSpace/);
 });

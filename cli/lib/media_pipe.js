@@ -1,7 +1,7 @@
 /* Media probing, lockstep ffmpeg raw input frame pipes (video, ProRes, EXR/PNG sequences, stills), and unified ffmpeg output encoders. */
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, execFile, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFile, execFileSync } from "node:child_process";
 
 const STILL_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr", ".bmp", ".dpx"]);
 const SEQ_RE = /%0?\d*d/;
@@ -11,10 +11,8 @@ let _toolsCache = null;
 export function hasFfmpegTools() {
   if (_toolsCache) return _toolsCache;
   let ffmpeg = false;
-  let ffprobe = false;
   try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); ffmpeg = true; } catch (_) {}
-  try { execFileSync("ffprobe", ["-version"], { stdio: "ignore" }); ffprobe = true; } catch (_) {}
-  _toolsCache = { ffmpeg, ffprobe };
+  _toolsCache = { ffmpeg, ffprobe: false, probeViaFfmpeg: ffmpeg };
   return _toolsCache;
 }
 
@@ -148,55 +146,154 @@ export function probeMedia(inputPath, cache = null) {
   return probeSingleFile(absPath, cache, stat.mtimeMs);
 }
 
+function parseColorTuple(metaStr) {
+  let colorSpace = null;
+  let colorPrimaries = null;
+  let colorTransfer = null;
+  if (!metaStr) return { colorSpace, colorPrimaries, colorTransfer };
+  for (const rawPart of metaStr.split(",")) {
+    const part = rawPart.trim();
+    if (!part || part === "tv" || part === "pc" || part === "progressive" || part === "interlaced") continue;
+    if (/^(top|bottom|left|right|center|topleft|colocated)\b/i.test(part)) continue;
+    if (part.includes("/")) {
+      const [cs, cp, ct] = part.split("/").map((x) => x.trim());
+      if (cs && cs !== "unknown") colorSpace = cs;
+      if (cp && cp !== "unknown") colorPrimaries = cp;
+      if (ct && ct !== "unknown") colorTransfer = ct;
+    } else if (/^(bt\d+|smpte\d+|fcc|iec\d+|linear|ycocg|gbr|rgb)/i.test(part)) {
+      colorSpace = part;
+      colorPrimaries = part;
+      colorTransfer = part;
+    }
+  }
+  return { colorSpace, colorPrimaries, colorTransfer };
+}
+
+export function probeSingleFileViaFfmpeg(absPath) {
+  const res = spawnSync(
+    "ffmpeg",
+    ["-hide_banner", "-i", absPath],
+    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }
+  );
+  if (res.error) {
+    throw new Error(`ffmpeg probe failed on "${absPath}": ${res.error.message}`);
+  }
+  const stderr = String(res.stderr || "");
+  if (!/Stream #\d+:\d+/.test(stderr)) {
+    throw new Error(`ffmpeg probe failed on "${absPath}": ${stderr.trim() || "no streams found"}`);
+  }
+
+  let duration = null;
+  const durMatch = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
+  if (durMatch) {
+    const d = Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3]);
+    if (Number.isFinite(d) && d > 0) duration = d;
+  }
+
+  const lines = stderr.split(/\r?\n/);
+  const vLine = lines.find((l) => /^\s*Stream #\d+:\d+[^:]*:\s*Video:/.test(l));
+  if (!vLine) {
+    throw new Error(`No video/image stream found in "${absPath}"`);
+  }
+  const afterVideo = vLine.replace(/^\s*Stream #\d+:\d+[^:]*:\s*Video:\s*/, "");
+  const codecMatch = /^([^,\s(]+)/.exec(afterVideo);
+  const codec = codecMatch ? codecMatch[1].trim() : null;
+
+  const dimMatch = /,\s*(\d+)x(\d+)(?:[\s\[,]|$)/.exec(afterVideo);
+  if (!dimMatch) {
+    throw new Error(`Could not parse dimensions from ffmpeg probe on "${absPath}": ${vLine}`);
+  }
+  const width = Number(dimMatch[1]);
+  const height = Number(dimMatch[2]);
+
+  const beforeDim = afterVideo.slice(0, dimMatch.index);
+  const firstComma = beforeDim.indexOf(",");
+  let pixFmt = null;
+  let colorMeta = "";
+  if (firstComma >= 0) {
+    const fmtSeg = beforeDim.slice(firstComma + 1).trim();
+    const fmtMatch = /^([^,(\s]+)(?:\(([^)]*)\))?/.exec(fmtSeg);
+    if (fmtMatch) {
+      pixFmt = fmtMatch[1].trim() || null;
+      colorMeta = fmtMatch[2] || "";
+    }
+  }
+  const { colorSpace, colorPrimaries, colorTransfer } = parseColorTuple(colorMeta);
+
+  let fps = null;
+  const fpsMatch = /,\s*(\d+(?:\.\d+)?)\s*(?:fps|tbr)\b/.exec(afterVideo.slice(dimMatch.index));
+  if (fpsMatch) {
+    const f = Number(fpsMatch[1]);
+    if (Number.isFinite(f) && f > 0) fps = f;
+  }
+
+  const aLine = lines.find((l) => /^\s*Stream #\d+:\d+[^:]*:\s*Audio:/.test(l));
+  const hasAudio = Boolean(aLine);
+  let audioCodec = null;
+  if (aLine) {
+    const am = /Audio:\s*([^,\s(]+)/.exec(aLine);
+    if (am) audioCodec = am[1].trim();
+  }
+
+  const ext = path.extname(absPath).toLowerCase();
+  const isStillExt = STILL_EXTS.has(ext);
+  const isStill = isStillExt && (duration === null || duration <= 0 || isExrOrSingleFrame(ext, duration, fps));
+
+  return {
+    kind: isStill ? "still" : "video",
+    path: absPath,
+    width,
+    height,
+    duration: isStill ? null : duration,
+    fps: isStill ? null : (fps ? +fps.toFixed(4) : null),
+    codec,
+    pixFmt,
+    colorTransfer,
+    colorSpace,
+    colorPrimaries,
+    hasAudio,
+    audioCodec,
+    isExr: ext === ".exr",
+  };
+}
+
+function isExrOrSingleFrame(ext, duration, fps) {
+  if (!STILL_EXTS.has(ext)) return false;
+  if (duration === null || duration <= 0) return true;
+  if (fps && duration <= 1.5 / fps) return true;
+  return false;
+}
+
+export function countVideoFramesViaFfmpeg(inputPath) {
+  const absPath = path.resolve(inputPath);
+  const res = spawnSync(
+    "ffmpeg",
+    ["-hide_banner", "-v", "info", "-i", absPath, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
+    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }
+  );
+  if (res.error) {
+    throw new Error(`ffmpeg frame count failed on "${absPath}": ${res.error.message}`);
+  }
+  if (res.status !== 0) {
+    throw new Error(`ffmpeg frame count failed on "${absPath}": ${String(res.stderr || "").trim()}`);
+  }
+  const stderr = String(res.stderr || "");
+  let last = null;
+  const re = /frame=\s*(\d+)/g;
+  let m;
+  while ((m = re.exec(stderr)) !== null) last = Number(m[1]);
+  if (last === null) {
+    throw new Error(`Could not parse frame count from ffmpeg output for "${absPath}"`);
+  }
+  return last;
+}
+
 function probeSingleFile(absPath, cache, mtimeMs = null) {
   const mt = mtimeMs !== null ? mtimeMs : fs.statSync(absPath).mtimeMs;
   const cacheKey = `${absPath}@${mt}`;
   if (cache && cache.has(cacheKey)) return cache.get(cacheKey);
 
-  const ext = path.extname(absPath).toLowerCase();
-  const isStillExt = STILL_EXTS.has(ext);
-  let rawJson;
-  try {
-    rawJson = execFileSync(
-      "ffprobe",
-      [
-        "-v", "error",
-        "-show_entries", "format=duration:stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,color_transfer,color_space",
-        "-of", "json",
-        absPath,
-      ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }
-    );
-  } catch (e) {
-    throw new Error(`ffprobe failed on "${absPath}": ${e.stderr || e.message}`);
-  }
-
-  const data = JSON.parse(rawJson);
-  const streams = data.streams || [];
-  const v = streams.find((s) => s.codec_type === "video");
-  if (!v || !v.width || !v.height) {
-    throw new Error(`No video/image stream found in "${absPath}"`);
-  }
-  const hasAudio = streams.some((s) => s.codec_type === "audio");
-  const fps = parseRate(v.avg_frame_rate) || parseRate(v.r_frame_rate) || null;
-  const dur = Number(data.format && data.format.duration);
-  const nbFrames = Number(v.nb_frames);
-  const isStill = isStillExt && (!Number.isFinite(nbFrames) || nbFrames <= 1);
-
-  const info = {
-    kind: isStill ? "still" : "video",
-    path: absPath,
-    width: Number(v.width),
-    height: Number(v.height),
-    duration: isStill ? null : (Number.isFinite(dur) && dur > 0 ? dur : null),
-    fps: isStill ? null : (fps ? +fps.toFixed(4) : null),
-    codec: v.codec_name || null,
-    pixFmt: v.pix_fmt || null,
-    colorTransfer: v.color_transfer || null,
-    colorSpace: v.color_space || null,
-    hasAudio,
-    isExr: ext === ".exr",
-  };
+  const info = probeSingleFileViaFfmpeg(absPath);
   if (cache) cache.set(cacheKey, info);
   return info;
 }
@@ -231,10 +328,11 @@ function buildInputVf(targetW, targetH, scaled, fps, includeFps) {
   return parts.join(",");
 }
 
-function buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
-  const pixFmt = want16 ? "rgba64le" : "rgba";
+function buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false, linearHdr = false) {
+  const isExrLinear = Boolean(linearHdr && probe.isExr);
+  const pixFmt = isExrLinear ? "gbrapf32le" : (want16 ? "rgba64le" : "rgba");
   const ffArgs = ["-hide_banner", "-loglevel", "error"];
-  if (probe.isExr) ffArgs.push("-apply_trc", "iec61966_2_1");
+  if (probe.isExr && !isExrLinear) ffArgs.push("-apply_trc", "iec61966_2_1");
   if (probe.kind === "video" && timeSec > 0) ffArgs.push("-ss", String(timeSec));
   if (probe.kind === "sequence") {
     const baseNum = probe.startNumber || 0;
@@ -245,13 +343,13 @@ function buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec = 0, jo
   }
   ffArgs.push("-i", probe.path);
   ffArgs.push("-vf", buildInputVf(targetW, targetH, scaled, 0, false));
-  if (want16) ffArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
+  if (want16 && !isExrLinear) ffArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
   ffArgs.push("-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pixFmt, "pipe:1");
-  return { ffArgs, expected: targetW * targetH * (want16 ? 8 : 4) };
+  return { ffArgs, expected: targetW * targetH * (isExrLinear ? 16 : (want16 ? 8 : 4)) };
 }
 
-function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
-  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop);
+function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false, linearHdr = false) {
+  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop, linearHdr);
   const buf = execFileSync("ffmpeg", ffArgs, { maxBuffer: Math.max(expected + 65536, 64 * 1024 * 1024) });
   if (buf.length < expected) {
     throw new Error(`ffmpeg decoded short still frame for "${probe.path}": expected ${expected} bytes, got ${buf.length}`);
@@ -259,8 +357,8 @@ function decodeSingleFrameSync(probe, targetW, targetH, scaled, want16, timeSec 
   return buf.subarray(0, expected);
 }
 
-function decodeSingleFrameAsync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false) {
-  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop);
+function decodeSingleFrameAsync(probe, targetW, targetH, scaled, want16, timeSec = 0, jobFps = 30, loop = false, linearHdr = false) {
+  const { ffArgs, expected } = buildStillArgs(probe, targetW, targetH, scaled, want16, timeSec, jobFps, loop, linearHdr);
   return new Promise((resolve, reject) => {
     execFile("ffmpeg", ffArgs, { encoding: "buffer", maxBuffer: Math.max(expected + 65536, 64 * 1024 * 1024) }, (err, stdout, stderr) => {
       if (err) {
@@ -394,12 +492,16 @@ class FrameStreamReader {
  */
 export function createInputChannelPipe(ch, probe, opts = {}) {
   const want16 = Boolean(opts.want16);
+  const linearHdr = Boolean(opts.linearHdr);
+  const isExrLinear = Boolean(linearHdr && probe.isExr);
+  const inputFormat = isExrLinear ? "gbrapf32le" : (want16 ? "rgba64le" : "rgba");
+  const uploadFormat = isExrLinear ? "gbrapf32le" : (want16 ? "rgba16ui" : "rgba8");
   const fps = opts.fps || 30;
   const loop = Boolean(opts.loop);
   const maxTex = opts.maxTex || 8192;
   const targetMax = (opts.targetW > 0 && opts.targetH > 0) ? Math.max(opts.targetW, opts.targetH) : maxTex;
   const { w, h, scaled } = capDims(probe.width, probe.height, Math.min(maxTex, targetMax));
-  const frameBytes = w * h * (want16 ? 8 : 4);
+  const frameBytes = w * h * (isExrLinear ? 16 : (want16 ? 8 : 4));
 
   let reader = null;
   let stillBuf = null;
@@ -410,23 +512,22 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
 
   const startStream = () => {
     if (probe.kind === "still") {
-      stillBuf = decodeSingleFrameSync(probe, w, h, scaled, want16, 0, fps, loop);
+      stillBuf = decodeSingleFrameSync(probe, w, h, scaled, want16, 0, fps, loop, linearHdr);
       return;
     }
-    const pixFmt = want16 ? "rgba64le" : "rgba";
     const ffArgs = ["-hide_banner", "-loglevel", "error"];
-    if (probe.isExr) ffArgs.push("-apply_trc", "iec61966_2_1");
+    if (probe.isExr && !isExrLinear) ffArgs.push("-apply_trc", "iec61966_2_1");
     if (loop) ffArgs.push("-stream_loop", "-1");
     if (probe.kind === "sequence") {
-      // Image sequences map 1:1 at the job's target fps (never resampled from ffprobe's dummy 25fps).
+      // Image sequences map 1:1 at the job's target fps (never resampled from dummy 25fps).
       ffArgs.push("-framerate", ffmpegFps(fps));
       if (probe.startNumber !== undefined) ffArgs.push("-start_number", String(probe.startNumber));
     }
     ffArgs.push("-i", probe.path);
     const includeFps = probe.kind !== "sequence";
     ffArgs.push("-vf", buildInputVf(w, h, scaled, fps, includeFps));
-    if (want16) ffArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
-    ffArgs.push("-f", "rawvideo", "-pix_fmt", pixFmt, "pipe:1");
+    if (want16 && !isExrLinear) ffArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
+    ffArgs.push("-f", "rawvideo", "-pix_fmt", inputFormat, "pipe:1");
 
     const proc = spawn("ffmpeg", ffArgs, { stdio: ["ignore", "pipe", "pipe"] });
     reader = new FrameStreamReader(proc, frameBytes, `in:${ch}`);
@@ -438,21 +539,23 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
     width: w,
     height: h,
     want16,
+    isLinear: isExrLinear,
+    uploadFormat,
     frameBytes,
     loop,
-    pipeKind: `${probe.kind}-${want16 ? "16bit" : "8bit"}`,
+    pipeKind: `${probe.kind}-${isExrLinear ? "f32p" : (want16 ? "16bit" : "8bit")}`,
 
     /** Decode a single frame asynchronously at `timeSec` (for --png, --png-at, or --contact-sheet). */
     async decodeAt(timeSec = 0) {
       if (probe.kind === "still") {
-        if (!stillBuf) stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop);
+        if (!stillBuf) stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop, linearHdr);
         return stillBuf;
       }
       let t = Math.max(0, timeSec);
       if (probe.kind === "video" && probe.duration && probe.duration > 0) {
         t = loop ? (t % probe.duration) : Math.min(t, Math.max(0, probe.duration - 1 / fps));
       }
-      return await decodeSingleFrameAsync(probe, w, h, scaled, want16, t, fps, loop);
+      return await decodeSingleFrameAsync(probe, w, h, scaled, want16, t, fps, loop, linearHdr);
     },
 
     /** Start streaming from frame 0 and return frame 0's Buffer (so warmup & frame 0 share it). */
@@ -474,7 +577,7 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
       if (probe.kind === "still") {
         if (idx === 0) {
           if (!stillBuf) {
-            stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop);
+            stillBuf = await decodeSingleFrameAsync(probe, w, h, scaled, want16, 0, fps, loop, linearHdr);
           }
           if (framesServed === 0) framesServed = 1;
           expectedIdx = 1;
@@ -511,7 +614,7 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
         height: h,
         sourceWidth: probe.width,
         sourceHeight: probe.height,
-        pipe: `${probe.kind}-${want16 ? "16bit" : "8bit"}`,
+        pipe: `${probe.kind}-${isExrLinear ? "f32p" : (want16 ? "16bit" : "8bit")}`,
         framesDecoded: framesServed,
         framesHeld: heldCount,
       };
@@ -525,12 +628,21 @@ export function createInputChannelPipe(ch, probe, opts = {}) {
   };
 }
 
+function linearToSrgbScalar(x) {
+  if (!(x > 0)) return 0;
+  if (x >= 1) return 1;
+  return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+}
+
 /**
- * Spawn one or more ffmpeg output encoders (MP4 H.264+AAC, ProRes 422HQ/4444+PCM, 8/16-bit PNG sequence)
- * that all consume identical raw frames from the binary pipe in a single GPU render pass.
+ * Spawn one or more ffmpeg output encoders (MP4 H.264+AAC, ProRes 422HQ/4444+PCM, 8/16-bit PNG sequence, 32-bit float linear EXR sequence)
+ * that all consume raw frames from the binary pipe in a single GPU render pass.
+ * Note: ffmpeg OpenEXR uses `-format float` so HDR values > 1.0 are preserved unclipped (`-format half` clamps > 1.0 in ffmpeg).
  */
 export function createOutputWriters(job, sess, probeMap = {}) {
   const want16 = Boolean(sess.want16);
+  const outFormat = sess.outFormat || (want16 ? "rgba16ui" : "rgba8");
+  const isF32Out = outFormat === "rgba32f";
   const pixFmt = want16 ? "rgba64le" : "rgba";
   const flipFilter = sess.flipOutput ? "vflip" : null;
   const writers = [];
@@ -546,10 +658,10 @@ export function createOutputWriters(job, sess, probeMap = {}) {
     return null;
   };
 
-  const spawnWriter = (label, ffArgs, outPath) => {
+  const spawnWriter = (label, ffArgs, outPath, kind = "display") => {
     const proc = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
     let stderr = "";
-    const writer = { label, outPath, proc, exited: false, exitErr: null, done: null };
+    const writer = { label, kind, outPath, proc, exited: false, exitErr: null, done: null };
     proc.stderr.on("data", (d) => {
       stderr += d.toString();
       if (stderr.length > 16384) stderr = stderr.slice(-8192);
@@ -577,9 +689,29 @@ export function createOutputWriters(job, sess, probeMap = {}) {
   const audio = resolveAudio();
   const exactDur = (sess.total / sess.fps).toFixed(6);
 
+  if (job.outExr) {
+    const outExrDir = path.resolve(job.outExr);
+    fs.mkdirSync(outExrDir, { recursive: true });
+    const ffArgs = [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-f", "rawvideo", "-pix_fmt", "gbrapf32le",
+      "-s", `${sess.width}x${sess.height}`,
+      "-r", ffmpegFps(sess.fps),
+      "-i", "pipe:0",
+    ];
+    if (flipFilter) ffArgs.push("-vf", flipFilter);
+    const startNum = Number.isInteger(job.outFramesStart) ? job.outFramesStart : 1;
+    ffArgs.push("-start_number", String(startNum), "-c:v", "exr", "-format", "float", path.join(outExrDir, "frame_%06d.exr"));
+    spawnWriter("exr", ffArgs, outExrDir, "exr");
+  }
+
   if (job.outFrames) {
     const outDir = path.resolve(job.outFrames);
     fs.mkdirSync(outDir, { recursive: true });
+    const pat = job.outFramesPattern || "frame_%06d.png";
+    if (!/^[A-Za-z0-9._-]+%0?\d*d[A-Za-z0-9._-]*$/.test(pat) || pat.includes("..")) {
+      throw new Error(`Invalid outFramesPattern: ${pat}`);
+    }
     const ffArgs = [
       "-y", "-hide_banner", "-loglevel", "error",
       "-f", "rawvideo", "-pix_fmt", pixFmt,
@@ -588,7 +720,8 @@ export function createOutputWriters(job, sess, probeMap = {}) {
       "-i", "pipe:0",
     ];
     if (flipFilter) ffArgs.push("-vf", flipFilter);
-    ffArgs.push("-pix_fmt", want16 ? "rgba64be" : "rgba", path.join(outDir, "frame_%06d.png"));
+    const startNum = Number.isInteger(job.outFramesStart) ? job.outFramesStart : 1;
+    ffArgs.push("-start_number", String(startNum), "-compression_level", "1", "-pix_fmt", want16 ? "rgba64be" : "rgba", path.join(outDir, pat));
     spawnWriter("frames", ffArgs, outDir);
   }
 
@@ -682,10 +815,76 @@ export function createOutputWriters(job, sess, probeMap = {}) {
     });
   };
 
+  const nPx = sess.width * sess.height;
+  let exrPlanarBuf = null;
+  let exrPlanarF32 = null;
+  let dispConvBuf = null;
+  let dispConvU16 = null;
+  let dispConvU8 = null;
+
+  const convertToExrPlanar = (buf) => {
+    if (!exrPlanarBuf) {
+      exrPlanarBuf = Buffer.allocUnsafe(nPx * 16);
+      exrPlanarF32 = new Float32Array(exrPlanarBuf.buffer, exrPlanarBuf.byteOffset, nPx * 4);
+    }
+    const src = (buf.byteOffset % 4 === 0)
+      ? new Float32Array(buf.buffer, buf.byteOffset, nPx * 4)
+      : new Float32Array(Uint8Array.from(buf).buffer);
+    const pG = 0, pB = nPx, pR = nPx * 2, pA = nPx * 3;
+    for (let i = 0; i < nPx; i++) {
+      const s = i * 4;
+      exrPlanarF32[pR + i] = src[s];
+      exrPlanarF32[pG + i] = src[s + 1];
+      exrPlanarF32[pB + i] = src[s + 2];
+      exrPlanarF32[pA + i] = src[s + 3];
+    }
+    return exrPlanarBuf;
+  };
+
+  const convertF32ToDisplay = (buf) => {
+    const src = (buf.byteOffset % 4 === 0)
+      ? new Float32Array(buf.buffer, buf.byteOffset, nPx * 4)
+      : new Float32Array(Uint8Array.from(buf).buffer);
+    if (want16) {
+      if (!dispConvBuf) {
+        dispConvBuf = Buffer.allocUnsafe(nPx * 8);
+        dispConvU16 = new Uint16Array(dispConvBuf.buffer, dispConvBuf.byteOffset, nPx * 4);
+      }
+      for (let i = 0; i < nPx * 4; i++) {
+        const v = (i & 3) === 3 ? Math.max(0, Math.min(1, src[i])) : linearToSrgbScalar(src[i]);
+        dispConvU16[i] = (v * 65535 + 0.5) | 0;
+      }
+      return dispConvBuf;
+    }
+    if (!dispConvBuf) {
+      dispConvBuf = Buffer.allocUnsafe(nPx * 4);
+      dispConvU8 = new Uint8Array(dispConvBuf.buffer, dispConvBuf.byteOffset, nPx * 4);
+    }
+    for (let i = 0; i < nPx * 4; i++) {
+      const v = (i & 3) === 3 ? Math.max(0, Math.min(1, src[i])) : linearToSrgbScalar(src[i]);
+      dispConvU8[i] = (v * 255 + 0.5) | 0;
+    }
+    return dispConvBuf;
+  };
+
   return {
     writers,
     async writeFrame(buf) {
-      for (const w of writers) await writeChunk(w, buf);
+      if (!isF32Out) {
+        for (const w of writers) await writeChunk(w, buf);
+        return;
+      }
+      let exrBuf = null;
+      let dispBuf = null;
+      for (const w of writers) {
+        if (w.kind === "exr") {
+          if (!exrBuf) exrBuf = convertToExrPlanar(buf);
+          await writeChunk(w, exrBuf);
+        } else {
+          if (!dispBuf) dispBuf = convertF32ToDisplay(buf);
+          await writeChunk(w, dispBuf);
+        }
+      }
     },
     async finish() {
       for (const w of writers) {

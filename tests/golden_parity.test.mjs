@@ -12,6 +12,7 @@ import {
   renderAutomateCliPng,
   comparePngBuffers,
 } from "./capture_golden.mjs";
+import { resolveChromiumLaunchOpts } from "../cli/lib/worker.js";
 
 const pw = loadPlaywright();
 const skip = pw ? false : "playwright is not installed";
@@ -19,7 +20,7 @@ const skip = pw ? false : "playwright is not installed";
 let browser;
 test.before(async () => {
   if (pw) {
-    browser = await pw.chromium.launch({ args: chromiumArgs() });
+    browser = await pw.chromium.launch(resolveChromiumLaunchOpts(pw.chromium, chromiumArgs()));
   }
 });
 test.after(async () => {

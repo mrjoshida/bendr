@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { probeMedia, countVideoFramesViaFfmpeg } from "../cli/lib/media_pipe.js";
+import { validateJobSpec } from "../cli/lib/describe.js";
+import { normalizeJobSpec } from "../cli/lib/worker.js";
+import { convertV9ManifestToBatch } from "../cli/lib/v9_batch_adapter.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -22,7 +27,6 @@ function hasPlaywright() {
 function hasFfmpeg() {
   try {
     execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
-    execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
     return true;
   } catch (_) {
     return false;
@@ -56,6 +60,7 @@ test("CLI --describe and --dry-run --json work instantly without booting Chromiu
       "--preset", "CLEAN FEED",
       "--param", "grain=0.35",
       "--fcpxml-cuts", tmpXml,
+      "--seed", "1985",
       "--width", "320", "--height", "180", "--fps", "24", "--duration", "5",
       "--dry-run", "--json",
     ]);
@@ -123,6 +128,7 @@ test("Binary pipe ingests 10-bit ProRes + Long-GOP H.264, preserves >8-bit preci
       "--param", "ringing=0",
       "--param", "glow=0",
       "--float16",
+      "--seed", "1985",
       "--width", "160", "--height", "90", "--fps", "10", "--duration", "0.5", "--warmup", "2",
       "--png", outPng, "--png-at", "0.2",
       "--out", outMp4,
@@ -153,30 +159,20 @@ test("Binary pipe ingests 10-bit ProRes + Long-GOP H.264, preserves >8-bit preci
     assert.ok(non257 > 500, `expected >8-bit gradient precision through 16-bit input+output pipe (got ${non257} non-257 pixels)`);
 
     // Verify MP4 (H.264 yuv420p BT.709 + AAC audio)
-    const mp4Probe = JSON.parse(execFileSync("ffprobe", [
-      "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,nb_frames,color_space,color_primaries,color_transfer",
-      "-of", "json", outMp4,
-    ], { encoding: "utf8" }));
-    const mp4V = mp4Probe.streams.find((s) => s.codec_type === "video");
-    const mp4A = mp4Probe.streams.find((s) => s.codec_type === "audio");
-    assert.equal(mp4V.codec_name, "h264");
-    assert.equal(mp4V.pix_fmt, "yuv420p");
-    assert.equal(mp4V.color_space, "bt709");
-    assert.equal(Number(mp4V.nb_frames), 5);
-    assert.ok(mp4A && mp4A.codec_name === "aac", "MP4 must carry muxed AAC audio from Channel A");
+    const mp4Info = probeMedia(outMp4);
+    assert.equal(mp4Info.codec, "h264");
+    assert.equal(mp4Info.pixFmt, "yuv420p");
+    assert.equal(mp4Info.colorSpace, "bt709");
+    assert.equal(countVideoFramesViaFfmpeg(outMp4), 5);
+    assert.equal(mp4Info.audioCodec, "aac", "MP4 must carry muxed AAC audio from Channel A");
 
     // Verify ProRes (10-bit 422 HQ BT.709 + PCM audio)
-    const movProbe = JSON.parse(execFileSync("ffprobe", [
-      "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,nb_frames,color_space,color_primaries,color_transfer",
-      "-of", "json", outMov,
-    ], { encoding: "utf8" }));
-    const movV = movProbe.streams.find((s) => s.codec_type === "video");
-    const movA = movProbe.streams.find((s) => s.codec_type === "audio");
-    assert.equal(movV.codec_name, "prores");
-    assert.equal(movV.pix_fmt, "yuv422p10le");
-    assert.equal(movV.color_space, "bt709");
-    assert.equal(Number(movV.nb_frames), 5);
-    assert.ok(movA && movA.codec_name === "pcm_s16le", "ProRes MOV must carry muxed PCM audio from Channel A");
+    const movInfo = probeMedia(outMov);
+    assert.equal(movInfo.codec, "prores");
+    assert.equal(movInfo.pixFmt, "yuv422p10le");
+    assert.equal(movInfo.colorSpace, "bt709");
+    assert.equal(countVideoFramesViaFfmpeg(outMov), 5);
+    assert.equal(movInfo.audioCodec, "pcm_s16le", "ProRes MOV must carry muxed PCM audio from Channel A");
 
     // Verify image sequence 1:1 lockstep at non-25fps (--duration auto) + still + --png-at clamping past end + --warmup 0
     const seqOutFrames = path.join(dir, "seq_out_frames");
@@ -185,6 +181,7 @@ test("Binary pipe ingests 10-bit ProRes + Long-GOP H.264, preserves >8-bit preci
       "--video", path.join(inSeqDir, "shot_%04d.png"),
       "--channel", `B=${inStill}`,
       "--param", "abMix=0.5",
+      "--seed", "1985",
       "--width", "160", "--height", "90", "--fps", "10", "--duration", "auto", "--warmup", "0",
       "--png", outSeqPng, "--png-at", "99",
       "--out-frames", seqOutFrames,
@@ -213,7 +210,7 @@ test("Binary pipe ingests 10-bit ProRes + Long-GOP H.264, preserves >8-bit preci
       "--video", orientIn,
       "--param", "scanlines=0", "--param", "curvature=0", "--param", "vignette=0",
       "--param", "chromaBleed=0", "--param", "ringing=0", "--param", "glow=0",
-      "--float16", "--width", "64", "--height", "64", "--fps", "10", "--duration", "0.1", "--warmup", "1",
+      "--float16", "--seed", "1985", "--width", "64", "--height", "64", "--fps", "10", "--duration", "0.1", "--warmup", "1",
       "--png", orientPng, "--out-frames", orientFrames,
     ]);
     for (const checkPath of [orientPng, path.join(orientFrames, "frame_000001.png")]) {
@@ -242,7 +239,7 @@ test("Warm --batch isolates state cleanly (bit-identical to cold single-shot), -
   fs.writeFileSync(fcpxmlPath, `<?xml version="1.0"?><fcpxml version="1.11"><library><event><project name="CutTest"><sequence duration="6/10s"><spine><asset-clip offset="0s" duration="2/10s"/><asset-clip offset="2/10s" duration="2/10s"/><asset-clip offset="4/10s" duration="2/10s"/></spine></sequence></project></event></library></fcpxml>`);
 
   fs.writeFileSync(manifestPath, JSON.stringify({
-    defaults: { width: 160, height: 90, fps: 10, warmup: 4 },
+    defaults: { width: 160, height: 90, fps: 10, warmup: 4, seed: 1985 },
     jobs: [
       {
         id: "dirty_job1",
@@ -378,7 +375,7 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     const dry = await (await fetch(`${base}/dry-run`, {
       method: "POST",
       headers: { ...authHdrs, "Content-Type": "application/json" },
-      body: JSON.stringify({ preset: "CLEAN FEED", width: 160, height: 90, png: outPng }),
+      body: JSON.stringify({ preset: "CLEAN FEED", width: 160, height: 90, seed: 1985, png: outPng }),
     })).json();
     assert.equal(dry.ok, true);
     assert.equal(dry.mode, "dry-run");
@@ -387,7 +384,7 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     const syncRes = await (await fetch(`${base}/render`, {
       method: "POST",
       headers: { ...authHdrs, "Content-Type": "application/json" },
-      body: JSON.stringify({ preset: "CLEAN FEED", source: "synth", width: 160, height: 90, warmup: 2, png: outPng }),
+      body: JSON.stringify({ preset: "CLEAN FEED", source: "synth", width: 160, height: 90, warmup: 2, seed: 1985, png: outPng }),
     })).json();
     assert.equal(syncRes.ok, true);
     assert.ok(fs.existsSync(outPng) && fs.statSync(outPng).size > 500);
@@ -396,7 +393,7 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     const asyncResp = await fetch(`${base}/render`, {
       method: "POST",
       headers: { ...authHdrs, "Content-Type": "application/json" },
-      body: JSON.stringify({ async: true, preset: "CLEAN FEED", source: "synth", width: 160, height: 90, fps: 10, duration: 0.3, warmup: 1, out: outMp4 }),
+      body: JSON.stringify({ async: true, preset: "CLEAN FEED", source: "synth", width: 160, height: 90, fps: 10, duration: 0.3, warmup: 1, seed: 1985, out: outMp4 }),
     });
     assert.equal(asyncResp.status, 202);
     const { jobId } = await asyncResp.json();
@@ -415,7 +412,7 @@ test("Localhost --serve HTTP API daemon handles /health, auth, /describe, /dry-r
     const sheetResp = await fetch(`${base}/contact-sheet`, {
       method: "POST",
       headers: { ...authHdrs, "Content-Type": "application/json", Accept: "image/png" },
-      body: JSON.stringify({ preset: "CLEAN FEED", source: "synth", width: 160, height: 90, warmup: 2, sheetTileWidth: 160, sweepPresets: ["CLEAN FEED", "NEON HAZE"] }),
+      body: JSON.stringify({ preset: "CLEAN FEED", source: "synth", width: 160, height: 90, warmup: 2, seed: 1985, sheetTileWidth: 160, sweepPresets: ["CLEAN FEED", "NEON HAZE"] }),
     });
     assert.equal(sheetResp.status, 200);
     assert.equal(sheetResp.headers.get("content-type"), "image/png");
@@ -480,6 +477,16 @@ test("--serve auto-generates auth token, blocks CSRF/Host rebinding, and enforce
       method: "POST",
       headers: { ...hdr, "Content-Type": "application/json" },
       body: JSON.stringify({ preset: "CLEAN FEED", png: "/tmp/bendr-escape-test.png" }),
+    })).status, 403);
+    assert.equal((await fetch(`${ready.url}/render`, {
+      method: "POST",
+      headers: { ...hdr, "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "CLEAN FEED", seed: 1, outExr: "/tmp/bendr-exr-escape" }),
+    })).status, 403);
+    assert.equal((await fetch(`${ready.url}/render`, {
+      method: "POST",
+      headers: { ...hdr, "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "CLEAN FEED", seed: 1, png: "x.png", flowPrime: { A: { prev: "/tmp/outside-prime.png" } } }),
     })).status, 403);
 
     const hostResp = await new Promise((resolve, reject) => {
@@ -579,17 +586,290 @@ test("Warm --batch runs sequential piped-video jobs cleanly with deterministic f
     assert.ok(fs.existsSync(out1) && fs.statSync(out1).size > 0);
     assert.ok(fs.existsSync(out2) && fs.statSync(out2).size > 0);
 
-    const probeCount = (p) => Number(execFileSync("ffprobe", [
-      "-v", "error", "-count_frames", "-select_streams", "v:0",
-      "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", p,
-    ], { encoding: "utf8" }).trim());
-    assert.equal(probeCount(out1), 5);
-    assert.equal(probeCount(out2), 5);
+    assert.equal(countVideoFramesViaFfmpeg(out1), 5);
+    assert.equal(countVideoFramesViaFfmpeg(out2), 5);
 
     const rawPixels = (p) => execFileSync("ffmpeg", [
       "-v", "error", "-i", p, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
     ], { maxBuffer: 16 * 1024 * 1024 });
     assert.deepEqual(rawPixels(out1), rawPixels(out2), "Sequential warm piped-video renders must be bit-identical");
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+});
+
+test("Phase 1: strict --seed enforcement, LFO/sync determinism, and --linear-hdr --out-exr HDR (>1.0) round-trip", { skip: skipFull }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-p1-hdr-"));
+  const outA = path.join(dir, "seed_1985_a.png");
+  const outB = path.join(dir, "seed_1985_b.png");
+  const outC = path.join(dir, "seed_1986.png");
+  const inExr = path.join(dir, "hdr_in.exr");
+  const outExrDir = path.join(dir, "hdr_out");
+
+  try {
+    // 1. Missing --seed fails closed
+    assert.throws(() => runCliSync([
+      "--preset", "CLEAN FEED", "--width", "64", "--height", "64", "--png", path.join(dir, "no_seed.png"),
+    ], { stdio: "pipe" }), /--seed/);
+
+    // 2. Identical sha256 across repeated --seed 1985 runs with LFO/shake/tear/jitter, different for 1986
+    const detArgs = (seed, outPng) => [
+      "--preset", "SYNC DEATH",
+      "--source", "synth",
+      "--param", "A:shake=0.35",
+      "--param", "A:tear=0.55",
+      "--param", "A:jitter=0.6",
+      "--seed", String(seed),
+      "--width", "128", "--height", "72", "--fps", "24", "--warmup", "6",
+      "--png", outPng,
+    ];
+    runCliSync(detArgs(1985, outA));
+    runCliSync(detArgs(1985, outB));
+    runCliSync(detArgs(1986, outC));
+    const hA = crypto.createHash("sha256").update(fs.readFileSync(outA)).digest("hex");
+    const hB = crypto.createHash("sha256").update(fs.readFileSync(outB)).digest("hex");
+    const hC = crypto.createHash("sha256").update(fs.readFileSync(outC)).digest("hex");
+    assert.equal(hA, hB, "repeated --seed 1985 renders must produce identical frame sha256");
+    assert.notEqual(hA, hC, "different --seed must produce different frame output");
+
+    // 3. Real OpenEXR HDR (>1.0) vertically split orientation (vflip) + --out-exr + --png + --contact-sheet
+    const W = 32, H = 32, N = W * H, halfN = (H / 2) * W;
+    const rawIn = Buffer.allocUnsafe(N * 16);
+    const fIn = new Float32Array(rawIn.buffer, rawIn.byteOffset, N * 4);
+    // Top half (y < H/2): G=2.0, B=1.25, R=3.5
+    fIn.fill(2.0, 0, halfN);
+    fIn.fill(1.25, N, N + halfN);
+    fIn.fill(3.5, 2 * N, 2 * N + halfN);
+    // Bottom half (y >= H/2): G=5.0, B=0.5, R=0.25
+    fIn.fill(5.0, halfN, N);
+    fIn.fill(0.5, N + halfN, 2 * N);
+    fIn.fill(0.25, 2 * N + halfN, 3 * N);
+    fIn.fill(1.0, 3 * N, 4 * N);
+    execFileSync("ffmpeg", [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-f", "rawvideo", "-pix_fmt", "gbrapf32le", "-s", `${W}x${H}`,
+      "-i", "pipe:0", "-frames:v", "1", "-c:v", "exr", "-format", "float", inExr,
+    ], { input: rawIn, stdio: ["pipe", "pipe", "pipe"] });
+
+    const exrPng = path.join(dir, "exr_preview.png");
+    const exrSheet = path.join(dir, "exr_sheet.png");
+    const exrRes = JSON.parse(runCliSync([
+      "--preset", "CLEAN FEED",
+      "--video", inExr,
+      "--linear-hdr",
+      "--seed", "1985",
+      "--param", "scanlines=0", "--param", "aperture=0", "--param", "curvature=0",
+      "--param", "cornerRound=0", "--param", "vignette=0", "--param", "chromaBleed=0",
+      "--param", "ringing=0", "--param", "glow=0",
+      "--width", String(W), "--height", String(H), "--fps", "24", "--duration", String(1 / 24), "--warmup", "0",
+      "--png", exrPng,
+      "--contact-sheet", exrSheet, "--sheet-frames", "2",
+      "--out-exr", outExrDir,
+      "--json",
+    ]));
+    assert.equal(exrRes.ok, true);
+    assert.equal(exrRes.workingSpace, "linear16f");
+    assert.equal(exrRes.inputs.A.pipe, "still-f32p");
+    assert.ok(fs.existsSync(exrPng) && fs.statSync(exrPng).size > 50);
+    assert.ok(fs.existsSync(exrSheet) && fs.statSync(exrSheet).size > 500);
+
+    // Combined --png preview must receive sRGB ODT encoding (non-darkened white clip for > 1.0 HDR)
+    const pngRaw = execFileSync("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-i", exrPng, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1",
+    ], { maxBuffer: 4 * 1024 * 1024 });
+    const topPxOff = (4 * W + 16) * 4;
+    assert.ok(pngRaw[topPxOff] >= 250 && pngRaw[topPxOff + 1] >= 250, `combined --png ODT failed on HDR white: [${pngRaw[topPxOff]},${pngRaw[topPxOff + 1]}]`);
+
+    const outExrFile = path.join(outExrDir, "frame_000001.exr");
+    assert.ok(fs.existsSync(outExrFile), "CLI must emit 32-bit float EXR frame");
+    const rawOut = execFileSync("ffmpeg", [
+      "-hide_banner", "-loglevel", "error",
+      "-i", outExrFile, "-f", "rawvideo", "-pix_fmt", "gbrapf32le", "pipe:1",
+    ], { maxBuffer: 16 * 1024 * 1024 });
+    const fOut = new Float32Array(rawOut.buffer, rawOut.byteOffset, N * 4);
+    const topIdx = 4 * W + 16;
+    const botIdx = 26 * W + 16;
+    assert.ok(Math.abs(fOut[2 * N + topIdx] - 3.5) <= 1e-4, `EXR top R HDR > 1.0 drift: ${fOut[2 * N + topIdx]}`);
+    assert.ok(Math.abs(fOut[topIdx] - 2.0) <= 1e-4, `EXR top G HDR > 1.0 drift: ${fOut[topIdx]}`);
+    assert.ok(Math.abs(fOut[N + topIdx] - 1.25) <= 1e-4, `EXR top B HDR > 1.0 drift: ${fOut[N + topIdx]}`);
+    assert.ok(Math.abs(fOut[2 * N + botIdx] - 0.25) <= 1e-4, `EXR bottom R vflip drift: ${fOut[2 * N + botIdx]}`);
+    assert.ok(Math.abs(fOut[botIdx] - 5.0) <= 1e-4, `EXR bottom G vflip drift: ${fOut[botIdx]}`);
+    assert.ok(Math.abs(fOut[N + botIdx] - 0.5) <= 1e-4, `EXR bottom B vflip drift: ${fOut[N + botIdx]}`);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+});
+
+test("Phase 1: v9_batch_adapter converts all 5 legacy task kinds and achieves >= 15 fps @ 720p24 via --batch", { skip: skipFull }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-v9-batch-"));
+  const inADir = path.join(dir, "inA");
+  const inBDir = path.join(dir, "inB");
+  const primeA = path.join(dir, "primeA.png");
+  const primeRef = path.join(dir, "primeRef.png");
+  fs.mkdirSync(inADir, { recursive: true });
+  fs.mkdirSync(inBDir, { recursive: true });
+
+  try {
+    // Generate 48-frame 1280x720 sequence (2s @ 24fps) + 4-frame B sequence + prime images
+    execFileSync("ffmpeg", [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=2",
+      path.join(inADir, "f_%04d.png"),
+    ], { stdio: "pipe" });
+    execFileSync("ffmpeg", [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-f", "lavfi", "-i", "gradients=s=1280x720:r=24:d=0.25",
+      path.join(inBDir, "b_%04d.png"),
+    ], { stdio: "pipe" });
+    fs.copyFileSync(path.join(inADir, "f_0001.png"), primeA);
+    fs.copyFileSync(path.join(inADir, "f_0002.png"), primeRef);
+
+    const makeList = (d, p, n) => Array.from({ length: n }, (_, i) => path.join(d, `${p}${String(i + 1).padStart(4, "0")}.png`));
+    const inA48 = makeList(inADir, "f_", 48);
+    const inA4 = inA48.slice(0, 4);
+    const inB4 = makeList(inBDir, "b_", 4);
+
+    // Reject banned glitch in fs_flow_spiral & non-contiguous sequence lists
+    assert.throws(() => convertV9ManifestToBatch({
+      workRoot: dir,
+      tasks: [{
+        id: "bad_glitch",
+        kind: "fs_flow_spiral",
+        count: 1,
+        startFrame: 0,
+        frames: [{ srcA: inA4[0], out: path.join(dir, "out_bad/f_0001.png"), chanA: { pixelSort: 0.5 } }],
+      }],
+    }), /Banned glitch/);
+    assert.throws(() => convertV9ManifestToBatch({
+      workRoot: dir,
+      tasks: [{
+        id: "bad_noncontig",
+        kind: "analog_hiss",
+        count: 2,
+        startFrame: 0,
+        inA: [inA48[0], inA48[5]],
+        out: makeList(path.join(dir, "out_bad2"), "f_", 2),
+      }],
+    }), /Non-contiguous/);
+
+    // Verify float16 opt-in propagation + neutralBase pixel pass-through + flowPrime frame-0 effect
+    const batchF16 = convertV9ManifestToBatch({
+      workRoot: dir,
+      tasks: [{ id: "f16_check", kind: "bridge_liquid_melt", count: 2, startFrame: 0, inA: inA4.slice(0, 2), out: makeList(path.join(dir, "out_f16"), "f_", 2) }],
+    }, { workRoot: dir, float16: true, seed: 1985 });
+    assert.equal(batchF16.jobs[0].float16, true, "convertV9ManifestToBatch must propagate opts.float16 per job");
+
+    const flatPng = path.join(dir, "flat_gray.png");
+    const flatPrime = path.join(dir, "flat_prime.png");
+    execFileSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=#808080:s=128x72:d=0.1", "-frames:v", "1", flatPng]);
+    execFileSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "smptehdbars=s=128x72:d=0.1", "-frames:v", "1", flatPrime]);
+    const outNeutral = path.join(dir, "out_neutral");
+    const outNoPrime = path.join(dir, "out_noprime");
+    const outWithPrime = path.join(dir, "out_withprime");
+    const verifyBatch = {
+      defaults: { width: 128, height: 72, fps: 24, seed: 1985, warmup: 0 },
+      jobs: [
+        { id: "neutral_check", neutralBase: true, channels: { A: flatPng }, duration: 1 / 24, outFrames: outNeutral },
+        { id: "flow_noprime", neutralBase: true, channels: { A: inA4[0] }, params: ["flowField=4", "A:mosh=0.85", "A:swirl=0.35"], duration: 1 / 24, outFrames: outNoPrime },
+        { id: "flow_withprime", neutralBase: true, channels: { A: inA4[0] }, flowPrime: { A: { prev: flatPrime, ref: inA4[1] } }, params: ["flowField=4", "A:mosh=0.85", "A:swirl=0.35"], duration: 1 / 24, outFrames: outWithPrime },
+      ],
+    };
+    const verifyPath = path.join(dir, "verify_batch.json");
+    fs.writeFileSync(verifyPath, JSON.stringify(verifyBatch));
+    runCliSync(["--batch", verifyPath, "--json"]);
+    const flatRaw = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", path.join(outNeutral, "frame_000001.png"), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
+    const fMid = (36 * 128 + 64) * 4;
+    assert.ok(Math.abs(flatRaw[fMid] - 0x80) <= 1 && Math.abs(flatRaw[fMid + 1] - 0x80) <= 1, `neutralBase must leave uniform gray untouched (got [${flatRaw[fMid]},${flatRaw[fMid + 1]},${flatRaw[fMid + 2]}])`);
+    const hNoPrime = crypto.createHash("sha256").update(fs.readFileSync(path.join(outNoPrime, "frame_000001.png"))).digest("hex");
+    const hWithPrime = crypto.createHash("sha256").update(fs.readFileSync(path.join(outWithPrime, "frame_000001.png"))).digest("hex");
+    assert.notEqual(hNoPrime, hWithPrime, "flowPrime must materially change frame 0 output (not be wiped by C.flowLast === 0)");
+
+    const legacyManifest = {
+      workRoot: dir,
+      tasks: [
+        {
+          id: "t1_analog_hiss_720p24",
+          kind: "analog_hiss",
+          count: 48,
+          startFrame: 0,
+          maxAmt: 0.34,
+          inA: inA48,
+          out: makeList(path.join(dir, "out_hiss"), "f_", 48),
+        },
+        {
+          id: "t2_melt_bleed_c1",
+          kind: "melt_bleed_c1",
+          count: 4,
+          startFrame: 10,
+          primeA,
+          primeRef,
+          frames: inA4.map((srcA, i) => ({
+            srcA,
+            env: (i + 1) / 4,
+            pulse: 0.5,
+            out: path.join(dir, "out_melt", `f_${String(i + 1).padStart(4, "0")}.png`),
+          })),
+        },
+        {
+          id: "t3_fs_flow_spiral",
+          kind: "fs_flow_spiral",
+          count: 4,
+          startFrame: 20,
+          primeA,
+          primeRef,
+          frames: inA4.map((srcA, i) => ({
+            srcA,
+            flowField: 4,
+            chanA: { mosh: 0.85, swirl: 0.35, flowGain: 1.1 },
+            out: path.join(dir, "out_flow", `f_${String(i + 1).padStart(4, "0")}.png`),
+          })),
+        },
+        {
+          id: "t4_luma_key_bleed",
+          kind: "luma_key_bleed",
+          count: 4,
+          startFrame: 30,
+          inA: inA4,
+          inB: inB4,
+          out: makeList(path.join(dir, "out_luma"), "f_", 4),
+        },
+        {
+          id: "t5_bridge_liquid_melt",
+          kind: "bridge_liquid_melt",
+          count: 4,
+          startFrame: 40,
+          inA: inA4,
+          out: makeList(path.join(dir, "out_bridge"), "f_", 4),
+        },
+      ],
+    };
+
+    const batchManifest = convertV9ManifestToBatch(legacyManifest, { workRoot: dir, seed: 1985 });
+    assert.equal(batchManifest.jobs.length, 5);
+    for (const j of batchManifest.jobs) {
+      const val = validateJobSpec(normalizeJobSpec(j, batchManifest.defaults), { baseDir: dir, probe: false });
+      assert.equal(val.ok, true);
+    }
+
+    const batchPath = path.join(dir, "v9_batch.json");
+    fs.writeFileSync(batchPath, JSON.stringify(batchManifest, null, 2));
+    const res = JSON.parse(runCliSync(["--batch", batchPath, "--json"], { timeout: 180000 }));
+    assert.equal(res.ok, true);
+    assert.equal(res.succeeded, 5);
+    assert.equal(res.failed, 0);
+
+    // Check 720p24 throughput on the 48-frame job (>= 15 fps vs ~4.2 fps legacy)
+    const job1 = res.jobs[0];
+    assert.equal(job1.frames, 48);
+    assert.equal(job1.width, 1280);
+    assert.equal(job1.height, 720);
+    assert.ok(job1.fpsEffective >= 15, `expected >= 15 fps @ 720p24 --batch (got ${job1.fpsEffective} fps in ${job1.elapsedMs}ms)`);
+
+    // Check all 5 task output directories produced exact legacy filenames (f_0001.png etc.)
+    for (const outSub of ["out_hiss", "out_melt", "out_flow", "out_luma", "out_bridge"]) {
+      const f1 = path.join(dir, outSub, "f_0001.png");
+      assert.ok(fs.existsSync(f1) && fs.statSync(f1).size > 1000, `missing exact legacy filename in ${f1}`);
+    }
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }

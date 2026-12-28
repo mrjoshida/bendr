@@ -3,6 +3,7 @@ uniform float u_exposure,u_black,u_white,u_contrast,u_bright,u_gamma,u_sat,u_vib
 uniform vec3 u_gain,u_spot;
 uniform float u_swap,u_swapAmt,u_iso,u_isoAmt,u_falseCol,u_thresh,u_gradMap;
 uniform float u_palMethod,u_palAmt,u_palSmooth,u_ditherKind,u_ditherAmt,u_palN;
+uniform float u_linearHdr,u_linearOdt;
 uniform vec3 u_pal[32];
 float bayer(vec2 p, float k){
   vec2 a=mod(floor(p),2.0), b=mod(floor(p*0.5),2.0), c=mod(floor(p*0.25),2.0);
@@ -35,6 +36,18 @@ void main(){
   c=(c-u_black)/max(1e-3,u_white-u_black);
   c=(c-0.5)*u_contrast+0.5+u_bright;
   c=pow(max(c,0.0),vec3(1.0/max(0.05,u_gamma)));
+  if(u_linearHdr>0.5 && u_linearOdt<0.5){
+    if(abs(u_hue)>1e-4 || abs(u_sat-1.0)>1e-4 || abs(u_vib)>1e-4){
+      vec3 y=rgb2yiq(c);
+      float a=u_hue*6.2831853; float ca=cos(a), sa=sin(a);
+      y.yz=vec2(y.y*ca-y.z*sa, y.y*sa+y.z*ca);
+      float chromaN=min(1.0,length(y.yz)/0.5);
+      y.yz*=u_sat*(1.0+u_vib*(1.0-chromaN));
+      c=max(yiq2rgb(y),0.0);
+    }
+    O=vec4(max(c,0.0),1.0);
+    return;
+  }
   vec3 y=rgb2yiq(c);
   float a=u_hue*6.2831853; float ca=cos(a), sa=sin(a);
   y.yz=vec2(y.y*ca-y.z*sa, y.y*sa+y.z*ca);

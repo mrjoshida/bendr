@@ -1,10 +1,12 @@
 /* Performance take recorder/player (v1/v2), overdub/takeover, marks, and deterministic engineReset(). */
 import BI from "../interchange/index.js";
 import { CHANNELS, P, CLIST, MLIST } from "../core/params.js";
+import { resetRuntimeRng } from "../core/prng.js";
 import { state, bumpParams } from "../core/state.js";
 import { hooks } from "../core/hooks.js";
 import { getGL } from "../gl/context.js";
 import { targets, clearRT, flushBuffers } from "../gl/targets.js";
+import { getSyncSeed, resetSyncState } from "../gl/sync_model.js";
 import { setGradePalette } from "../gl/grade_pass.js";
 import { resetAnalysisState, resetOsdState } from "../gl/renderer.js";
 import { audioState } from "../audio/engine.js";
@@ -529,6 +531,10 @@ export function engineReset() {
   if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   state.frameNo = 0;
   state.gradeHuePhase = 0;
+  if (getSyncSeed() !== null) {
+    resetSyncState();
+  }
+  resetRuntimeRng();
 }
 
 hooks.getPerf = () => perfRec;
