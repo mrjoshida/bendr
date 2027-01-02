@@ -19,23 +19,39 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const CLI = path.join(ROOT, "cli/bendr-render.js");
 
-test("dist/fcp_mapping.json covers all 7 core stateless FxPlug 4 plugins and v39 parity params", () => {
+test("dist/fcp_mapping.json covers all 8 core FxPlug 4 plugins (7 effects + BENDR Transition) and v40 parity params", () => {
   const map = loadFcpMapping();
-  assert.equal(map.counts.plugins, 7);
-  assert.equal(Object.keys(map.plugins).length, 7);
-  assert.ok(map.counts.fcpTotalParams >= 190, `expected >=190 FCP controls, got ${map.counts.fcpTotalParams}`);
-  assert.ok(map.counts.mappedBendrKeys >= 175, `expected >=175 mapped BENDR keys, got ${map.counts.mappedBendrKeys}`);
+  assert.equal(map.counts.plugins, 8);
+  assert.equal(Object.keys(map.plugins).length, 8);
+  assert.ok(map.counts.fcpTotalParams >= 230, `expected >=230 FCP controls, got ${map.counts.fcpTotalParams}`);
+  assert.ok(map.counts.mappedBendrKeys >= 210, `expected >=210 mapped BENDR keys, got ${map.counts.mappedBendrKeys}`);
 
-  // All 7 core plugins have valid UUIDs, effect type, and unique ascending signalOrder
+  // All 8 core plugins have valid UUIDs, expected type, and unique ascending signalOrder
   const orders = new Set();
   for (const pl of Object.values(map.plugins)) {
     assert.match(pl.uuid, /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i);
-    assert.equal(pl.type, "effect");
-    assert.ok(pl.signalOrder >= 0 && pl.signalOrder < 7);
+    assert.equal(pl.type, pl.name === "BENDR Transition" ? "transition" : "effect");
+    assert.ok(pl.signalOrder >= 0 && pl.signalOrder < 8);
     assert.ok(!orders.has(pl.signalOrder), `duplicate signalOrder ${pl.signalOrder}`);
     orders.add(pl.signalOrder);
     assert.ok(pl.paramCount > 0, `${pl.name} has 0 params`);
   }
+  assert.equal(map.plugins["BENDR Transition"].paramCount, 42);
+
+  // Verify BENDR Transition mappings including color scaleInt and mixKey mapInt (4=PiP unmapped)
+  assert.equal(map.paramMap.mixMode.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.mixBlend.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.meltMode.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.edgeAmt.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.wipeBordCol.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.wipeBordCol.transform.op, "scaleFloor");
+  assert.equal(map.paramMap.wipeBordCol.transform.factor, 7.999);
+  assert.equal(map.paramMap.mixKeyEdgeCol.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.mixKeyEdgeCol.transform.op, "scaleFloor");
+  assert.equal(map.paramMap.mixKeyEdgeCol.transform.factor, 7.999);
+  assert.equal(map.paramMap.mixKey.plugin, "BENDR Transition");
+  assert.equal(map.paramMap.mixKey.transform.op, "mapInt");
+  assert.equal(map.paramMap.mixKey.transform.unmappedValues["4"], "pipModeNotSupportedInFcpTransition");
 
   // Verify v39 parity & core 7 mappings
   assert.equal(map.paramMap.gradeMix.plugin, "BENDR Grade");
@@ -66,6 +82,24 @@ test("transformValueForFcp converts menu offsets, scaled colors, and toggles acc
   assert.equal(transformValueForFcp(true, { transform: { op: "boolToInt" }, fcpType: "toggle", fcpMin: 0, fcpMax: 1 }), 1);
   assert.equal(transformValueForFcp(0, { transform: { op: "boolToInt" }, fcpType: "toggle", fcpMin: 0, fcpMax: 1 }), 0);
   assert.equal(transformValueForFcp(0.5, { transform: { op: "scaleInt", factor: 7 }, fcpType: "menu", fcpMin: 0, fcpMax: 7 }), 4);
+  // scaleFloor matches shader backCol: floor(clamp(v, 0, 1) * 7.999)
+  assert.equal(transformValueForFcp(0.5, map.paramMap.wipeBordCol), 3);
+  assert.equal(transformValueForFcp(4 / 7, map.paramMap.wipeBordCol), 4);
+  assert.equal(transformValueForFcp(0.9, map.paramMap.wipeBordCol), 7);
+  for (const k of [0, 1, 2, 3]) {
+    const meta = {};
+    assert.equal(transformValueForFcp(k, map.paramMap.mixKey, meta), k);
+    assert.equal(meta.unmappedValue, undefined);
+  }
+  const pipMeta = {};
+  transformValueForFcp(4, map.paramMap.mixKey, pipMeta);
+  assert.equal(pipMeta.unmappedValue, true);
+  assert.equal(pipMeta.reason, "pipModeNotSupportedInFcpTransition");
+  for (const bad of [null, "", false]) {
+    const badMeta = {};
+    transformValueForFcp(bad, map.paramMap.mixKey, badMeta);
+    assert.equal(badMeta.unmappedValue, true, `expected ${JSON.stringify(bad)} to be rejected by mapInt`);
+  }
 });
 
 test("smart CRT vs Optics routing avoids double-application and unwanted CRT stacking", () => {
@@ -134,6 +168,7 @@ test("multi-plugin signal chain ordering and unmapped stateful coverage reportin
   // Validate compound .moef XML
   const moef = buildCompoundMoefXml(analysis, { width: 1920, height: 1080, fps: 24 });
   assert.ok(moef.includes('<ozml version="5.11">'));
+  assert.ok(moef.includes("<renderModel>0</renderModel>") && !moef.includes("<renderModel>1</renderModel>"));
   assert.ok(moef.includes("Test &amp; Rig &lt;v1&gt;"));
   assert.ok(moef.includes('id="10010" factoryID="7" pluginUUID="B4C2D1E0-4567-4890-ABCD-EF0123456780"'));
   assert.ok(moef.includes('id="10011" factoryID="7" pluginUUID="C3A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A7A"'));
@@ -156,8 +191,8 @@ test("multi-plugin signal chain ordering and unmapped stateful coverage reportin
 test("--describe fcp and zero-browser CLI --export-fcp-moef / --export-fcpxml-rig end-to-end", () => {
   const desc = describeEngine("fcp");
   assert.equal(desc.ok, true);
-  assert.equal(desc.counts.plugins, 7);
-  assert.equal(desc.plugins.length, 7);
+  assert.equal(desc.counts.plugins, 8);
+  assert.equal(desc.plugins.length, 8);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bendr-fcp-export-"));
   try {
@@ -234,11 +269,13 @@ test("adversarial regressions: default sync, FCPXML DTD <video>, URL encoding, 4
   assert.ok(!cleanRes.fcpxmlXml.includes("<gap"));
   assert.ok(cleanRes.fcpxmlXml.includes("<video "));
 
-  // 3. Multi-channel / transition params cleanly flag needsHeadlessBake without emitting .motr
+  // 3. Multi-channel / transition params cleanly flag needsHeadlessBake without emitting .motr when Channel B is absent
   const transRes = runFcpExport({
     params: [{ key: "abMix", val: 0.5, ch: "A", hasPrefix: false }],
   }, { returnXml: true });
   assert.equal(transRes.coverage.needsHeadlessBake, true);
+  assert.equal(transRes.coverage.transitionPluginCount, 1);
+  assert.equal(transRes.coverage.hasTwoClipTransition, false);
   assert.ok(!transRes.fcpxmlXml.includes(".motr"));
 
   // 4. 4K UHD format name, special chars (#, %) in file:// URL, and unsorted/duplicate keyframe normalization
@@ -315,4 +352,77 @@ test("review regressions: legacy master.moshRate migration, migrateMixMode, genS
 
   const xml10 = buildFcpxmlRigXml(clamped, { width: 1920, height: 1080, fps: 10, duration: 2 });
   assert.ok(xml10.includes('name="FFVideoFormatRateUndefined"'));
+});
+
+test("BENDR Transition export handles two-clip .motr rigs, abMix keyframes, and unmapped mixKey=4 (PiP)", () => {
+  // 1. mixKey=4 (PiP) must stay unmapped and never collide with FCP Luma Sweep (Bright First)
+  const pipRes = analyzeFcpExport({
+    channels: { A: "/tmp/a.mov", B: "/tmp/b.mov" },
+    params: [{ key: "mixKey", val: 4, ch: "A", hasPrefix: false }],
+  });
+  assert.equal(pipRes.transitionPlugins.length, 0);
+  assert.equal(pipRes.hasTwoClipTransition, false);
+  assert.equal(pipRes.needsHeadlessBake, true);
+  assert.ok(pipRes.unmappedActiveParams.some((u) => u.key === "mixKey" && u.reason === "pipModeNotSupportedInFcpTransition"));
+
+  // 2. Two-clip transition with clock wipe border + luma key exports native <transition> .motr XML
+  const twoClip = runFcpExport({
+    channels: { A: "/tmp/a.mov", B: "/tmp/b.mov" },
+    fps: 24,
+    duration: 6,
+    params: [
+      { key: "mixMode", val: 10, ch: "A", hasPrefix: false },
+      { key: "wipeBord", val: 0.55, ch: "A", hasPrefix: false },
+      { key: "wipeBordCol", val: 4 / 7, ch: "A", hasPrefix: false },
+      { key: "mixKey", val: 1, ch: "A", hasPrefix: false },
+    ],
+  }, { returnXml: true });
+  assert.equal(twoClip.coverage.hasTwoClipTransition, true);
+  assert.equal(twoClip.coverage.transitionPluginCount, 1);
+  assert.equal(twoClip.coverage.needsHeadlessBake, false);
+  assert.ok(twoClip.moefXml.includes("<renderModel>0</renderModel>") && !twoClip.moefXml.includes("<renderModel>1</renderModel>"));
+  assert.ok(twoClip.fcpxmlXml.includes('<transition name="BENDR Transition"'));
+  assert.ok(twoClip.fcpxmlXml.includes('uid="~/Transitions.localized/BENDR/BENDR Transition/BENDR Transition.motr"'));
+  assert.ok(twoClip.fcpxmlXml.includes('key="9999/10002/10009/3/10010/9201" value="10"'));
+  assert.ok(twoClip.fcpxmlXml.includes('key="9999/10002/10009/3/10010/9216" value="4"'));
+  assert.ok(twoClip.fcpxmlXml.includes('key="9999/10002/10009/3/10010/9220" value="1"'));
+  assert.ok(twoClip.fcpxmlXml.includes('name="a"') && twoClip.fcpxmlXml.includes('name="b"'));
+  assert.ok(twoClip.fcpxmlXml.includes('start="1200/2400s"'));
+  assert.ok(!twoClip.fcpxmlXml.includes('name="BENDR Grade"'), "should not inject dummy BENDR Grade on transition-only rig");
+
+  // 3. Automated abMix enables Manual Progress (9205=1), emits <keyframeAnimation>, clamps past transitionDuration with warning,
+  // and shifts effect keyframes into Clip B's local source timebase.
+  const autoMix = runFcpExport({
+    channels: { A: "/tmp/a.mov", B: "/tmp/b.mov" },
+    fps: 24,
+    duration: 4,
+    transitionDuration: 1,
+    automate: {
+      abMix: [[0, 0], [2, 1]],
+      "A:chromaBleed": [[0, 0], [4, 1]],
+    },
+  }, { returnXml: true });
+  assert.equal(autoMix.coverage.hasTwoClipTransition, true);
+  assert.ok(autoMix.fcpxmlXml.includes('uid="~/Effects.localized/BENDR/BENDR VHS/BENDR VHS.moef"'));
+  assert.ok(autoMix.fcpxmlXml.includes('key="9999/10002/10009/3/10010/9205" value="1"'));
+  assert.ok(autoMix.fcpxmlXml.includes('key="9999/10002/10009/3/10010/9206"'));
+  assert.ok(autoMix.fcpxmlXml.includes("<keyframeAnimation>"));
+  assert.ok(autoMix.warnings.some((w) => w.includes("exceeds transition duration")));
+  // On 4s @ 24fps (96f), mid=48f, half=12f, trans=24f (2400/2400s); Clip B offset=48f start=12f => timeOffset=36f
+  assert.ok(autoMix.fcpxmlXml.includes('time="2400/2400s" value="1"'), "abMix keyframe at 2s must clamp to 1s transition span");
+  const clipBIdx = autoMix.fcpxmlXml.indexOf('name="b" duration="4800/2400s"');
+  assert.ok(clipBIdx > 0);
+  const clipBXml = autoMix.fcpxmlXml.slice(clipBIdx);
+  assert.ok(clipBXml.includes('time="0s" value="0.375"'), `Clip B chromaBleed must anchor at 0s -> 36/96=0.375, got: ${clipBXml}`);
+
+  // 4. Static non-zero abMix on two-clip rig is omitted from coverage overrides and warns; sub-4f sequence duration matches spine
+  const staticMix = runFcpExport({
+    channels: { A: "/tmp/a.mov", B: "/tmp/b.mov" },
+    fps: 24,
+    duration: 0.05,
+    params: [{ key: "abMix", val: 0.5, ch: "A", hasPrefix: false }],
+  }, { returnXml: true });
+  assert.ok(!staticMix.coverage.transitionPlugins[0].overrides.some((o) => o.enumCase === "abMix"));
+  assert.ok(staticMix.warnings.some((w) => w.includes("static abMix is ignored")));
+  assert.ok(staticMix.fcpxmlXml.includes('<sequence format="r1" duration="400/2400s"'));
 });

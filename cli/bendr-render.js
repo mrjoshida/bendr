@@ -463,7 +463,8 @@ export async function runCli(argv = process.argv) {
       if (fcpRes.outputs.moef) console.log("FCP Motion Template (.moef) saved:", fcpRes.outputs.moef);
       if (fcpRes.outputs.fcpxml) console.log("FCPXML v1.11 rig saved:", fcpRes.outputs.fcpxml);
       const cov = fcpRes.coverage;
-      const chain = cov.activePlugins.map((p) => `${p.name} (${p.overrideCount})`).join(" -> ") || "Passthrough";
+      const chainParts = [...(cov.activePlugins || []), ...(cov.transitionPlugins || [])];
+      const chain = chainParts.map((p) => `${p.name} (${p.overrideCount})`).join(" -> ") || "Passthrough";
       console.log(`  Signal chain: ${chain}`);
       console.log(`  Coverage: ${cov.mappedParamCount} mapped, ${cov.unmappedActiveParamCount} unmapped (${Math.round(cov.coverageRatio * 100)}%)`);
       if (cov.needsHeadlessBake) {

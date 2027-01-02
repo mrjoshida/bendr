@@ -51,9 +51,26 @@ export function transformValueForFcp(rawVal, mapEntry, meta = null) {
   } else if (tr.op === "scaleInt") {
     const num = Number(rawVal);
     out = Math.round(clamp(Number.isFinite(num) ? num : 0, 0, 1) * (tr.factor ?? 1));
+  } else if (tr.op === "scaleFloor") {
+    const num = Number(rawVal);
+    out = Math.floor(clamp(Number.isFinite(num) ? num : 0, 0, 1) * (tr.factor ?? 1));
   } else if (tr.op === "offsetInt") {
     const num = Number(rawVal);
     out = Math.round(Number.isFinite(num) ? num : 0) + (tr.delta ?? 0);
+  } else if (tr.op === "mapInt") {
+    const invalidType = rawVal === null || rawVal === "" || typeof rawVal === "boolean";
+    const num = invalidType ? NaN : Math.round(Number(rawVal));
+    const key = String(num);
+    if (!invalidType && Number.isFinite(num) && tr.map && Object.prototype.hasOwnProperty.call(tr.map, key)) {
+      out = tr.map[key];
+    } else {
+      if (meta) {
+        meta.unmappedValue = true;
+        meta.rawValue = rawVal;
+        meta.reason = (tr.unmappedValues && tr.unmappedValues[key]) || "unmappedDiscreteValue";
+      }
+      out = mapEntry.fcpDefault ?? 0;
+    }
   } else {
     out = Number(rawVal);
   }
@@ -324,6 +341,8 @@ export function resolveBendrStateForFcp(job, opts = {}) {
     values,
     automation,
     flushEvents,
+    hasChannelA: Boolean(channels.A),
+    hasChannelB: Boolean(channels.B),
     unmappedActiveParams,
     unmappedAutomationKeys,
     unmappedFeatures,
@@ -404,6 +423,38 @@ export function analyzeFcpExport(job, opts = {}) {
       continue;
     }
 
+    const isStaticActive = isNonDefault(k, resolved.values[k]);
+    const clampMeta = {};
+    const fcpVal = transformValueForFcp(resolved.values[k], entry, clampMeta);
+    if (clampMeta.unmappedValue) {
+      if (isStaticActive) {
+        unmappedActiveParams.push({ key: k, value: resolved.values[k], reason: clampMeta.reason });
+      }
+      if (resolved.automation[k]) {
+        unmappedAutomationKeys.push({ key: k, reason: clampMeta.reason });
+      }
+      continue;
+    }
+
+    let mappedAutoPts = null;
+    if (resolved.automation[k]) {
+      let badAutoReason = null;
+      mappedAutoPts = resolved.automation[k].map(([t, v]) => {
+        const ptMeta = {};
+        const tv = transformValueForFcp(v, entry, ptMeta);
+        if (ptMeta.unmappedValue && !badAutoReason) badAutoReason = ptMeta.reason;
+        return [t, tv];
+      });
+      if (badAutoReason) {
+        unmappedAutomationKeys.push({ key: k, reason: badAutoReason });
+        mappedAutoPts = null;
+      }
+    }
+
+    if (!isStaticActive && !mappedAutoPts) {
+      continue;
+    }
+
     const pluginMeta = mapping.plugins[entry.plugin];
     if (!perPlugin.has(entry.plugin)) {
       perPlugin.set(entry.plugin, {
@@ -418,8 +469,6 @@ export function analyzeFcpExport(job, opts = {}) {
       });
     }
     const bucket = perPlugin.get(entry.plugin);
-    const clampMeta = {};
-    const fcpVal = transformValueForFcp(resolved.values[k], entry, clampMeta);
     if (clampMeta.clamped) {
       warnings.push(`Clamped "${k}" (${clampMeta.from}) to ${entry.plugin} range [${entry.fcpMin}, ${entry.fcpMax}] -> ${clampMeta.to}`);
     }
@@ -441,15 +490,14 @@ export function analyzeFcpExport(job, opts = {}) {
       fcpValue: fcpVal,
     });
 
-    if (resolved.automation[k]) {
-      const pts = resolved.automation[k].map(([t, v]) => [t, transformValueForFcp(v, entry)]);
+    if (mappedAutoPts) {
       bucket.keyframes.push({
         bendrKey: k,
         paramID: entry.paramID,
         enumCase: entry.enumCase,
         fcpName: entry.fcpName,
         fcpType: entry.fcpType,
-        points: pts,
+        points: mappedAutoPts,
       });
     }
   }
@@ -461,13 +509,14 @@ export function analyzeFcpExport(job, opts = {}) {
   for (const [bKey, rawEntry] of Object.entries(mapping.paramMap)) {
     const entry = resolveEffectiveMapping(bKey);
     if (!entry) continue;
-    // 1. Primary owner default sync
-    if (perPlugin.has(entry.plugin)) {
+    // 1. Primary owner default sync (skip abMix on BENDR Transition because FCP drives progress unless automated)
+    if (perPlugin.has(entry.plugin) && !(bKey === "abMix" && entry.plugin === "BENDR Transition")) {
       const bucket = perPlugin.get(entry.plugin);
       if (!Object.prototype.hasOwnProperty.call(bucket.overrides, entry.enumCase)) {
         const resolvedVal = (bKey in resolved.values) ? resolved.values[bKey] : entry.bendrDefault;
-        const fcpVal = transformValueForFcp(resolvedVal, entry);
-        if (Math.abs(fcpVal - entry.fcpDefault) > 1e-5) {
+        const syncMeta = {};
+        const fcpVal = transformValueForFcp(resolvedVal, entry, syncMeta);
+        if (!syncMeta.unmappedValue && Math.abs(fcpVal - entry.fcpDefault) > 1e-5) {
           bucket.overrides[entry.enumCase] = fcpVal;
           bucket.overrideList.push({
             bendrKey: bKey,
@@ -522,25 +571,73 @@ export function analyzeFcpExport(job, opts = {}) {
   const allActivePlugins = [...perPlugin.values()].sort((a, b) => a.signalOrder - b.signalOrder);
   const unmappedFeatures = [...resolved.unmappedFeatures];
 
-  // Separate single-clip effect plugins from transition-type (.motr) plugins, which cannot
-  // be stacked inside a single-clip .moef or FCPXML <filter-video>.
+  // Separate single-clip effect plugins from transition-type (.motr) plugins.
   const activePlugins = [];
   const transitionPlugins = [];
   for (const pl of allActivePlugins) {
     if (pl.type === "transition") {
       transitionPlugins.push(pl);
-      unmappedFeatures.push({
-        feature: "transitionPlugin",
-        plugin: pl.name,
-        reason: `${pl.name} is an FCP transition (.motr) applied between two clips and is excluded from single-clip .moef / <filter-video> stacks`,
-      });
-      warnings.push(`${pl.name} is an FCP transition (.motr) and was excluded from single-clip effect/filter export; apply it between two clips in FCP or bake via headless BENDR.`);
     } else {
       activePlugins.push(pl);
     }
   }
 
-  if (activePlugins.length === 0) {
+  const hasTwoClipTransition = Boolean(
+    transitionPlugins.length > 0 && resolved.hasChannelA && resolved.hasChannelB && !opts.singleClipOnly
+  );
+  const effectiveUnmappedFeatures = hasTwoClipTransition
+    ? unmappedFeatures.filter((f) => f.feature !== "channel_B" && f.feature !== "multiChannelMix")
+    : unmappedFeatures;
+
+  if (hasTwoClipTransition) {
+    const transBucket = transitionPlugins[0];
+    const hasAbMixKf = transBucket.keyframes.some((kf) => kf.enumCase === "abMix");
+    if (hasAbMixKf) {
+      if (!Object.prototype.hasOwnProperty.call(transBucket.overrides, "manualProgress")) {
+        transBucket.overrides.manualProgress = 1;
+        transBucket.overrideList.push({
+          bendrKey: "manualProgress",
+          bendrValue: true,
+          paramID: 9205,
+          enumCase: "manualProgress",
+          fcpName: "Manual Progress",
+          fcpType: "toggle",
+          fcpValue: 1,
+          fromDefaultSync: true,
+        });
+      }
+    } else {
+      if (!Object.prototype.hasOwnProperty.call(transBucket.overrides, "easeCurve")) {
+        transBucket.overrides.easeCurve = 0;
+        transBucket.overrideList.push({
+          bendrKey: "easeCurve",
+          bendrValue: 0,
+          paramID: 9204,
+          enumCase: "easeCurve",
+          fcpName: "Easing Curve",
+          fcpType: "menu",
+          fcpValue: 0,
+          fromDefaultSync: true,
+        });
+      }
+      if (Object.prototype.hasOwnProperty.call(transBucket.overrides, "abMix") && Number(transBucket.overrides.abMix) > 0) {
+        delete transBucket.overrides.abMix;
+        transBucket.overrideList = transBucket.overrideList.filter((ov) => ov.enumCase !== "abMix");
+        warnings.push("FCP drives BENDR Transition progress automatically from 0 to 1 across the transition duration; static abMix is ignored unless automated via --automate.");
+      }
+    }
+  } else {
+    for (const pl of transitionPlugins) {
+      effectiveUnmappedFeatures.push({
+        feature: "transitionPlugin",
+        plugin: pl.name,
+        reason: `${pl.name} is an FCP transition (.motr) applied between two clips and is excluded from single-clip .moef / <filter-video> stacks`,
+      });
+      warnings.push(`${pl.name} is an FCP transition (.motr) and was excluded from single-clip effect/filter export; apply it between two clips in FCP or bake via headless BENDR.`);
+    }
+  }
+
+  if (activePlugins.length === 0 && !hasTwoClipTransition) {
     warnings.push("No non-default single-clip effect parameters mapped to native FCP plugins; exporting passthrough BENDR Grade template.");
   }
 
@@ -549,7 +646,7 @@ export function analyzeFcpExport(job, opts = {}) {
   const needsHeadlessBake =
     unmappedActiveParams.length > 0 ||
     unmappedAutomationKeys.length > 0 ||
-    unmappedFeatures.length > 0;
+    effectiveUnmappedFeatures.length > 0;
 
   return {
     ok: true,
@@ -558,10 +655,11 @@ export function analyzeFcpExport(job, opts = {}) {
     preset: resolved.preset,
     activePlugins,
     transitionPlugins,
+    hasTwoClipTransition,
     mappedParams,
     unmappedActiveParams,
     unmappedAutomationKeys,
-    unmappedFeatures,
+    unmappedFeatures: effectiveUnmappedFeatures,
     flushEvents: resolved.flushEvents,
     coverageRatio,
     needsHeadlessBake,
@@ -717,7 +815,7 @@ export function buildCompoundMoefXml(analysis, opts = {}) {
 <description>${desc}</description>
 
 <scene>
-\t<renderModel>1</renderModel>
+\t<renderModel>0</renderModel>
 \t<sceneSettings>
 \t\t<width>${width}</width>
 \t\t<height>${height}</height>
@@ -930,7 +1028,14 @@ export function buildFcpxmlRigXml(analysis, opts = {}) {
   const fmtName = fcpxmlFormatName(width, height, frameSpec);
 
   const effectPlugins = (analysis.activePlugins || []).filter((p) => p.type !== "transition");
-  const stack = effectPlugins.length > 0
+  const emitTwoClipTransition = Boolean(
+    analysis.hasTwoClipTransition &&
+      analysis.transitionPlugins &&
+      analysis.transitionPlugins.length > 0 &&
+      opts.videoPath &&
+      opts.videoPathB
+  );
+  const stack = effectPlugins.length > 0 || emitTwoClipTransition
     ? effectPlugins
     : [{
         name: "BENDR Grade",
@@ -942,32 +1047,65 @@ export function buildFcpxmlRigXml(analysis, opts = {}) {
       }];
 
   const effectResources = [];
-  const filterNodes = [];
+  const totalFrames = emitTwoClipTransition
+    ? Math.max(4, secondsToFcpxmlFrames(durationSec, frameSpec))
+    : secondsToFcpxmlFrames(durationSec, frameSpec);
+  const seqDur = emitTwoClipTransition ? framesToFcpxmlTime(totalFrames, frameSpec) : totalDur;
 
-  stack.forEach((active, idx) => {
-    const refId = `r${idx + 2}`;
-    const nameXml = escapeXml(active.name);
-    const uid = `~/Movies/Motion Templates.localized/Effects.localized/BENDR/${active.name}/${active.name}.moef`;
-    effectResources.push(
-      `        <effect id="${refId}" name="${nameXml}" uid="${escapeXml(uid)}"/>`
-    );
-
+  const renderParamLines = (active, keyPrefix, timeOpts = {}) => {
+    const timeOffsetFrames = timeOpts.timeOffsetFrames || 0;
+    const maxFrames = timeOpts.maxFrames !== undefined && timeOpts.maxFrames !== null ? timeOpts.maxFrames : null;
+    const clampToRange = Boolean(timeOpts.clampToRange);
     const kfByParamId = new Map();
     for (const kf of active.keyframes || []) {
       kfByParamId.set(kf.paramID, kf);
     }
-
+    const manualProgOn = Boolean(active.overrides && Number(active.overrides.manualProgress) >= 0.5);
     const paramLines = [];
     for (const ov of active.overrideList || []) {
       const kf = kfByParamId.get(ov.paramID);
-      const keyAttr = `9999/10010/${ov.paramID}`;
+      if (active.type === "transition" && ov.enumCase === "abMix" && !manualProgOn && !(kf && kf.points.length > 0)) {
+        continue;
+      }
+      const keyAttr = `${keyPrefix}/${ov.paramID}`;
       if (kf && kf.points.length > 0) {
-        // Sort ascending by time and deduplicate quantized frame collisions (keep last value per frame)
-        const byFrame = new Map();
         const sortedPts = [...kf.points].sort((a, b) => a[0] - b[0]);
-        for (const [t, v] of sortedPts) {
-          byFrame.set(secondsToFcpxmlFrames(t, frameSpec), v);
+        const shiftedPts = sortedPts.map(([t, v]) => [secondsToFcpxmlFrames(t, frameSpec) - timeOffsetFrames, v]);
+        const byFrame = new Map();
+
+        if (clampToRange && maxFrames !== null) {
+          for (const [fr, v] of shiftedPts) {
+            byFrame.set(clamp(fr, 0, maxFrames), v);
+          }
+        } else if (maxFrames !== null || timeOffsetFrames !== 0) {
+          const evalAt = (targetFr) => {
+            if (targetFr <= shiftedPts[0][0]) return shiftedPts[0][1];
+            if (targetFr >= shiftedPts[shiftedPts.length - 1][0]) return shiftedPts[shiftedPts.length - 1][1];
+            for (let i = 1; i < shiftedPts.length; i++) {
+              const [f0, v0] = shiftedPts[i - 1];
+              const [f1, v1] = shiftedPts[i];
+              if (targetFr <= f1) {
+                if (f1 === f0) return v1;
+                return v0 + (v1 - v0) * ((targetFr - f0) / (f1 - f0));
+              }
+            }
+            return shiftedPts[shiftedPts.length - 1][1];
+          };
+          const inRange = shiftedPts.filter(([fr]) => fr >= 0 && (maxFrames === null || fr <= maxFrames));
+          for (const [fr, v] of inRange) byFrame.set(fr, v);
+          const hasBefore = shiftedPts.some(([fr]) => fr < 0);
+          const hasAfter = maxFrames !== null && shiftedPts.some(([fr]) => fr > maxFrames);
+          if (hasBefore && !byFrame.has(0)) byFrame.set(0, evalAt(0));
+          if (hasAfter && maxFrames !== null && !byFrame.has(maxFrames)) byFrame.set(maxFrames, evalAt(maxFrames));
+          if (byFrame.size === 0) {
+            byFrame.set(0, shiftedPts[0][0] > (maxFrames ?? 0) ? shiftedPts[0][1] : shiftedPts[shiftedPts.length - 1][1]);
+          }
+        } else {
+          for (const [fr, v] of shiftedPts) {
+            byFrame.set(fr, v);
+          }
         }
+
         const kfLines = [...byFrame.entries()]
           .sort((a, b) => a[0] - b[0])
           .map(([fr, v]) => `                        <keyframe time="${framesToFcpxmlTime(fr, frameSpec)}" value="${formatNum(v)}"/>`);
@@ -986,25 +1124,103 @@ export function buildFcpxmlRigXml(analysis, opts = {}) {
         );
       }
     }
+    return paramLines;
+  };
 
+  stack.forEach((active, idx) => {
+    const refId = `r${idx + 2}`;
+    const nameXml = escapeXml(active.name);
+    const uid = `~/Effects.localized/BENDR/${active.name}/${active.name}.moef`;
+    effectResources.push(
+      `        <effect id="${refId}" name="${nameXml}" uid="${escapeXml(uid)}"/>`
+    );
+  });
+
+  const buildFilterNodesForSpan = (timeOpts = {}) => stack.map((active, idx) => {
+    const refId = `r${idx + 2}`;
+    const nameXml = escapeXml(active.name);
+    const paramLines = renderParamLines(active, "9999/10010", timeOpts);
     if (paramLines.length > 0) {
-      filterNodes.push(
-        [
-          `            <filter-video ref="${refId}" name="${nameXml}">`,
-          ...paramLines,
-          `            </filter-video>`,
-        ].join("\n")
-      );
-    } else {
-      filterNodes.push(`            <filter-video ref="${refId}" name="${nameXml}"/>`);
+      return [
+        `            <filter-video ref="${refId}" name="${nameXml}">`,
+        ...paramLines,
+        `            </filter-video>`,
+      ].join("\n");
     }
+    return `            <filter-video ref="${refId}" name="${nameXml}"/>`;
   });
 
   const mediaPath = opts.videoPath ? path.resolve(opts.videoPath) : null;
+  const mediaPathB = opts.videoPathB ? path.resolve(opts.videoPathB) : null;
   let extraResourceXml = "";
   let spineClipXml = "";
 
-  if (mediaPath) {
+  if (emitTwoClipTransition && mediaPath && mediaPathB) {
+    const transActive = analysis.transitionPlugins[0];
+    const transRef = `r${stack.length + 2}`;
+    const assetARef = `r${stack.length + 3}`;
+    const assetBRef = `r${stack.length + 4}`;
+    const transNameXml = escapeXml(transActive.name);
+    const transUid = `~/Transitions.localized/BENDR/${transActive.name}/${transActive.name}.motr`;
+    effectResources.push(
+      `        <effect id="${transRef}" name="${transNameXml}" uid="${escapeXml(transUid)}"/>`
+    );
+
+    const transDurSec = (typeof opts.transitionDuration === "number" && opts.transitionDuration > 0)
+      ? opts.transitionDuration
+      : Math.min(1, durationSec / 3);
+    const halfFrames = Math.max(
+      1,
+      Math.min(Math.floor((totalFrames - 2) / 2), Math.floor(secondsToFcpxmlFrames(transDurSec, frameSpec) / 2))
+    );
+    const transFrames = halfFrames * 2;
+    const midFrames = Math.floor(totalFrames / 2);
+
+    const assetADur = framesToFcpxmlTime(Math.max(totalFrames, midFrames + halfFrames), frameSpec);
+    const assetBDur = framesToFcpxmlTime(Math.max(totalFrames, totalFrames - midFrames + halfFrames), frameSpec);
+    const clipAName = escapeXml(path.basename(mediaPath, path.extname(mediaPath)));
+    const clipBName = escapeXml(path.basename(mediaPathB, path.extname(mediaPathB)));
+    const fileAUrl = escapeXml(pathToFileURL(mediaPath).href);
+    const fileBUrl = escapeXml(pathToFileURL(mediaPathB).href);
+
+    extraResourceXml =
+      `\n        <asset id="${assetARef}" name="${clipAName}" start="0s" duration="${assetADur}" hasVideo="1" format="r1">\n            <media-rep kind="original-media" src="${fileAUrl}"/>\n        </asset>` +
+      `\n        <asset id="${assetBRef}" name="${clipBName}" start="0s" duration="${assetBDur}" hasVideo="1" format="r1">\n            <media-rep kind="original-media" src="${fileBUrl}"/>\n        </asset>`;
+
+    const transParamLines = renderParamLines(transActive, "9999/10002/10009/3/10010", {
+      timeOffsetFrames: 0,
+      maxFrames: transFrames,
+      clampToRange: true,
+    });
+    const transFilterXml = transParamLines.length > 0
+      ? [
+          `                        <filter-video ref="${transRef}" name="${transNameXml}">`,
+          ...transParamLines.map((l) => "            " + l),
+          `                        </filter-video>`,
+        ].join("\n")
+      : `                        <filter-video ref="${transRef}" name="${transNameXml}"/>`;
+
+    const indentedFiltersA = buildFilterNodesForSpan({
+      timeOffsetFrames: 0,
+      maxFrames: midFrames + halfFrames,
+    }).map((n) => "        " + n.replace(/\n/g, "\n        "));
+    const indentedFiltersB = buildFilterNodesForSpan({
+      timeOffsetFrames: midFrames - halfFrames,
+      maxFrames: totalFrames - midFrames + halfFrames,
+    }).map((n) => "        " + n.replace(/\n/g, "\n        "));
+    spineClipXml = [
+      `                    <asset-clip ref="${assetARef}" offset="0s" name="${clipAName}" duration="${framesToFcpxmlTime(midFrames, frameSpec)}" start="0s">`,
+      ...indentedFiltersA,
+      `                    </asset-clip>`,
+      `                    <transition name="${transNameXml}" offset="${framesToFcpxmlTime(midFrames - halfFrames, frameSpec)}" duration="${framesToFcpxmlTime(transFrames, frameSpec)}">`,
+      transFilterXml,
+      `                    </transition>`,
+      `                    <asset-clip ref="${assetBRef}" offset="${framesToFcpxmlTime(midFrames, frameSpec)}" name="${clipBName}" duration="${framesToFcpxmlTime(totalFrames - midFrames, frameSpec)}" start="${framesToFcpxmlTime(halfFrames, frameSpec)}">`,
+      ...indentedFiltersB,
+      `                    </asset-clip>`,
+    ].join("\n");
+  } else if (mediaPath) {
+    const filterNodes = buildFilterNodesForSpan();
     const assetRef = `r${stack.length + 2}`;
     const clipName = escapeXml(path.basename(mediaPath, path.extname(mediaPath)));
     const fileUrl = escapeXml(pathToFileURL(mediaPath).href);
@@ -1015,6 +1231,7 @@ export function buildFcpxmlRigXml(analysis, opts = {}) {
       `                    </asset-clip>`,
     ].join("\n");
   } else {
+    const filterNodes = buildFilterNodesForSpan();
     // FCPXML v1.11 DTD forbids <filter-video> inside <gap>; mount filters on a standard Custom generator <video> clip.
     const genRef = `r${stack.length + 2}`;
     extraResourceXml = `\n        <effect id="${genRef}" name="Custom" uid=".../Generators.localized/Solids.localized/Custom.localized/Custom.motn"/>`;
@@ -1035,7 +1252,7 @@ ${effectResources.join("\n")}${extraResourceXml}
     <library>
         <event name="${titleXml}">
             <project name="${titleXml}">
-                <sequence format="r1" duration="${totalDur}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                <sequence format="r1" duration="${seqDur}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
                     <spine>
 ${spineClipXml}
                     </spine>
@@ -1053,12 +1270,14 @@ ${spineClipXml}
 export function runFcpExport(job, opts = {}) {
   const baseDir = opts.baseDir || process.cwd();
   const resolveFile = (f) => (path.isAbsolute(f) ? f : path.resolve(baseDir, f));
-  const analysis = analyzeFcpExport(job, opts);
+  const singleClipOnly = Boolean(opts.singleClipOnly ?? (job.exportFcpMoef && !job.exportFcpxmlRig && !opts.returnXml));
+  const analysis = analyzeFcpExport(job, { ...opts, singleClipOnly });
 
   const width = job._explicitWidth === false ? 1920 : (job.width || 1920);
   const height = job._explicitHeight === false ? 1080 : (job.height || 1080);
   const fps = job.fps || 30;
   const videoPath = job.channels && job.channels.A ? resolveFile(job.channels.A) : null;
+  const videoPathB = job.channels && job.channels.B ? resolveFile(job.channels.B) : null;
   let duration = 10;
   if (typeof job.duration === "string" && job.duration.toLowerCase() === "auto" && videoPath) {
     try {
@@ -1074,8 +1293,12 @@ export function runFcpExport(job, opts = {}) {
   let moefXml = null;
   let fcpxmlPath = null;
   let fcpxmlXml = null;
+  const warnings = [...analysis.warnings];
 
   if (job.exportFcpMoef || opts.returnXml) {
+    if (job.exportFcpMoef && analysis.hasTwoClipTransition) {
+      warnings.push("BENDR Transition and Channel B were exported in the FCPXML rig and omitted from the single-clip .moef template.");
+    }
     moefXml = buildCompoundMoefXml(analysis, { width, height, fps });
     if (job.exportFcpMoef) {
       moefPath = resolveFile(job.exportFcpMoef);
@@ -1085,7 +1308,27 @@ export function runFcpExport(job, opts = {}) {
   }
 
   if (job.exportFcpxmlRig || opts.returnXml) {
-    fcpxmlXml = buildFcpxmlRigXml(analysis, { width, height, fps, duration, videoPath });
+    if (analysis.hasTwoClipTransition && analysis.transitionPlugins.length > 0) {
+      const effectiveTransDurSec = (typeof job.transitionDuration === "number" && job.transitionDuration > 0)
+        ? job.transitionDuration
+        : Math.min(1, duration / 3);
+      const abKf = (analysis.transitionPlugins[0].keyframes || []).find((kf) => kf.enumCase === "abMix");
+      if (abKf && abKf.points.length > 0) {
+        const maxT = Math.max(...abKf.points.map(([t]) => t));
+        if (maxT > effectiveTransDurSec + 1e-6) {
+          warnings.push(`Transition abMix keyframe at ${formatNum(maxT)}s exceeds transition duration (${formatNum(effectiveTransDurSec)}s) and was clamped to the transition span.`);
+        }
+      }
+    }
+    fcpxmlXml = buildFcpxmlRigXml(analysis, {
+      width,
+      height,
+      fps,
+      duration,
+      videoPath,
+      videoPathB,
+      transitionDuration: job.transitionDuration,
+    });
     if (job.exportFcpxmlRig) {
       fcpxmlPath = resolveFile(job.exportFcpxmlRig);
       fs.mkdirSync(path.dirname(fcpxmlPath), { recursive: true });
@@ -1114,6 +1357,17 @@ export function runFcpExport(job, opts = {}) {
         keyframeCount: p.keyframes.length,
         overrides: p.overrideList,
       })),
+      transitionPluginCount: analysis.transitionPlugins.length,
+      transitionPlugins: analysis.transitionPlugins.map((p) => ({
+        name: p.name,
+        uuid: p.uuid,
+        type: p.type,
+        signalOrder: p.signalOrder,
+        overrideCount: p.overrideList.length,
+        keyframeCount: p.keyframes.length,
+        overrides: p.overrideList,
+      })),
+      hasTwoClipTransition: analysis.hasTwoClipTransition,
       mappedParamCount: analysis.mappedParams.length,
       unmappedActiveParamCount: analysis.unmappedActiveParams.length,
       unmappedActiveParams: analysis.unmappedActiveParams,
@@ -1122,7 +1376,7 @@ export function runFcpExport(job, opts = {}) {
       coverageRatio: analysis.coverageRatio,
       needsHeadlessBake: analysis.needsHeadlessBake,
     },
-    warnings: analysis.warnings,
+    warnings,
     ...(opts.returnXml ? { moefXml, fcpxmlXml } : {}),
   };
 }

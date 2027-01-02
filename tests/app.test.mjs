@@ -1401,3 +1401,71 @@ test("Phase 1: HTTP boot emits zero /favicon.ico 404 or console errors, and line
     await new Promise((r) => srv.close(r));
   }
 });
+
+test("clock wipe border backport: zero negative-wrap magenta flash and constant radial ray width", { skip }, async () => {
+  const { page, errors } = await open(browser);
+  try {
+    const res = await page.evaluate(() => {
+      const B = window.__bendr;
+      const gl = B._test.getGL();
+      const W = 640, H = 360;
+      B.resetFull();
+      B.setSize(W, H);
+      B.setStageEnabled("sig", false);
+      B.setParams({ scanlines: 0, aperture: 0, curvature: 0, cornerRound: 0, vignette: 0, chromaBleed: 0, ringing: 0, glow: 0, bloom: 0, halation: 0 });
+      B.setParam("glow", 0, "B");
+      B.setGlobals({ outModel: 0, osdMode: 0, mixMode: 10, mixBlend: 0, mixKey: 0, meltMode: 0 });
+      B.setParams({ mixAlphaLaw: 1, wipeBord: 0.55, wipeBordCol: 4 / 7, wipeRep: 1, wipeX: 0, wipeY: 0 });
+
+      const solidA = new Uint8Array(W * H * 4);
+      const solidB = new Uint8Array(W * H * 4);
+      for (let i = 0; i < W * H * 4; i += 4) {
+        solidA[i] = 30; solidA[i + 1] = 30; solidA[i + 2] = 30; solidA[i + 3] = 255;
+        solidB[i] = 40; solidB[i + 1] = 150; solidB[i + 2] = 40; solidB[i + 3] = 255;
+      }
+      B.uploadRawFrame("A", solidA, W, H, { format: "rgba8" });
+      B.uploadRawFrame("B", solidB, W, H, { format: "rgba8" });
+
+      const isMagenta = (buf, idx) => buf[idx] > 180 && buf[idx + 1] < 60 && buf[idx + 2] > 180;
+      const capture = (frameNo, abMix, wipeSoft) => {
+        B.setParams({ abMix, wipeSoft });
+        B.renderAt(frameNo, 1 / 24);
+        const buf = new Uint8Array(W * H * 4);
+        gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        let magentaCount = 0;
+        for (let i = 0; i < buf.length; i += 4) {
+          if (isMagenta(buf, i)) magentaCount++;
+        }
+        return { buf, magentaCount };
+      };
+
+      const startTight = capture(1, 0.005, 0.04);
+      const startSoft = capture(2, 0.01, 0.5);
+      const mid = capture(3, 0.5, 0.04);
+
+      const colHeight = (x) => {
+        let h = 0;
+        for (let y = 0; y < H; y++) {
+          if (isMagenta(mid.buf, (y * W + x) * 4)) h++;
+        }
+        return h;
+      };
+      return {
+        startTightMagenta: startTight.magentaCount,
+        startSoftMagenta: startSoft.magentaCount,
+        midMagenta: mid.magentaCount,
+        innerH: colHeight(Math.round(W * 0.65)),
+        outerH: colHeight(Math.round(W * 0.90)),
+      };
+    });
+
+    assert.deepEqual(errors, []);
+    assert.equal(res.startTightMagenta, 0, "abMix=0.005, wipeSoft=0.04 must have 0 magenta px");
+    assert.equal(res.startSoftMagenta, 0, "abMix=0.01, wipeSoft=0.5 must have 0 magenta px");
+    assert.ok(res.midMagenta > 0, "abMix=0.5 must render a magenta ray");
+    assert.ok(res.innerH >= 1 && res.outerH >= 1, `expected >=1px ray height (inner=${res.innerH}, outer=${res.outerH})`);
+    assert.ok(Math.abs(res.outerH - res.innerH) <= 2, `clock wipe ray flared instead of staying constant width (inner=${res.innerH}, outer=${res.outerH})`);
+  } finally {
+    await page.close();
+  }
+});
