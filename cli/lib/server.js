@@ -346,6 +346,13 @@ export async function startServeDaemon(opts = {}) {
           sendJson(res, 400, { ok: false, error: "outFcpxml / exportFcpxmlRig must end with .fcpxml" });
           return;
         }
+        if (body.transitionDuration !== undefined && body.transitionDuration !== null) {
+          const td = Number(body.transitionDuration);
+          if (!Number.isFinite(td) || td <= 0) {
+            sendJson(res, 400, { ok: false, error: "transitionDuration must be a positive finite number" });
+            return;
+          }
+        }
         const job = normalizeJobSpec(body);
         job._explicitWidth = body.width !== undefined;
         job._explicitHeight = body.height !== undefined;
@@ -353,6 +360,9 @@ export async function startServeDaemon(opts = {}) {
         if (outMoef) job.exportFcpMoef = outMoef;
         if (outFcpxml) job.exportFcpxmlRig = outFcpxml;
         if (body.fcpName) job.fcpName = body.fcpName;
+        if (body.transitionDuration !== undefined && body.transitionDuration !== null) {
+          job.transitionDuration = Number(body.transitionDuration);
+        }
         const fcpRes = runFcpExport(job, {
           baseDir: workDir || undefined,
           assertAllowedPath: assertInsideWorkDir,

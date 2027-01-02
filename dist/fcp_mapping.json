@@ -9,7 +9,8 @@
     "BENDR Signal Lab",
     "BENDR Grade",
     "BENDR Optics",
-    "BENDR CRT"
+    "BENDR CRT",
+    "BENDR Transition"
   ],
   "crtOpticsShared": [
     "bloom",
@@ -25,10 +26,10 @@
     "osdShow"
   ],
   "counts": {
-    "plugins": 7,
-    "fcpTotalParams": 199,
-    "mappedBendrKeys": 188,
-    "unmappedBendrKeys": 384
+    "plugins": 8,
+    "fcpTotalParams": 241,
+    "mappedBendrKeys": 227,
+    "unmappedBendrKeys": 345
   },
   "plugins": {
     "BENDR VHS": {
@@ -1981,9 +1982,1154 @@
           "max": 1
         }
       ]
+    },
+    "BENDR Transition": {
+      "name": "BENDR Transition",
+      "shortName": "Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "type": "transition",
+      "desc": "Video-mixer 24-mode blend, wipe, luma sweep, recursive melt, and dirty crossbar transition",
+      "signalOrder": 7,
+      "paramCount": 42,
+      "params": [
+        {
+          "id": 9201,
+          "enumCase": "mixMode",
+          "name": "Transition Type",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 20,
+          "entries": [
+            "Cross Dissolve",
+            "Horizontal Wipe",
+            "Vertical Wipe",
+            "Diagonal Wipe",
+            "Box / Rectangle Wipe",
+            "Circle Wipe",
+            "Horizontal Split",
+            "Vertical Split",
+            "Venetian Blinds V",
+            "Venetian Blinds H",
+            "Clock Wipe",
+            "Diagonal Bars",
+            "Blocks / Noise Wipe",
+            "Slide Right",
+            "Slide Left",
+            "Slide Up",
+            "Slide Down",
+            "Stretch Right",
+            "Stretch Left",
+            "Stretch Up",
+            "Stretch Down"
+          ]
+        },
+        {
+          "id": 9202,
+          "enumCase": "mixBlend",
+          "name": "Blend Mode",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 23,
+          "entries": [
+            "Normal / Mix",
+            "Additive",
+            "Non-Additive",
+            "Difference",
+            "Multiply",
+            "Screen",
+            "Darken",
+            "Exclusion",
+            "Subtract",
+            "Overlay",
+            "Hard Light",
+            "Soft Light",
+            "Vivid Light",
+            "Pin Light",
+            "Color Dodge",
+            "Color Burn",
+            "Divide",
+            "Wrap Add",
+            "XOR Logic",
+            "AND Logic",
+            "Hue",
+            "Saturation",
+            "Color",
+            "Luminosity"
+          ]
+        },
+        {
+          "id": 9203,
+          "enumCase": "blendCurve",
+          "name": "Blend Curve",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "entries": [
+            "Transition (A -> Blend -> B)",
+            "Mixer Hold (A -> Blend)"
+          ]
+        },
+        {
+          "id": 9204,
+          "enumCase": "easeCurve",
+          "name": "Easing Curve",
+          "type": "menu",
+          "default": 1,
+          "min": 0,
+          "max": 4,
+          "entries": [
+            "Linear",
+            "Ease In / Out",
+            "Ease In",
+            "Ease Out",
+            "S-Curve Punch"
+          ]
+        },
+        {
+          "id": 9205,
+          "enumCase": "manualProgress",
+          "name": "Manual Progress",
+          "type": "toggle",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9206,
+          "enumCase": "abMix",
+          "name": "Transition Progress",
+          "type": "float",
+          "default": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9207,
+          "enumCase": "mixAlphaLaw",
+          "name": "Alpha Law",
+          "type": "menu",
+          "default": 1,
+          "min": 0,
+          "max": 1,
+          "entries": [
+            "Classic Peak",
+            "Linear Alpha"
+          ]
+        },
+        {
+          "id": 9210,
+          "enumCase": "wipeSoft",
+          "name": "Wipe Softness",
+          "type": "float",
+          "default": 0.03,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9211,
+          "enumCase": "wipeDetail",
+          "name": "Wipe Frequency",
+          "type": "float",
+          "default": 0.3,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9212,
+          "enumCase": "wipeX",
+          "name": "Center X",
+          "type": "float",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "id": 9213,
+          "enumCase": "wipeY",
+          "name": "Center Y",
+          "type": "float",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "id": 9214,
+          "enumCase": "wipeInv",
+          "name": "Invert Wipe",
+          "type": "toggle",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9215,
+          "enumCase": "wipeBord",
+          "name": "Border Wipe",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9216,
+          "enumCase": "wipeBordCol",
+          "name": "Border Color",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 7,
+          "entries": [
+            "White",
+            "Yellow",
+            "Cyan",
+            "Green",
+            "Magenta",
+            "Red",
+            "Blue",
+            "Black"
+          ]
+        },
+        {
+          "id": 9217,
+          "enumCase": "wipeRep",
+          "name": "Multi-Tiling",
+          "type": "int",
+          "default": 1,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "id": 9220,
+          "enumCase": "mixKey",
+          "name": "Key Mode",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 5,
+          "entries": [
+            "Off",
+            "Luma Key (White / Fixed)",
+            "Luma Key (Black / Fixed)",
+            "Chroma Key",
+            "Luma Sweep (Bright First)",
+            "Luma Sweep (Dark First)"
+          ]
+        },
+        {
+          "id": 9221,
+          "enumCase": "mixKeySrc",
+          "name": "Key Source",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "entries": [
+            "Incoming (B)",
+            "Outgoing (A)"
+          ]
+        },
+        {
+          "id": 9222,
+          "enumCase": "mixKeyThresh",
+          "name": "Threshold",
+          "type": "float",
+          "default": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9223,
+          "enumCase": "mixKeySoft",
+          "name": "Softness",
+          "type": "float",
+          "default": 0.2,
+          "min": 0.01,
+          "max": 1
+        },
+        {
+          "id": 9224,
+          "enumCase": "mixKeyHue",
+          "name": "Chroma Hue",
+          "type": "float",
+          "default": 0.33,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9225,
+          "enumCase": "mixKeyInv",
+          "name": "Invert Key",
+          "type": "toggle",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9226,
+          "enumCase": "mixKeyGain",
+          "name": "Key Gain",
+          "type": "float",
+          "default": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9227,
+          "enumCase": "mixKeyDens",
+          "name": "Key Density",
+          "type": "float",
+          "default": 1,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9228,
+          "enumCase": "mixKeyEdge",
+          "name": "Edge Width",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9229,
+          "enumCase": "mixKeyEdgeCol",
+          "name": "Edge Color",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 7,
+          "entries": [
+            "White",
+            "Yellow",
+            "Cyan",
+            "Green",
+            "Magenta",
+            "Red",
+            "Blue",
+            "Black"
+          ]
+        },
+        {
+          "id": 9230,
+          "enumCase": "mixKeyShadow",
+          "name": "Drop Shadow",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9231,
+          "enumCase": "meltMode",
+          "name": "Melt Mode",
+          "type": "menu",
+          "default": 0,
+          "min": 0,
+          "max": 5,
+          "entries": [
+            "Edge",
+            "Frame",
+            "Motion",
+            "Meld",
+            "Drip",
+            "Bleed"
+          ]
+        },
+        {
+          "id": 9232,
+          "enumCase": "edgeAmt",
+          "name": "Melt Amount",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 2
+        },
+        {
+          "id": 9233,
+          "enumCase": "edgeHold",
+          "name": "Melt Hold",
+          "type": "float",
+          "default": 0.6,
+          "min": 0,
+          "max": 1.5
+        },
+        {
+          "id": 9234,
+          "enumCase": "edgeWidth",
+          "name": "Melt Width",
+          "type": "float",
+          "default": 0.35,
+          "min": 0,
+          "max": 2
+        },
+        {
+          "id": 9235,
+          "enumCase": "edgeCreep",
+          "name": "Edge Creep",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9236,
+          "enumCase": "edgeSwirl",
+          "name": "Melt Swirl / Angle",
+          "type": "float",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "id": 9237,
+          "enumCase": "meltZoom",
+          "name": "Melt Zoom",
+          "type": "float",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "id": 9238,
+          "enumCase": "meltSoft",
+          "name": "Melt Softness",
+          "type": "float",
+          "default": 0.25,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9239,
+          "enumCase": "edgeChroma",
+          "name": "Melt Chroma Bleed",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9240,
+          "enumCase": "meltHue",
+          "name": "Melt Hue Spin",
+          "type": "float",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "id": 9241,
+          "enumCase": "mixDirt",
+          "name": "Dirty Mixer",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9242,
+          "enumCase": "mixDirtRate",
+          "name": "Dirty Clock Rate",
+          "type": "float",
+          "default": 0.35,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9243,
+          "enumCase": "mixDirtKnock",
+          "name": "Timebase Knock",
+          "type": "float",
+          "default": 0.4,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9244,
+          "enumCase": "mixDirtCut",
+          "name": "Crossbar Cuts",
+          "type": "float",
+          "default": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9245,
+          "enumCase": "mixDirtDrop",
+          "name": "Line Dropouts",
+          "type": "float",
+          "default": 0.45,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": 9246,
+          "enumCase": "mixDirtNoise",
+          "name": "Switching Noise",
+          "type": "float",
+          "default": 0.35,
+          "min": 0,
+          "max": 1
+        }
+      ]
     }
   },
   "paramMap": {
+    "abMix": {
+      "bendrKey": "abMix",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9206,
+      "enumCase": "abMix",
+      "fcpName": "Transition Progress",
+      "fcpType": "float",
+      "fcpDefault": 0.5,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeSoft": {
+      "bendrKey": "wipeSoft",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.03,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9210,
+      "enumCase": "wipeSoft",
+      "fcpName": "Wipe Softness",
+      "fcpType": "float",
+      "fcpDefault": 0.03,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeDetail": {
+      "bendrKey": "wipeDetail",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.3,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9211,
+      "enumCase": "wipeDetail",
+      "fcpName": "Wipe Frequency",
+      "fcpType": "float",
+      "fcpDefault": 0.3,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeX": {
+      "bendrKey": "wipeX",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9212,
+      "enumCase": "wipeX",
+      "fcpName": "Center X",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": -1,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeY": {
+      "bendrKey": "wipeY",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9213,
+      "enumCase": "wipeY",
+      "fcpName": "Center Y",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": -1,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyThresh": {
+      "bendrKey": "mixKeyThresh",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.5,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9222,
+      "enumCase": "mixKeyThresh",
+      "fcpName": "Threshold",
+      "fcpType": "float",
+      "fcpDefault": 0.5,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeySoft": {
+      "bendrKey": "mixKeySoft",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.2,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9223,
+      "enumCase": "mixKeySoft",
+      "fcpName": "Softness",
+      "fcpType": "float",
+      "fcpDefault": 0.2,
+      "fcpMin": 0.01,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyInv": {
+      "bendrKey": "mixKeyInv",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9225,
+      "enumCase": "mixKeyInv",
+      "fcpName": "Invert Key",
+      "fcpType": "toggle",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "boolToInt"
+      }
+    },
+    "mixKeyHue": {
+      "bendrKey": "mixKeyHue",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.33,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9224,
+      "enumCase": "mixKeyHue",
+      "fcpName": "Chroma Hue",
+      "fcpType": "float",
+      "fcpDefault": 0.33,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeAmt": {
+      "bendrKey": "edgeAmt",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9232,
+      "enumCase": "edgeAmt",
+      "fcpName": "Melt Amount",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 2,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeWidth": {
+      "bendrKey": "edgeWidth",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.3,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9234,
+      "enumCase": "edgeWidth",
+      "fcpName": "Melt Width",
+      "fcpType": "float",
+      "fcpDefault": 0.35,
+      "fcpMin": 0,
+      "fcpMax": 2,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeHold": {
+      "bendrKey": "edgeHold",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.6,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9233,
+      "enumCase": "edgeHold",
+      "fcpName": "Melt Hold",
+      "fcpType": "float",
+      "fcpDefault": 0.6,
+      "fcpMin": 0,
+      "fcpMax": 1.5,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeSwirl": {
+      "bendrKey": "edgeSwirl",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9236,
+      "enumCase": "edgeSwirl",
+      "fcpName": "Melt Swirl / Angle",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": -1,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeChroma": {
+      "bendrKey": "edgeChroma",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.5,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9239,
+      "enumCase": "edgeChroma",
+      "fcpName": "Melt Chroma Bleed",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "edgeCreep": {
+      "bendrKey": "edgeCreep",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.35,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9235,
+      "enumCase": "edgeCreep",
+      "fcpName": "Edge Creep",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "meltZoom": {
+      "bendrKey": "meltZoom",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.3,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9237,
+      "enumCase": "meltZoom",
+      "fcpName": "Melt Zoom",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": -1,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "meltHue": {
+      "bendrKey": "meltHue",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9240,
+      "enumCase": "meltHue",
+      "fcpName": "Melt Hue Spin",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": -1,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "meltSoft": {
+      "bendrKey": "meltSoft",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.35,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9238,
+      "enumCase": "meltSoft",
+      "fcpName": "Melt Softness",
+      "fcpType": "float",
+      "fcpDefault": 0.25,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeBord": {
+      "bendrKey": "wipeBord",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9215,
+      "enumCase": "wipeBord",
+      "fcpName": "Border Wipe",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeBordCol": {
+      "bendrKey": "wipeBordCol",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9216,
+      "enumCase": "wipeBordCol",
+      "fcpName": "Border Color",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 7,
+      "transform": {
+        "op": "scaleFloor",
+        "factor": 7.999,
+        "min": 0,
+        "max": 7
+      }
+    },
+    "wipeRep": {
+      "bendrKey": "wipeRep",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 1,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9217,
+      "enumCase": "wipeRep",
+      "fcpName": "Multi-Tiling",
+      "fcpType": "int",
+      "fcpDefault": 1,
+      "fcpMin": 1,
+      "fcpMax": 4,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyGain": {
+      "bendrKey": "mixKeyGain",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.5,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9226,
+      "enumCase": "mixKeyGain",
+      "fcpName": "Key Gain",
+      "fcpType": "float",
+      "fcpDefault": 0.5,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyDens": {
+      "bendrKey": "mixKeyDens",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 1,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9227,
+      "enumCase": "mixKeyDens",
+      "fcpName": "Key Density",
+      "fcpType": "float",
+      "fcpDefault": 1,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyEdge": {
+      "bendrKey": "mixKeyEdge",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9228,
+      "enumCase": "mixKeyEdge",
+      "fcpName": "Edge Width",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeyEdgeCol": {
+      "bendrKey": "mixKeyEdgeCol",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9229,
+      "enumCase": "mixKeyEdgeCol",
+      "fcpName": "Edge Color",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 7,
+      "transform": {
+        "op": "scaleFloor",
+        "factor": 7.999,
+        "min": 0,
+        "max": 7
+      }
+    },
+    "mixKeyShadow": {
+      "bendrKey": "mixKeyShadow",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9230,
+      "enumCase": "mixKeyShadow",
+      "fcpName": "Drop Shadow",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKeySrc": {
+      "bendrKey": "mixKeySrc",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9221,
+      "enumCase": "mixKeySrc",
+      "fcpName": "Key Source",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirt": {
+      "bendrKey": "mixDirt",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9241,
+      "enumCase": "mixDirt",
+      "fcpName": "Dirty Mixer",
+      "fcpType": "float",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirtRate": {
+      "bendrKey": "mixDirtRate",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.3,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9242,
+      "enumCase": "mixDirtRate",
+      "fcpName": "Dirty Clock Rate",
+      "fcpType": "float",
+      "fcpDefault": 0.35,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirtDrop": {
+      "bendrKey": "mixDirtDrop",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.5,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9245,
+      "enumCase": "mixDirtDrop",
+      "fcpName": "Line Dropouts",
+      "fcpType": "float",
+      "fcpDefault": 0.45,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirtCut": {
+      "bendrKey": "mixDirtCut",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.4,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9244,
+      "enumCase": "mixDirtCut",
+      "fcpName": "Crossbar Cuts",
+      "fcpType": "float",
+      "fcpDefault": 0.5,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirtKnock": {
+      "bendrKey": "mixDirtKnock",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.5,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9243,
+      "enumCase": "mixDirtKnock",
+      "fcpName": "Timebase Knock",
+      "fcpType": "float",
+      "fcpDefault": 0.4,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixDirtNoise": {
+      "bendrKey": "mixDirtNoise",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0.35,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9246,
+      "enumCase": "mixDirtNoise",
+      "fcpName": "Switching Noise",
+      "fcpType": "float",
+      "fcpDefault": 0.35,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixAlphaLaw": {
+      "bendrKey": "mixAlphaLaw",
+      "bendrKind": "param",
+      "bendrSection": "mixer",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9207,
+      "enumCase": "mixAlphaLaw",
+      "fcpName": "Alpha Law",
+      "fcpType": "menu",
+      "fcpDefault": 1,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "identity"
+      }
+    },
     "contour": {
       "bendrKey": "contour",
       "bendrKind": "param",
@@ -5607,6 +6753,110 @@
         "op": "identity"
       }
     },
+    "mixMode": {
+      "bendrKey": "mixMode",
+      "bendrKind": "discrete",
+      "bendrSection": "discrete",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9201,
+      "enumCase": "mixMode",
+      "fcpName": "Transition Type",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 20,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "wipeInv": {
+      "bendrKey": "wipeInv",
+      "bendrKind": "discrete",
+      "bendrSection": "discrete",
+      "bendrMaster": true,
+      "bendrDefault": false,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9214,
+      "enumCase": "wipeInv",
+      "fcpName": "Invert Wipe",
+      "fcpType": "toggle",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 1,
+      "transform": {
+        "op": "boolToInt"
+      }
+    },
+    "mixBlend": {
+      "bendrKey": "mixBlend",
+      "bendrKind": "discrete",
+      "bendrSection": "discrete",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9202,
+      "enumCase": "mixBlend",
+      "fcpName": "Blend Mode",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 23,
+      "transform": {
+        "op": "identity"
+      }
+    },
+    "mixKey": {
+      "bendrKey": "mixKey",
+      "bendrKind": "discrete",
+      "bendrSection": "discrete",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9220,
+      "enumCase": "mixKey",
+      "fcpName": "Key Mode",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 5,
+      "transform": {
+        "op": "mapInt",
+        "map": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "3": 3
+        },
+        "unmappedValues": {
+          "4": "pipModeNotSupportedInFcpTransition"
+        }
+      }
+    },
+    "meltMode": {
+      "bendrKey": "meltMode",
+      "bendrKind": "discrete",
+      "bendrSection": "discrete",
+      "bendrMaster": true,
+      "bendrDefault": 0,
+      "plugin": "BENDR Transition",
+      "uuid": "F6A2B3C4-D5E6-4789-8A1B-2C3D4E5F6A75",
+      "paramID": 9231,
+      "enumCase": "meltMode",
+      "fcpName": "Melt Mode",
+      "fcpType": "menu",
+      "fcpDefault": 0,
+      "fcpMin": 0,
+      "fcpMax": 5,
+      "transform": {
+        "op": "identity"
+      }
+    },
     "fieldSrc": {
       "bendrKey": "fieldSrc",
       "bendrKind": "discrete",
@@ -5704,60 +6954,6 @@
     }
   },
   "unmapped": {
-    "abMix": {
-      "bendrKey": "abMix",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeSoft": {
-      "bendrKey": "wipeSoft",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeDetail": {
-      "bendrKey": "wipeDetail",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeX": {
-      "bendrKey": "wipeX",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeY": {
-      "bendrKey": "wipeY",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyThresh": {
-      "bendrKey": "mixKeyThresh",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeySoft": {
-      "bendrKey": "mixKeySoft",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyInv": {
-      "bendrKey": "mixKeyInv",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyHue": {
-      "bendrKey": "mixKeyHue",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
     "pipX": {
       "bendrKey": "pipX",
       "bendrKind": "param",
@@ -5781,60 +6977,6 @@
       "bendrKind": "param",
       "bendrSection": "mixer",
       "reason": "multiChannelMixer"
-    },
-    "edgeAmt": {
-      "bendrKey": "edgeAmt",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "edgeWidth": {
-      "bendrKey": "edgeWidth",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "edgeHold": {
-      "bendrKey": "edgeHold",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "edgeSwirl": {
-      "bendrKey": "edgeSwirl",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "edgeChroma": {
-      "bendrKey": "edgeChroma",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "edgeCreep": {
-      "bendrKey": "edgeCreep",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "meltZoom": {
-      "bendrKey": "meltZoom",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "meltHue": {
-      "bendrKey": "meltHue",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
-    },
-    "meltSoft": {
-      "bendrKey": "meltSoft",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "statefulHeadlessOnly"
     },
     "layOp1": {
       "bendrKey": "layOp1",
@@ -5955,102 +7097,6 @@
       "bendrKind": "param",
       "bendrSection": "layers",
       "reason": "layerStack"
-    },
-    "wipeBord": {
-      "bendrKey": "wipeBord",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeBordCol": {
-      "bendrKey": "wipeBordCol",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "wipeRep": {
-      "bendrKey": "wipeRep",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyGain": {
-      "bendrKey": "mixKeyGain",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyDens": {
-      "bendrKey": "mixKeyDens",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyEdge": {
-      "bendrKey": "mixKeyEdge",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyEdgeCol": {
-      "bendrKey": "mixKeyEdgeCol",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeyShadow": {
-      "bendrKey": "mixKeyShadow",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixKeySrc": {
-      "bendrKey": "mixKeySrc",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirt": {
-      "bendrKey": "mixDirt",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirtRate": {
-      "bendrKey": "mixDirtRate",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirtDrop": {
-      "bendrKey": "mixDirtDrop",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirtCut": {
-      "bendrKey": "mixDirtCut",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirtKnock": {
-      "bendrKey": "mixDirtKnock",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixDirtNoise": {
-      "bendrKey": "mixDirtNoise",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
-    },
-    "mixAlphaLaw": {
-      "bendrKey": "mixAlphaLaw",
-      "bendrKind": "param",
-      "bendrSection": "mixer",
-      "reason": "multiChannelMixer"
     },
     "cdMix": {
       "bendrKey": "cdMix",
@@ -7684,12 +8730,6 @@
       "bendrSection": "discrete",
       "reason": "noNativePlugin"
     },
-    "mixMode": {
-      "bendrKey": "mixMode",
-      "bendrKind": "discrete",
-      "bendrSection": "discrete",
-      "reason": "noNativePlugin"
-    },
     "mixMode2": {
       "bendrKey": "mixMode2",
       "bendrKind": "discrete",
@@ -7701,12 +8741,6 @@
       "bendrKind": "discrete",
       "bendrSection": "discrete",
       "reason": "multiChannelMixer"
-    },
-    "wipeInv": {
-      "bendrKey": "wipeInv",
-      "bendrKind": "discrete",
-      "bendrSection": "discrete",
-      "reason": "noNativePlugin"
     },
     "wipeInv2": {
       "bendrKey": "wipeInv2",
@@ -7720,12 +8754,6 @@
       "bendrSection": "discrete",
       "reason": "multiChannelMixer"
     },
-    "mixBlend": {
-      "bendrKey": "mixBlend",
-      "bendrKind": "discrete",
-      "bendrSection": "discrete",
-      "reason": "noNativePlugin"
-    },
     "mixBlend2": {
       "bendrKey": "mixBlend2",
       "bendrKind": "discrete",
@@ -7738,12 +8766,6 @@
       "bendrSection": "discrete",
       "reason": "multiChannelMixer"
     },
-    "mixKey": {
-      "bendrKey": "mixKey",
-      "bendrKind": "discrete",
-      "bendrSection": "discrete",
-      "reason": "noNativePlugin"
-    },
     "mixKey2": {
       "bendrKey": "mixKey2",
       "bendrKind": "discrete",
@@ -7755,12 +8777,6 @@
       "bendrKind": "discrete",
       "bendrSection": "discrete",
       "reason": "multiChannelMixer"
-    },
-    "meltMode": {
-      "bendrKey": "meltMode",
-      "bendrKind": "discrete",
-      "bendrSection": "discrete",
-      "reason": "statefulHeadlessOnly"
     },
     "meltMode2": {
       "bendrKey": "meltMode2",

@@ -243,7 +243,20 @@ void main(){
     /* BORDER WIPE: a coloured rule laid along the join, as on a bench mixer */
     if(u_wipeBord > 0.002){
       float bw = 0.004 + u_wipeBord*0.1;
-      wipeBand = (1.0 - smoothstep(bw*0.45, bw, abs(d - tt))) * step(0.004, t) * step(t, 0.996);
+      float borderDist = abs(d - tt);
+      float clockFade = 1.0;
+      if(mm > 9.5 && mm < 10.5){
+        float ttClamped = clamp(tt, 0.0, 1.0);
+        clockFade = smoothstep(0.0, 0.02, tt) * (1.0 - smoothstep(0.98, 1.0, tt));
+        borderDist = abs(d - ttClamped);
+        borderDist = min(borderDist, 1.0 - borderDist);
+        float rep = max(1.0, floor(u_wipeRep + 0.5));
+        vec2 tu = (rep > 1.5) ? fract(duv * rep) : duv;
+        vec2 c = (tu - 0.5 - vec2(u_wipeX, u_wipeY) * 0.5) * vec2(outA, 1.0);
+        borderDist *= max(length(c), 0.02) * 6.2831853;
+        bw = 0.003 + u_wipeBord * 0.022;
+      }
+      wipeBand = (1.0 - smoothstep(bw*0.45, bw, borderDist)) * clockFade * step(0.004, t) * step(t, 0.996);
     }
   } else if(mm > 12.5 && mm < 16.5){
     buv = slideUV(duv, mm-13.0, t, inside);

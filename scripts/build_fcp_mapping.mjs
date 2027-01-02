@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Generates dist/fcp_mapping.json: the canonical crosswalk between BENDR's
- * parameter/discrete schema (dist/params_schema.json) and the 7 core stateless
- * Final Cut Pro FxPlug 4 plugins in bendr-fcp (BENDRService.pluginkit).
+ * parameter/discrete schema (dist/params_schema.json) and the 8 core
+ * Final Cut Pro FxPlug 4 plugins (7 stateless effects + BENDR Transition) in bendr-fcp (BENDRService.pluginkit).
  *
  * Usage:
  *   node scripts/build_fcp_mapping.mjs [--fcp-dir ../bendr-fcp] [--out dist/fcp_mapping.json]
@@ -16,7 +16,7 @@ const ROOT = path.resolve(HERE, "..");
 
 const GROUP_UUID = "B4C2D1E0-4567-4890-ABCD-EF0123456789";
 
-// Canonical BENDR signal-chain order for the 7 stateless FxPlug 4 effects in BENDRService.pluginkit
+// Canonical BENDR signal-chain order for the 8 FxPlug 4 plugins (7 effects + 1 transition) in BENDRService.pluginkit
 const SIGNAL_ORDER = [
   "BENDR VHS",
   "BENDR Colour",
@@ -25,6 +25,7 @@ const SIGNAL_ORDER = [
   "BENDR Grade",
   "BENDR Optics",
   "BENDR CRT",
+  "BENDR Transition",
 ];
 
 // Explicit BENDR param/switch name -> { plugin, enumCase, transform? } overrides
@@ -33,6 +34,19 @@ const EXPLICIT_ALIASES = {
   gradePalettePreset: { plugin: "BENDR Grade", enumCase: "gradePalettePreset" },
   // Grade palette method transform (BENDR 1..5 -> FCP 0..4 popup)
   gradePalMethod: { plugin: "BENDR Grade", enumCase: "gradePalMethod", transform: { op: "offsetInt", delta: -1, min: 0, max: 4 } },
+  // Transition color indexes (match shader backCol: int(clamp(floor(i*7.999), 0, 7)))
+  wipeBordCol: { plugin: "BENDR Transition", enumCase: "wipeBordCol", transform: { op: "scaleFloor", factor: 7.999, min: 0, max: 7 } },
+  mixKeyEdgeCol: { plugin: "BENDR Transition", enumCase: "mixKeyEdgeCol", transform: { op: "scaleFloor", factor: 7.999, min: 0, max: 7 } },
+  // mixKey 0..3 match BENDR v40 1:1; BENDR 4=PiP collides with FCP 4=Luma Sweep (Bright First) and stays unmapped
+  mixKey: {
+    plugin: "BENDR Transition",
+    enumCase: "mixKey",
+    transform: {
+      op: "mapInt",
+      map: { "0": 0, "1": 1, "2": 2, "3": 3 },
+      unmappedValues: { "4": "pipModeNotSupportedInFcpTransition" },
+    },
+  },
 };
 
 // Preferred primary plugin when multiple FCP plugins expose the same BENDR parameter
@@ -84,12 +98,16 @@ function parseMakeTemplatesPlugins(fcpDir) {
   const re = /\{"name":\s*"([^"]+)",\s*"uuid":\s*"([^"]+)",\s*"type":\s*"([^"]+)",\s*"desc":\s*"([^"]+)"\}/g;
   let m;
   while ((m = re.exec(text)) !== null) {
+    const order = SIGNAL_ORDER.indexOf(m[1]);
+    if (order < 0) {
+      throw new Error(`Unknown plugin "${m[1]}" in bendr-fcp/Scripts/make_templates.py (missing from SIGNAL_ORDER)`);
+    }
     plugins.push({
       name: m[1],
       uuid: m[2],
       type: m[3],
       desc: m[4],
-      signalOrder: SIGNAL_ORDER.indexOf(m[1]),
+      signalOrder: order,
     });
   }
   plugins.sort((a, b) => a.signalOrder - b.signalOrder);
@@ -212,8 +230,8 @@ function run() {
   const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
 
   const pluginList = parseMakeTemplatesPlugins(fcpDir);
-  if (pluginList.length !== 7) {
-    throw new Error(`Expected 7 core plugins in bendr-fcp/Scripts/make_templates.py, found ${pluginList.length}`);
+  if (pluginList.length !== 8) {
+    throw new Error(`Expected 8 core plugins in bendr-fcp/Scripts/make_templates.py, found ${pluginList.length}`);
   }
 
   const plugins = {};

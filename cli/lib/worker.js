@@ -346,6 +346,9 @@ export function normalizeJobSpec(rawJob, defaults = {}) {
     noProvenance: merged.provenance === false ? true : optStrictBool(merged.noProvenance, false),
     legacyWebcodecs: Boolean(merged.legacyWebcodecs),
     returnContactSheetPng: Boolean(merged.returnContactSheetPng),
+    transitionDuration: (merged.transitionDuration !== undefined && merged.transitionDuration !== null && Number.isFinite(Number(merged.transitionDuration)) && Number(merged.transitionDuration) > 0)
+      ? Number(merged.transitionDuration)
+      : undefined,
   };
 }
 
